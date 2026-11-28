@@ -8,11 +8,16 @@ export interface Pack {
   id: string;
   name: string;
   blurb: string;
+  /** Left out of "everything": kept only when chosen by name (a big pack few people need). */
+  optional?: boolean;
 }
 /** The packs, in the order they are offered. */
-export const PACKS: Pack[] = PACK_LIST.map(({ id, name, blurb }) => ({ id, name, blurb }));
+export const PACKS: Pack[] = PACK_LIST.map((pack) => ({ id: pack.id, name: pack.name, blurb: pack.blurb, ...("optional" in pack && pack.optional ? { optional: true } : {}) }));
+const OPTIONAL = new Set(PACKS.filter((p) => p.optional).map((p) => p.id));
+/** Whether a choice keeps a pack: "everything" keeps all but the optional ones, which are kept only when named. */
+export const keeps = (choice: OfflineChoice, id: string) => (choice.all && !OPTIONAL.has(id)) || choice.packs.includes(id);
 
-/** What to keep: everything, or the core and these packs. */
+/** What to keep: everything (and these optional packs), or the core and these packs. */
 export interface OfflineChoice {
   all: boolean;
   packs: string[];
@@ -59,7 +64,7 @@ export const chooseOffline = (choice: OfflineChoice) => ask({ type: "offline-cho
 /** How much a choice keeps on the device: the core, and each chosen pack's files counted once however many packs share them. */
 export function bytesKept(status: Pick<OfflineStatus, "core" | "sizes" | "files">, choice: OfflineChoice): number {
   const files = new Set<string>();
-  for (const [id, list] of Object.entries(status.files)) if (choice.all || choice.packs.includes(id)) for (const file of list) files.add(file);
+  for (const [id, list] of Object.entries(status.files)) if (keeps(choice, id)) for (const file of list) files.add(file);
   let bytes = status.core.bytes;
   for (const file of files) bytes += status.sizes[file] ?? 0;
   return bytes;

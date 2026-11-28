@@ -83,10 +83,17 @@ describe("the pictures", () => {
 
   it("reads saved settings safely", () => {
     expect(tidySettings(null)).toEqual(DEFAULT_SETTINGS);
-    expect(tidySettings({ mode: "find", categories: ["vehicles", "nope", "vehicles"], few: false, choices: 3, sounds: false, snaps: true, effects: false, theme: false })).toEqual({ mode: "find", categories: ["vehicles"], few: false, choices: 3, sounds: false, snaps: true, effects: false, theme: false });
+    expect(tidySettings({ mode: "find", categories: ["vehicles", "nope", "vehicles"], few: false, choices: 3, sounds: false, snaps: true, effects: false, theme: false, songs: ["twinkle", "nope", "row"] })).toEqual({ mode: "find", categories: ["vehicles"], few: false, choices: 3, sounds: false, snaps: true, effects: false, theme: false, songs: ["twinkle", "row"], dances: DEFAULT_SETTINGS.dances, abcSlow: false });
+    expect(tidySettings({ mode: "bubbles" }).mode).toBe("bubbles");
+    expect(tidySettings({ mode: "music", songs: [] }).songs).toEqual(SONG_IDS);
     expect(tidySettings({}).effects).toBe(true);
     expect(tidySettings({ mode: "story" }).mode).toBe("story");
     expect(tidySettings({ mode: "rm -rf", categories: [] }).mode).toBe("tap");
+    expect(tidySettings({ mode: "ride" }).mode).toBe("ride");
+    expect(tidySettings({ dances: ["zoo", "nope", "zoo", "joyride"] }).dances).toEqual(["zoo", "joyride"]);
+    expect(tidySettings({ dances: [] }).dances).toEqual(DEFAULT_SETTINGS.dances);
+    expect(tidySettings({ abcSlow: "yes" }).abcSlow).toBe(false);
+    expect(tidySettings({ abcSlow: true }).abcSlow).toBe(true);
   });
 });
 
@@ -150,6 +157,9 @@ describe("the board", () => {
 import { heSaid, togglePractice, tidyWords, unsay } from "../src/peekaboo/keep";
 import { singable, timing, verse } from "../src/peekaboo/song";
 import { goodNight, makeBook, pageText, PAGES } from "../src/peekaboo/story";
+import { MACDONALD, SONG_IDS, SONGBOOK, songRotation, tidySongs } from "../src/peekaboo/songs";
+import score from "../src/peekaboo/pop-pop-bubbles.json";
+import { DANCE_SONGS, MAX_BUBBLES } from "../src/peekaboo/board";
 
 describe("their own pictures", () => {
   const mine = tidyMine([{ id: "cup1", word: "Cup", category: "things", photo: "data:image/jpeg;base64,x", sound: "Drink!" }, { word: "Dog", category: "animals", photo: "data:image/jpeg;base64,y" }, { word: "No photo", category: "things", photo: "" }, { word: "Bad", category: "zzz", photo: "javascript:x" }]);
@@ -248,7 +258,7 @@ describe("singing on the board", () => {
   it("sings one verse at a time", () => {
     const settings = DEFAULT_SETTINGS;
     const on = apply(emptyBoard("sing"), { t: "verse", id: cow_, key: 1 }, thing, settings).state;
-    expect(on.verse).toEqual({ id: cow_, key: 1 });
+    expect(on.verse).toEqual({ id: cow_, key: 1, song: "macdonald" });
     expect(apply(on, { t: "verse", id: dog, key: 2 }, thing, settings).state).toBe(on);
     expect(apply(on, { t: "sung", key: 2 }, thing, settings).state).toBe(on);
     expect(apply(on, { t: "sung", key: 1 }, thing, settings).state.verse).toBeNull();
@@ -276,5 +286,106 @@ describe("the dance", () => {
     expect(apply(on, { t: "dance", on: false }, thing, settings).state.dancing).toBe(false);
     const tap = emptyBoard("tap");
     expect(apply(tap, { t: "dance", on: true }, thing, settings).state).toBe(tap);
+  });
+});
+
+describe("the songbook", () => {
+  it("has the nursery songs, each with words and a tune for every line", () => {
+    expect(SONGBOOK.map((s) => s.name)).toEqual(["Twinkle, Twinkle, Little Star", "Row, Row, Row Your Boat", "The Itsy Bitsy Spider", "Baa, Baa, Black Sheep", "Mary Had a Little Lamb", "Rain, Rain, Go Away", "Hot Cross Buns"]);
+    for (const song of SONGBOOK) {
+      expect(song.emoji.length).toBeGreaterThan(0);
+      for (const line of song.lines) {
+        expect(line.text.length).toBeGreaterThan(0);
+        expect(line.notes.length).toBeGreaterThan(0);
+        // Real notes, between middle C's octave and the one above, that last a while.
+        expect(line.notes.every(([m, beats]) => m >= 55 && m <= 76 && beats > 0)).toBe(true);
+      }
+      // Long enough to sing, short enough for a baby: a quarter of a minute to under a minute.
+      const { length } = timing(song.lines, song.beat);
+      expect(length).toBeGreaterThan(8_000);
+      expect(length).toBeLessThan(60_000);
+    }
+  });
+
+  it("takes turns, every song before any comes again, and never the same twice running", () => {
+    const turns = songRotation(SONG_IDS, randomFrom(7));
+    const sung = Array.from({ length: SONG_IDS.length * 4 }, () => turns.next());
+    for (let round = 0; round < 4; round++) expect(new Set(sung.slice(round * SONG_IDS.length, (round + 1) * SONG_IDS.length)).size).toBe(SONG_IDS.length);
+    expect(sung.every((id, i) => i === 0 || id !== sung[i - 1])).toBe(true);
+    expect(songRotation(["row"], randomFrom(1)).next()).toBe("row");
+    expect(tidySongs(["row", "row", 3, "x"])).toEqual(["row"]);
+  });
+
+  it("sings a song from it on the board, and only a real one", () => {
+    const on = apply(emptyBoard("sing"), { t: "verse", id: "twinkle", key: 3, song: "twinkle" }, thing, DEFAULT_SETTINGS).state;
+    expect(on.verse).toEqual({ id: "twinkle", key: 3, song: "twinkle" });
+    const board = emptyBoard("sing");
+    expect(apply(board, { t: "verse", id: "x", key: 4, song: "lullaby-of-nowhere" }, thing, DEFAULT_SETTINGS).state).toBe(board);
+    expect(apply(board, { t: "verse", id: "not-an-animal", key: 4, song: MACDONALD }, thing, DEFAULT_SETTINGS).state).toBe(board);
+  });
+});
+
+describe("dancing to either song", () => {
+  it("knows which song is on, the theme song when none is said", () => {
+    const settings = DEFAULT_SETTINGS;
+    expect(apply(emptyBoard("dance"), { t: "dance", on: true, song: "bubbles" }, thing, settings).state.song).toBe("bubbles");
+    expect(apply(emptyBoard("dance"), { t: "dance", on: true }, thing, settings).state.song).toBe(DANCE_SONGS[0]);
+    expect(apply(emptyBoard("dance"), { t: "dance", on: true, song: "nope" }, thing, settings).state.song).toBe("stomp");
+    const on = apply(emptyBoard("dance"), { t: "dance", on: true, song: "bubbles" }, thing, settings).state;
+    expect(apply(on, { t: "dance", on: false }, thing, settings).state).toMatchObject({ dancing: false, song: null });
+  });
+});
+
+describe("Pop Pop Bubbles' score", () => {
+  it("adds up: a chord a bar, lines in order, each inside its own eight beats", () => {
+    expect(score.chords.length * 4).toBe(score.beats);
+    const intro = score.intro.reduce((sum, [, b]) => sum + b!, 0);
+    expect(intro).toBe(score.lines[0]!.at);
+    score.lines.forEach((line, i) => {
+      const beats = line.notes.reduce((sum, [, b]) => sum + b!, 0);
+      const next = score.lines[i + 1]?.at ?? score.beats;
+      expect(line.at + beats).toBeLessThanOrEqual(next);
+      for (const k of (line as { pops?: number[] }).pops ?? []) expect(line.notes[k]![0]).toBeGreaterThan(0);
+    });
+    expect(score.chords.every((c) => ["C", "F", "G", "Am"].includes(c))).toBe(true);
+  });
+});
+
+describe("bubbles", () => {
+  const settings = DEFAULT_SETTINGS;
+  it("are blown, float, and pop, naming the picture inside if there is one", () => {
+    let state = emptyBoard("bubbles");
+    state = apply(state, { t: "blow", key: 1, x: 0.5, size: 1, hue: 200, id: cow_ }, thing, settings).state;
+    state = apply(state, { t: "blow", key: 2, x: 2, y: 0.4, size: 9, hue: 30 }, thing, settings).state;
+    expect(state.bubbles).toEqual([
+      { key: 1, x: 0.5, y: 1.1, size: 1, hue: 200, id: cow_ },
+      { key: 2, x: 0.92, y: 0.4, size: 1.4, hue: 30 },
+    ]);
+    // The same bubble twice (it was sent twice) is one bubble.
+    expect(apply(state, { t: "blow", key: 2, x: 0.5, size: 1, hue: 0 }, thing, settings).state).toBe(state);
+    const popped = apply(state, { t: "burst", key: 1, x: 0.5, y: 0.3 }, thing, settings);
+    expect(popped.heard).toEqual({ text: "Cow! Moo!", key: cow_, bubble: 1 });
+    expect(popped.state.bubbles.map((b) => b.key)).toEqual([2]);
+    expect(apply(popped.state, { t: "burst", key: 2, x: 0, y: 0 }, thing, settings).heard).toEqual({ text: "", bubble: 1.4 });
+    expect(apply(popped.state, { t: "burst", key: 99, x: 0, y: 0 }, thing, settings).state).toBe(popped.state);
+  });
+
+  it("keep only so many in the air, and none outside their own game", () => {
+    let state = emptyBoard("bubbles");
+    for (let k = 0; k < MAX_BUBBLES + 5; k++) state = apply(state, { t: "blow", key: k, x: 0.5, size: 1, hue: 0 }, thing, settings).state;
+    expect(state.bubbles.length).toBe(MAX_BUBBLES);
+    const tap = emptyBoard("tap");
+    expect(apply(tap, { t: "blow", key: 1, x: 0.5, size: 1, hue: 0 }, thing, settings).state).toBe(tap);
+  });
+});
+
+describe("music", () => {
+  it("lights the pad that was played, only a real pad, only in its own game", () => {
+    const settings = DEFAULT_SETTINGS;
+    const music = emptyBoard("music");
+    expect(apply(music, { t: "note", pad: 3, key: 8 }, thing, settings).state.hit).toEqual({ pad: 3, key: 8 });
+    for (const pad of [-1, 6, 1.5]) expect(apply(music, { t: "note", pad, key: 8 }, thing, settings).state).toBe(music);
+    const sing = emptyBoard("sing");
+    expect(apply(sing, { t: "note", pad: 0, key: 8 }, thing, settings).state).toBe(sing);
   });
 });

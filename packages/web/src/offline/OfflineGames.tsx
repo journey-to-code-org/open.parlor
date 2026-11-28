@@ -7,7 +7,7 @@ import SegmentedControl from "@open-parlor/ui/zubra-ui/segmented-control.zb";
 import ToggleSwitch from "@open-parlor/ui/zubra-ui/toggle-switch.zb";
 import { useEffect, useState } from "react";
 import { useOnline } from "../offline";
-import { PACKS, bytesKept, chooseOffline, megabytes, offlineStatus, type OfflineChoice, type OfflineStatus } from "./choice";
+import { PACKS, bytesKept, chooseOffline, keeps, megabytes, offlineStatus, type OfflineChoice, type OfflineStatus } from "./choice";
 
 /** Ask for the sheet from anywhere (the front page is another framework's): it listens for this. */
 export const OPEN_OFFLINE_GAMES = "parlor:offline-games";
@@ -49,6 +49,8 @@ export function OfflineGames() {
     setBusy(false);
   };
   const everything = bytesKept(ready ?? { core: { bytes: 0, kept: false }, sizes: {}, files: {} }, { all: true, packs: [] });
+  // Everything there is to keep, the optional packs too, for "keeps this much of that much".
+  const allOfIt = bytesKept(ready ?? { core: { bytes: 0, kept: false }, sizes: {}, files: {} }, { all: false, packs: PACKS.map((p) => p.id) });
 
   return (
     <div className="offline-games" role="dialog" aria-modal="true" aria-labelledby="offline-games-title" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
@@ -68,7 +70,9 @@ export function OfflineGames() {
                 { value: "all", label: `Everything · ${megabytes(everything)}` },
                 { value: "some", label: "Let me choose" },
               ]}
-              onValueChange={(e: CustomEvent<string>) => void keep(e.detail === "all" ? { all: true, packs: [] } : { all: false, packs: choice.all ? PACKS.map((p) => p.id) : choice.packs })}
+              onValueChange={(e: CustomEvent<string>) =>
+                void keep(e.detail === "all" ? { all: true, packs: choice.packs.filter((id) => PACKS.find((p) => p.id === id)?.optional) } : { all: false, packs: choice.all ? PACKS.filter((p) => keeps(choice, p.id)).map((p) => p.id) : choice.packs })
+              }
             />
             <p className="offline-games-core">
               <strong>Always kept · {megabytes(ready.core.bytes)}</strong>
@@ -77,22 +81,25 @@ export function OfflineGames() {
             <div className="offline-games-list" role="group" aria-label="Kinds of game">
               {PACKS.filter((pack) => ready.packs[pack.id]).map((pack) => {
                 const part = ready.packs[pack.id]!;
-                const on = choice.all || choice.packs.includes(pack.id);
+                const on = keeps(choice, pack.id);
                 return (
                   <ToggleSwitch
                     key={pack.id}
                     label={`${pack.name} · ${megabytes(part.bytes)}`}
                     description={`${pack.blurb}.${on && !part.kept ? (online ? " Fetching…" : " It will be fetched when there is a connection.") : ""}`}
                     checked={on}
-                    disabled={choice.all || busy}
-                    onCheckedChange={(e: CustomEvent<boolean>) => void keep({ all: false, packs: PACKS.map((p) => p.id).filter((id) => (id === pack.id ? e.detail : choice.packs.includes(id))) })}
+                    disabled={(choice.all && !pack.optional) || busy}
+                    onCheckedChange={(e: CustomEvent<boolean>) =>
+                      // An optional pack can be switched on or off while keeping everything else.
+                      void keep({ all: choice.all, packs: PACKS.map((p) => p.id).filter((id) => (id === pack.id ? e.detail : choice.packs.includes(id))) })
+                    }
                   />
                 );
               })}
             </div>
             <p className="offline-games-total" role="status">
               {busy ? "Sorting that out… " : ""}
-              This choice keeps <strong>{megabytes(bytesKept(ready, choice))}</strong> of {megabytes(everything)} on this device.
+              This choice keeps <strong>{megabytes(bytesKept(ready, choice))}</strong> of {megabytes(allOfIt)} on this device.
               {!online && " You're offline: anything you add is fetched when the connection is back."}
             </p>
             <p className="offline-games-note">A game that isn't kept still plays whenever there is a connection. Tables with other people always need one.</p>

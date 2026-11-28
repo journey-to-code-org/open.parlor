@@ -9,9 +9,16 @@ export const MODES: { id: Mode; name: string; emoji: string; what: string }[] = 
   { id: "tap", name: "Tap", emoji: "👆", what: "Tap anywhere: a picture pops up and is named." },
   { id: "peek", name: "Peekaboo", emoji: "🙈", what: "Something is under the blanket: tap to find it." },
   { id: "find", name: "Where's…?", emoji: "🔎", what: "Two pictures: tap the one asked for." },
-  { id: "sing", name: "Sing", emoji: "🎵", what: "Old MacDonald, a verse for each animal: tap for the next. Sing along with the words." },
-  { id: "dance", name: "Dance", emoji: "💃", what: "The theme song, Little Feet Go Stomp: tap to start it. His pictures dance, and every tap throws stars." },
+  { id: "sing", name: "Sing", emoji: "🎵", what: "Nursery songs, and Old MacDonald with a verse for each animal: tap for the next. Sing along with the words." },
+  { id: "dance", name: "Dance", emoji: "💃", what: "Little Feet Go Stomp, Pop Pop Bubbles and Benny's songs, in turn (the settings choose which): tap to start one. His pictures dance, and every tap throws stars." },
   { id: "story", name: "Story", emoji: "📖", what: "A little book of his pictures: tap the right side for the next page, the left to go back." },
+  { id: "bubbles", name: "Bubbles", emoji: "🫧", what: "Bubbles float up: tap one to pop it (some have his pictures inside, and say their names). Tap anywhere else to blow a new one." },
+  { id: "music", name: "Music", emoji: "🥁", what: "Six big instruments: tap them to make music. Any of them in any order sounds like a tune." },
+  { id: "abc", name: "ABC", emoji: "🔤", what: "Benny Boo's ABC Song: blocks for A to G, things to tap for H to P, letters bouncing for Q to Z, and all 26 at the end. Or one letter at a time, slowly (in the settings)." },
+  { id: "zoo", name: "Rock the Zoo", emoji: "🤘", what: "Each animal comes on as it's sung, to tap; then \"Where's the lion?\" to find." },
+  { id: "colors", name: "Colors", emoji: "🎨", what: "Back in the Colors: each colour comes on as it's sung, to tap; then \"Where's the red?\" to find." },
+  { id: "ride", name: "Joyride", emoji: "🚗", what: "The Joyride Rhythm plays while cars, trucks, buses and planes roll by. Tap one to hear its name and its beep." },
+  { id: "count", name: "Count", emoji: "🔢", what: "One duck, two boots, three pigs… up to ten. Tap each one to count it. After ten, a hoedown!" },
 ];
 
 /** A video element showing a stream. */
