@@ -12,7 +12,10 @@
 // when it arrives or when its connection fails. Offers are numbered, so a late message for an old
 // connection is ignored.
 
+import { hasRelay, noteKind, routeOf, startLink, type Link } from "../call/link";
 import { packPose, unpackPose, type Pose } from "./face";
+
+export type { Link };
 
 export interface Rules {
   rounds: number;
@@ -91,18 +94,6 @@ interface Signal {
   sdp?: string;
   candidate?: RTCIceCandidateInit | null;
 }
-/** How a connection to another player is doing, for their tile. */
-export interface Link {
-  state: "connecting" | "connected" | "failed";
-  /** Since when it has been trying (kept across retries), or since when it has been connected. */
-  since: number;
-  /** Once connected, which way: on this network, through the internet, or through a relay server. */
-  route: "here" | "internet" | "relay" | null;
-  /** The kinds of address each side found for this connection: "host" (on this network), "srflx" (as the internet sees it), "relay". */
-  mine: string[];
-  theirs: string[];
-}
-
 interface Peer {
   pc: RTCPeerConnection | null;
   gen: number;
@@ -117,9 +108,6 @@ interface Peer {
   /** The channel that carries where each of the two foreheads is. */
   face: RTCDataChannel | null;
 }
-
-/** The kind of address in an ICE candidate line ("… typ host …"). */
-const kindOf = (candidate: string | undefined) => /\btyp (\w+)/.exec(candidate ?? "")?.[1] ?? null;
 
 /** How long a forehead is believed without word of it (the tracker says it at least once a second). */
 const FACE_STALE_MS = 2500;
@@ -221,7 +209,7 @@ export class ForeheadRoom {
   }
   /** Whether the parlor gave this call a relay server (TURN), for players whose devices can't reach each other. */
   get relay() {
-    return this.ticket.ice.some((server) => [server.urls].flat().some((url) => /^turns?:/.test(url)));
+    return hasRelay(this.ticket.ice);
   }
 
   /** Start the connection to that player over, from the beginning. */
@@ -237,30 +225,19 @@ export class ForeheadRoom {
   }
 
   private setLink(seat: number, change: Partial<Link>) {
-    const was = this.links.get(seat) ?? { state: "connecting", since: Date.now(), route: null, mine: [], theirs: [] };
+    const was = this.links.get(seat) ?? startLink();
     this.links.set(seat, { ...was, ...change });
     this.listeners.links.forEach((l) => l(this.links));
   }
   private noteAddress(seat: number, side: "mine" | "theirs", candidate: string | undefined) {
-    const kind = kindOf(candidate);
     const link = this.links.get(seat);
-    if (kind && link && !link[side].includes(kind)) this.setLink(seat, { [side]: [...link[side], kind] });
+    const noted = link && noteKind(link, side, candidate);
+    if (link && noted !== link) this.setLink(seat, noted!);
   }
-  /** Which way a connection that is up goes, from the pair of addresses it settled on. */
+  /** Which way a connection that is up goes. */
   private async route(seat: number, pc: RTCPeerConnection) {
-    try {
-      const stats = await pc.getStats();
-      let pair: { localCandidateId?: string; remoteCandidateId?: string } | undefined;
-      stats.forEach((r) => {
-        if (r.type === "transport" && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId);
-      });
-      stats.forEach((r) => {
-        if (!pair && r.type === "candidate-pair" && r.nominated && r.state === "succeeded") pair = r;
-      });
-      const kinds = [stats.get(pair?.localCandidateId ?? "")?.candidateType, stats.get(pair?.remoteCandidateId ?? "")?.candidateType];
-      const route = kinds.includes("relay") ? "relay" : kinds.includes("srflx") ? "internet" : "here";
-      if (this.peers.get(seat)?.pc === pc && pair) this.setLink(seat, { route });
-    } catch {}
+    const route = await routeOf(pc);
+    if (route && this.peers.get(seat)?.pc === pc) this.setLink(seat, { route });
   }
 
   private static async enter(path: string, body: unknown): Promise<ForeheadRoom> {

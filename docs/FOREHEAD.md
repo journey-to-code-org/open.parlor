@@ -128,7 +128,11 @@ use it too). Until then, one of the two phones on mobile data gets round it.
 A browser that won't start the others' sound until the page is tapped gets a **Tap to see and hear
 everyone** button.
 
-The handshake messages to each player are sent one at a time, in order: sent side by side, an
+Peekaboo's call does the same: it says how its connection is doing on both phones (in the
+settings on the baby's, over the baby's picture on the other), with Try again and Why?. The words
+and the note are shared, in `packages/web/src/call/` (`link.ts` and `LinkNote.tsx`).
+
+The handshake messages to each player are sent one at a time, in order (in Peekaboo's call too): sent side by side, an
 address could reach the server before the offer it belongs to and be thrown away.
 
 ## The cards
