@@ -10,7 +10,10 @@ import { LinkNote } from "../call/LinkNote";
 import type { Link } from "../call/link";
 import { ShareQr } from "../ShareQr";
 import { stayAwake } from "../wifi/link";
-import { apply, DANCE_SONGS, emptyBoard, hint, PADS, type BoardEvent, type BoardState, type Bubble, type Heard } from "./board";
+import { apply, emptyBoard, hint, PADS, PLAY_ALONG_MODES, type BoardEvent, type BoardState, type Bubble, type Heard } from "./board";
+import { HOEDOWN, layout, ROUNDS } from "./benny/count";
+import { LANES, RIDE_SONG } from "./benny/ride";
+import { ALPHABET, ITEMS, letterWords, PLAY_ALONG, stageAt, type Item, type PlayAlongId, type Stage } from "./benny/playalong";
 import { joinLink, PeekabooCall, type CallState } from "./call";
 import { FxLayer, type Fx } from "./fx";
 import { frame, keepSnap, loadWords, saveWords, type Box, type Words } from "./keep";
@@ -21,12 +24,12 @@ import { effect } from "./sfx";
 import bubblesScore from "./pop-pop-bubbles.json";
 import bubblesSong from "./pop-pop-bubbles.mp3";
 import { BEAT_MS, playTune, singable, timing, verse, type Line } from "./song";
-import { MACDONALD, SONGBOOK, songOf, songRotation, songThing } from "./songs";
+import { MACDONALD, SONG_IDS, SONG_NAMES, SONGBOOK, songOf, songRotation, songThing } from "./songs";
 import { makeBook, pageText } from "./story";
 import { loadJson, saveJson } from "./store";
-import { CATEGORIES, createBag, familyThings, findRound, inPlay, mineThings, placeAt, randomFrom, THINGS, tidyMine, whereIs, type Category, type Mine, type Person, type Settings, type Thing } from "./things";
+import { CATEGORIES, DANCE_IDS, createBag, familyThings, findRound, inPlay, mineThings, placeAt, randomFrom, THINGS, tidyMine, whereIs, type Category, type Mine, type Person, type Settings, type Thing } from "./things";
 import theme from "./little-feet-go-stomp.mp3";
-import { audioContext, dataUrl, loadFamily, loadSettings, playData, playSong, quiet, stopSong, recording, saveFamily, saveSettings, say, sayAnd, sounds, tidyFamily } from "./voice";
+import { audioContext, dataUrl, loadFamily, loadSettings, playData, playSong, quiet, songClock, stopSong, recording, saveFamily, saveSettings, say, sayAnd, sounds, tidyFamily } from "./voice";
 import "./peekaboo.css";
 
 /** A tap closer than this to the one before is the same slap: babies hit the screen with a whole hand, again and again. */
@@ -47,11 +50,54 @@ const PAD_LOOKS = [
   { emoji: "🎸", color: "#42a5f5" },
   { emoji: "🪈", color: "#ab47bc" },
 ];
-/** Dance's songs: the file, the title, and the words with when each line starts (none for the theme song). */
-const DANCES: Record<(typeof DANCE_SONGS)[number], { url: string; title: string; lyrics: { text: string; at: number }[] }> = {
-  stomp: { url: theme, title: "Little Feet Go Stomp!", lyrics: [] },
-  bubbles: { url: bubblesSong, title: "Pop Pop Bubbles!", lyrics: bubblesScore.lines.map((l) => ({ text: l.text, at: (l.at * 60_000) / bubblesScore.bpm })) },
+/** Dance's songs: their titles, and the words with when each line starts for the one whose words are shown. */
+const DANCE_TITLES: Record<string, string> = {
+  stomp: "Little Feet Go Stomp!",
+  bubbles: "Pop Pop Bubbles!",
+  soda: "Soda Bottle Cowboy!",
+  runs: "Benny Boo Runs the Show!",
+  whirlwind: "Whirlwind in Overalls!",
+  zoo: "Rock the Zoo!",
+  "colors-2": "Back in the Colors!",
+  joyride: "The Joyride Rhythm!",
 };
+const BUBBLES_LYRICS = bubblesScore.lines.map((l) => ({ text: l.text, at: (l.at * 60_000) / bubblesScore.bpm }));
+
+/**
+ * Benny's songs (benny/songs.ts) are fetched the first time one is wanted, not with the game: they
+ * are 20 MB, a pack of their own for playing offline. Rejects with no connection and no copy kept.
+ */
+type BennySongs = typeof import("./benny/songs");
+let bennySongs: Promise<BennySongs> | null = null;
+const loadBennySongs = () =>
+  (bennySongs ??= import("./benny/songs").then(
+    (m) => m,
+    (e) => {
+      bennySongs = null;
+      throw e;
+    },
+  ));
+const NO_SONGS = "Benny's songs need the internet here. To have them without it, keep \"Peekaboo's songs\" in the parlor's offline games.";
+/** A song's address: the two that come with the game, or one of Benny's. */
+const songUrl = async (id: string) => (id === "stomp" ? theme : id === "bubbles" ? bubblesSong : (await loadBennySongs()).SONG_URLS[id]!);
+/** A song's cover, moving when there's a loop of it (Benny's songs only; nothing if they can't be had). */
+function Cover({ song }: { song: string | null | undefined }) {
+  const [cover, setCover] = useState<{ picture: string; loop?: string } | undefined>();
+  useEffect(() => {
+    let on = true;
+    setCover(undefined);
+    if (song)
+      loadBennySongs().then(
+        (m) => on && setCover(m.SONG_COVERS[song]),
+        () => undefined,
+      );
+    return () => {
+      on = false;
+    };
+  }, [song]);
+  if (!cover) return null;
+  return cover.loop ? <video className="pk-cover" src={cover.loop} poster={cover.picture} autoPlay muted loop playsInline aria-hidden="true" /> : <img className="pk-cover" src={cover.picture} alt="" />;
+}
 /** How long a bubble takes to float off the top, from where it was blown. */
 const riseMs = (b: Bubble) => Math.round(BUBBLE_RISE_MS * (b.y + 0.25) / 1.35);
 /** A song in the songbook, as lines and the length of a beat. */
@@ -116,7 +162,12 @@ const IDLE_CALLS = 3;
 function useGame({ settings, family, mine, practice, speaks, leads, reads, send, onMoment, awake = false }: GameOptions) {
   const [board, setBoard] = useState<BoardState>(() => emptyBoard(settings.mode));
   const [face, setFace] = useState(false);
-  const [verseStart, setVerseStart] = useState(0);
+  const [verseStart, setVerseStartState] = useState(0);
+  const verseStartRef = useRef(0);
+  const setVerseStart = (at: number) => {
+    verseStartRef.current = at;
+    setVerseStartState(at);
+  };
   const [jump, setJump] = useState(0);
   const fxRef = useRef<Fx | null>(null);
   const said = useRef(0);
@@ -133,6 +184,11 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
   // The songbook in turn, from the songs the grown-ups picked; and Dance's songs in turn.
   const songs = useMemo(() => songRotation(settings.songs, randomFrom(Date.now() ^ 0x68e31da4)), [settings.songs]);
   const danceTurn = useRef(0);
+  // Which take of each play-along song is next, and the recording playing now (to keep time with it).
+  const alongTurn = useRef<Record<string, number>>({});
+  const alongToken = useRef<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [letterAt, setLetterAt] = useState(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const momentRef = useRef(onMoment);
@@ -205,8 +261,82 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
         if (event.on) setVerseStart(performance.now());
         if (!speaks) return;
         if (!event.on) return stopSong(700);
-        const dance = DANCES[(state.song ?? "stomp") as keyof typeof DANCES];
-        void playSong(dance.url, 0.85).ended.then((played) => played && run({ t: "dance", on: false }, true));
+        void songUrl(state.song ?? "stomp").then(
+          (url) => playSong(url, 0.85).ended.then((played) => played && run({ t: "dance", on: false }, true)),
+          () => {
+            setNotice(NO_SONGS);
+            run({ t: "dance", on: false }, true);
+          },
+        );
+        return;
+      }
+      if (event.t === "ride" && state !== before) {
+        if (!speaks) return;
+        if (!event.on) return stopSong(700);
+        void songUrl(RIDE_SONG).then(
+          (url) => playSong(url, 0.85).ended.then((played) => played && run({ t: "ride", on: false }, true)),
+          () => {
+            setNotice(NO_SONGS);
+            run({ t: "ride", on: false }, true);
+          },
+        );
+        return;
+      }
+      if (event.t === "along" && state !== before) {
+        // A play-along song: on the device that makes the sounds; its own clock is the recording's.
+        if (event.on) setVerseStart(performance.now());
+        if (!speaks) return;
+        if (!event.on) {
+          alongToken.current = null;
+          return stopSong(600);
+        }
+        const take = PLAY_ALONG[state.mode as PlayAlongId]?.takes[state.along!.take];
+        if (!take) return;
+        void songUrl(take.song).then(
+          (url) => {
+            const playing = playSong(url, 0.9);
+            alongToken.current = playing.token;
+            setVerseStart(performance.now());
+            void playing.ended.then((played) => played && run({ t: "along", on: false }, true));
+          },
+          () => {
+            setNotice(NO_SONGS);
+            run({ t: "along", on: false }, true);
+          },
+        );
+        return;
+      }
+      if (event.t === "tapped" && state !== before) {
+        // What it was: its own sound (a lion roars), or a boing; and a cheer for the one asked for.
+        const item = ITEMS[event.item];
+        const th = item?.thing ? thing(item.thing) : undefined;
+        if (speaks && !heard) {
+          if (th && settingsRef.current.effects) playEffect(th);
+          else sounds.boing();
+        }
+        hear(heard);
+        if (heard?.sound === "cheer") fxRef.current?.confetti();
+        return;
+      }
+      if (event.t === "letter" && state !== before) {
+        // One letter at a time: the letter, a pause for him to say it too, then what it's for.
+        setLetterAt(performance.now());
+        if (!speaks) return;
+        const words = letterWords(ALPHABET[event.n]!);
+        const token = ++said.current;
+        void say(words.first);
+        setTimeout(() => said.current === token && void say(words.then), 2800);
+        if (event.n === 25) setTimeout(() => said.current === token && fxRef.current?.confetti(), 3400);
+        return;
+      }
+      if (event.t === "hoedown" && state !== before) {
+        if (!speaks) return;
+        if (!event.on) return stopSong(900);
+        // The liveliest bit of Whirlwind in Overalls; the theme song if Benny's songs can't be had.
+        void songUrl(HOEDOWN.song).then(
+          (url) => playSong(url, 0.9, { from: HOEDOWN.from, seconds: HOEDOWN.seconds }),
+          () => playSong(theme, 0.9, { seconds: HOEDOWN.seconds }),
+        );
         return;
       }
       if (event.t === "note" && state !== before) {
@@ -219,6 +349,7 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
       if (event.t === "burst" && state !== before) fxRef.current?.burst(event.x, event.y);
       if (heard?.sound === "cheer") fxRef.current?.confetti();
       if (event.t === "peek" && heard) fxRef.current?.confetti(0.5, 0.5);
+      if (event.t === "counted" && heard?.sound === "cheer") momentRef.current?.(`Counted ${heard.text.split("! ").pop()?.replace("!", "").toLowerCase()}!`);
       if (heard?.sound === "cheer" && event.t === "pick") momentRef.current?.(`Found the ${thing(event.id)?.word.toLowerCase()}!`);
       if (event.t === "peek" && heard) momentRef.current?.(`Peekaboo, ${thing(before.hidden!.id)?.word.toLowerCase()}!`);
     },
@@ -237,7 +368,8 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
   useEffect(() => {
     if (boardRef.current.mode !== settings.mode) {
       stopTune.current();
-      if (speaks && boardRef.current.dancing) stopSong(500);
+      if (speaks && (boardRef.current.dancing || boardRef.current.along || boardRef.current.hoedown || boardRef.current.riding)) stopSong(500);
+      alongToken.current = null;
       set(emptyBoard(settings.mode));
     }
   }, [settings.mode]);
@@ -283,11 +415,30 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
       const timer = setTimeout(() => run({ t: "ask", ...findRound(playing, settings.choices, Math.random, board.round?.target) }, true), board.round ? FOUND_SHOW_MS : 400);
       return () => clearTimeout(timer);
     }
+    if (board.mode === "count" && board.hoedown) {
+      const timer = setTimeout(() => run({ t: "hoedown", on: false }, true), HOEDOWN.seconds * 1000 + 600);
+      return () => clearTimeout(timer);
+    }
+    if (board.mode === "count" && (!board.count || board.count.done.length === board.count.n)) {
+      // The next number, a little after the last was counted; after ten, the hoedown.
+      const n = board.count?.n ?? 0;
+      const timer = setTimeout(() => run(n >= 10 ? { t: "hoedown", on: true } : { t: "count", n: n + 1 }, true), board.count ? 2600 : 500);
+      return () => clearTimeout(timer);
+    }
     if (board.mode === "story" && !board.book) {
       const timer = setTimeout(() => run({ t: "book", pages: makeBook(playing, Math.random), read: reads }, true), 300);
       return () => clearTimeout(timer);
     }
-  }, [leads, board.mode, board.hidden, board.round, board.book, playing, bag, run, settings.choices, reads]);
+  }, [leads, board.mode, board.hidden, board.round, board.book, board.count, board.hoedown, playing, bag, run, settings.choices, reads]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 7000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  /** How far into the play-along song it is: the recording's own clock where it plays, the time since it started elsewhere. */
+  const alongMs = useCallback(() => (alongToken.current !== null ? songClock(alongToken.current) : null) ?? performance.now() - verseStartRef.current, []);
 
   /** Turn the story's page: forward, back, or (from the last page) a new book. */
   const turn = useCallback(
@@ -315,10 +466,10 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
    * a bubble or a pad (`hit`: which, and for a bubble where it had got to). Answers whether it did anything.
    */
   const tap = useCallback(
-    (x: number, y: number, on?: string, popped?: number, hit?: { bubble?: number; pad?: number; at?: [number, number] }): boolean => {
+    (x: number, y: number, on?: string, popped?: number, hit?: { bubble?: number; pad?: number; at?: [number, number]; item?: string; counted?: number; vehicle?: string }): boolean => {
       const now = performance.now();
       const b = boardRef.current;
-      const quick = b.mode === "bubbles" || b.mode === "music";
+      const quick = b.mode === "bubbles" || b.mode === "music" || b.mode === "count" || b.mode === "ride" || (PLAY_ALONG_MODES.includes(b.mode) && !!b.along);
       if (now - lastTap.current < (quick ? QUICK_TAP_GAP_MS : TAP_GAP_MS)) return false;
       lastTap.current = now;
       if (b.mode === "tap" && playing.length) {
@@ -337,7 +488,10 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
         const animal = b.verse.song === MACDONALD ? thing(b.verse.id) : undefined;
         if (speaks && animal && settingsRef.current.effects) playEffect(animal);
         else if (b.verse.song !== MACDONALD) fxRef.current?.burst(x, y);
-      } else if (b.mode === "dance" && !b.dancing) run({ t: "dance", on: true, song: DANCE_SONGS[danceTurn.current++ % DANCE_SONGS.length] }, true);
+      } else if (b.mode === "dance" && !b.dancing) {
+        const list = settingsRef.current.dances;
+        run({ t: "dance", on: true, song: list[danceTurn.current++ % list.length] }, true);
+      }
       else if (b.mode === "dance") {
         // While the song plays, every tap is a jump and a burst of stars.
         setJump((j) => j + 1);
@@ -349,13 +503,38 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
       } else if (b.mode === "bubbles") {
         // Anywhere else: a new bubble, blown from the finger.
         run({ t: "blow", key: Math.floor(Math.random() * 2 ** 31), x, y, size: 0.8 + Math.random() * 0.4, hue: Math.floor(Math.random() * 360) }, true);
-      } else if (b.mode === "music" && hit?.pad !== undefined) {
+      } else if (b.mode === "abc" && settingsRef.current.abcSlow) {
+        // One letter at a time: the next, and after Z, A again.
+        run({ t: "letter", n: b.letter === null ? 0 : (b.letter + 1) % 26 }, true);
+      } else if (PLAY_ALONG_MODES.includes(b.mode) && !b.along) {
+        const takes = PLAY_ALONG[b.mode as PlayAlongId].takes.length;
+        const take = (alongTurn.current[b.mode] ?? 0) % takes;
+        alongTurn.current[b.mode] = take + 1;
+        run({ t: "along", on: true, take, key: Math.floor(Math.random() * 2 ** 31) }, true);
+      } else if (PLAY_ALONG_MODES.includes(b.mode) && hit?.item) {
+        const song = PLAY_ALONG[b.mode as PlayAlongId].takes[b.along!.take]!;
+        const stage = stageAt(b.mode as PlayAlongId, song.timing, alongMs());
+        run({ t: "tapped", item: hit.item, key: Math.floor(Math.random() * 2 ** 31), right: stage.scene.kind === "ask" && stage.scene.find === hit.item }, true);
+        fxRef.current?.burst(x, y);
+      } else if (PLAY_ALONG_MODES.includes(b.mode)) fxRef.current?.burst(x, y);
+      else if (b.mode === "count" && hit?.counted !== undefined && b.count && !b.count.done.includes(hit.counted)) {
+        run({ t: "counted", i: hit.counted }, true);
+        fxRef.current?.burst(x, y);
+      } else if (b.mode === "count" && b.hoedown) {
+        setJump((j) => j + 1);
+        fxRef.current?.burst(x, y);
+      } else if (b.mode === "ride" && !b.riding) run({ t: "ride", on: true }, true);
+      else if (b.mode === "ride" && hit?.vehicle) {
+        run({ t: "vroom", id: hit.vehicle, key: Math.floor(Math.random() * 2 ** 31) }, true);
+        fxRef.current?.burst(x, y);
+      } else if (b.mode === "ride") fxRef.current?.burst(x, y);
+      else if (b.mode === "music" && hit?.pad !== undefined) {
         run({ t: "note", pad: hit.pad, key: Math.floor(Math.random() * 2 ** 31) }, true);
         fxRef.current?.burst(x, y);
       } else return false;
       return true;
     },
-    [playing, bag, singBag, songs, run, turn, thing, speaks],
+    [playing, bag, singBag, songs, run, turn, thing, speaks, alongMs],
   );
 
   // Nobody has touched for a while: a sparkle and a soft chime, a few times, then it waits quietly.
@@ -368,7 +547,7 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
         since = lastTouch.current;
         calls = 0;
       }
-      if (calls >= IDLE_CALLS || boardRef.current.verse || boardRef.current.dancing || boardRef.current.mode === "bubbles" || performance.now() - since < IDLE_MS * (calls + 1)) return;
+      if (calls >= IDLE_CALLS || boardRef.current.verse || boardRef.current.dancing || boardRef.current.mode === "bubbles" || boardRef.current.along || boardRef.current.hoedown || boardRef.current.riding || performance.now() - since < IDLE_MS * (calls + 1)) return;
       calls++;
       sounds.twinkle();
       fxRef.current?.burst(0.2 + Math.random() * 0.6, 0.25 + Math.random() * 0.5);
@@ -376,7 +555,7 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
     return () => clearInterval(timer);
   }, [awake, speaks]);
 
-  return { board, setBoard, boardRef, face, thing, run, tap, touch, turn, playing, verseStart, fxRef, jump, speaks };
+  return { board, setBoard, boardRef, face, thing, run, tap, touch, turn, playing, verseStart, fxRef, jump, speaks, alongMs, notice, letterAt, family, slow: settings.abcSlow };
 }
 
 /** The words being sung, the line being sung now the biggest: a verse's lines, or any lines with when each starts. */
@@ -405,6 +584,227 @@ function Lyrics({ lines, beat = BEAT_MS, at: given, start }: { lines: { text: st
   );
 }
 
+/** A family member's photo for an item that has one: the baby himself (B is for Benny), or his mother. */
+function familyPhoto(family: Person[], who: "baby" | "mama"): string | undefined {
+  const pick = who === "baby" ? family.find((p) => /benny|baby/i.test(p.name)) ?? family[family.length - 1] : family.find((p) => /mama|mommy|mom/i.test(p.name)) ?? family[0];
+  return pick?.photo;
+}
+
+/** Something on a play-along board: a letter's block, a colour's splash, an animal; tappable. */
+function ItemView({ item, family, size = "big", showLetter = true, className = "" }: { item: Item; family: Person[]; size?: "big" | "small" | "block"; showLetter?: boolean; className?: string }) {
+  const photo = item.family ? familyPhoto(family, item.family) : undefined;
+  return (
+    <div data-item={item.id} className={`pk-item pk-item-${size}${item.color ? " pk-item-color" : ""}${item.letter ? " pk-item-letter" : ""} ${className}`} style={item.color ? { ["--c" as string]: item.color } : item.letter ? { ["--c" as string]: `hsl(${(item.letter.charCodeAt(0) - 65) * 47} 75% 58%)` } : undefined}>
+      {size === "block" && item.letter ? (
+        <>
+          <span className="pk-item-big-letter">{item.letter}</span>
+          {photo ? <img src={photo} alt="" draggable={false} /> : <span className="pk-item-emoji">{item.emoji}</span>}
+        </>
+      ) : (
+        <>
+          {photo ? <img src={photo} alt="" draggable={false} /> : <span className="pk-item-emoji">{item.emoji}</span>}
+          {showLetter && item.letter && <span className="pk-item-badge">{item.letter}</span>}
+        </>
+      )}
+      <span className="pk-item-word">{item.word}</span>
+    </div>
+  );
+}
+
+/** Play-along: the board following the song, worked out from how far into it it is. */
+function PlayAlongBoard({ game }: { game: ReturnType<typeof useGame> }) {
+  const { board } = game;
+  const id = board.mode as PlayAlongId;
+  const song = PLAY_ALONG[id];
+  const take = song.takes[board.along!.take] ?? song.takes[0]!;
+  const [stage, setStage] = useState<Stage>(() => stageAt(id, take.timing, game.alongMs()));
+  useEffect(() => {
+    const timer = setInterval(() => setStage(stageAt(id, take.timing, game.alongMs())), 60);
+    return () => clearInterval(timer);
+  }, [id, take, game]);
+  // A party: confetti, once each.
+  const lastParty = useRef<number | null>(null);
+  useEffect(() => {
+    if (stage.party !== null && stage.party !== lastParty.current) game.fxRef.current?.confetti();
+    lastParty.current = stage.party;
+  }, [stage.party, game.fxRef]);
+  const scene = stage.scene;
+  const family = game.family;
+  const item = (x: string) => ITEMS[x]!;
+  // On the beat: a hop that peaks just after it.
+  const hop = Math.sin(Math.PI * Math.min(1, stage.beat * 1.6)) * (stage.beat < 0.62 ? 1 : 0);
+  const tappedKey = board.tapped ? `${board.tapped.item}:${board.tapped.key}` : "";
+  const isTapped = (x: string) => board.tapped?.item === x;
+  return (
+    <div className={`pk-along pk-along-${scene.kind}${stage.party !== null ? " pk-party" : ""}`} style={{ ["--hop" as string]: hop.toFixed(3) }}>
+      {scene.kind === "title" && (
+        <div className="pk-along-title">
+          <Cover song={take.song} />
+          <span className="pk-along-emoji">{song.emoji}</span>
+          <p>{song.title}</p>
+        </div>
+      )}
+      {scene.kind === "blocks" && (
+        <div className="pk-blocks">
+          {scene.items.map((x) => (
+            <ItemView key={x === scene.items.at(-1) ? `${x}:new` : x} item={item(x)} family={family} size="block" className={isTapped(x) ? `pk-tapped k${tappedKey}` : ""} />
+          ))}
+        </div>
+      )}
+      {scene.kind === "tap" && (
+        <>
+          <div className="pk-along-row">
+            {scene.items.slice(0, -1).map((x) => (
+              <ItemView key={x} item={item(x)} family={family} size="small" className={isTapped(x) ? "pk-tapped" : ""} />
+            ))}
+          </div>
+          <div className="pk-along-now" key={scene.now}>
+            <div key={isTapped(scene.now) ? tappedKey : "still"} className={isTapped(scene.now) ? "pk-tapped" : ""}>
+              <ItemView item={item(scene.now)} family={family} />
+            </div>
+          </div>
+        </>
+      )}
+      {scene.kind === "bounce" && (
+        <div className={`pk-bouncers${scene.items.length > 8 ? " pk-many" : ""}`}>
+          {scene.items.map((x, i) => (
+            <div key={x} className="pk-bouncer" style={{ ["--i" as string]: i }}>
+              <ItemView item={item(x)} family={family} size={item(x).letter ? "block" : "big"} className={isTapped(x) ? "pk-tapped" : ""} />
+            </div>
+          ))}
+        </div>
+      )}
+      {scene.kind === "spell" && (
+        <div className={`pk-spell${scene.items.length > 12 ? " pk-many" : ""}`}>
+          {scene.items.map((x) => (
+            <span key={x} data-item={x} className={`pk-spell-letter${scene.lit.includes(x) ? " pk-lit" : ""}`} style={{ ["--c" as string]: `hsl(${(x.charCodeAt(0) - 65) * 47} 75% 58%)` }}>
+              {x}
+            </span>
+          ))}
+        </div>
+      )}
+      {scene.kind === "ask" && (
+        <>
+          <p className="pk-question">Where's the {item(scene.find).word.toLowerCase()}?</p>
+          <div className="pk-ask">
+            {scene.items.map((x) => (
+              <ItemView key={x} item={item(x)} family={family} className={board.found.includes(x) ? "pk-found-it" : isTapped(x) && x !== scene.find ? "pk-wiggle" : ""} />
+            ))}
+          </div>
+        </>
+      )}
+      {stage.text && (
+        <div className="pk-lyrics pk-along-words" aria-live="polite">
+          <p className="pk-now">{stage.text}</p>
+          {stage.next && <p>{stage.next}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** ABC one letter at a time: the letter, big, with what it's for, and an ear while it's his turn to say it. */
+function LetterCard({ game }: { game: ReturnType<typeof useGame> }) {
+  const n = game.board.letter;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((t) => t + 1), 250);
+    return () => clearInterval(timer);
+  }, []);
+  if (n === null)
+    return (
+      <div className="pk-sing-invite" aria-hidden="true">
+        <span>🔤</span>
+        <p>Tap for A!</p>
+        <p className="pk-invite-sub">One letter at a time</p>
+      </div>
+    );
+  const item = ITEMS[ALPHABET[n]!]!;
+  const since = performance.now() - game.letterAt;
+  return (
+    <div className="pk-letter-card" key={n}>
+      <ItemView item={item} family={game.family} size="block" />
+      <p className="pk-letter-say">{since < 2800 ? `${item.letter}… 👂 your turn!` : letterWords(item.letter!).then}</p>
+      <div className="pk-letter-strip" aria-hidden="true">
+        {ALPHABET.map((l, i) => (
+          <span key={l} className={i === n ? "pk-on" : i < n ? "pk-done" : ""}>
+            {l}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Count: the round's things to tap, each numbered as it's counted; and after ten, the hoedown. */
+function CountBoard({ game }: { game: ReturnType<typeof useGame> }) {
+  const { board } = game;
+  if (board.hoedown)
+    return (
+      <div className="pk-hoedown">
+        <p className="pk-dance-title">🤠 Yee-haw! Hoedown!</p>
+        <div key={game.jump} className={`pk-hoedancers${game.jump ? " pk-jump" : ""}`}>
+          {ROUNDS.map((r, i) => (
+            <span key={r.n} className="pk-hoedancer" style={{ ["--i" as string]: i }}>
+              {r.emoji}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  const count = board.count;
+  const round = count ? ROUNDS.find((r) => r.n === count.n) : undefined;
+  if (!count || !round) return <p className="pk-invite" aria-hidden="true">🔢</p>;
+  const done = count.done.length === count.n;
+  return (
+    <div className={`pk-count${done ? " pk-count-done" : ""}`} key={count.n}>
+      <p className="pk-count-title">
+        <b>{done ? count.n : count.done.length || ""}</b> {done ? (count.n === 1 ? round.one : round.many) : count.n === 1 ? `${round.one}` : `${round.many}`}
+      </p>
+      {layout(count.n).map((at, i) => {
+        const k = count.done.indexOf(i);
+        return (
+          <button key={i} type="button" data-count={i} className={`pk-counted${k >= 0 ? " pk-is-counted" : ""}`} style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%`, ["--i" as string]: i }} aria-label={k >= 0 ? `${round.one} ${k + 1}` : `A ${round.one}`}>
+            <span className="pk-counted-emoji">{round.emoji}</span>
+            {k >= 0 && <span className="pk-count-badge">{k + 1}</span>}
+          </button>
+        );
+      })}
+      {done && <Stars />}
+    </div>
+  );
+}
+
+/** Joyride: lanes of things that go, rolling by while the song plays; the one tapped bounces. */
+function RideBoard({ game }: { game: ReturnType<typeof useGame> }) {
+  const { board } = game;
+  if (!board.riding)
+    return (
+      <div className="pk-sing-invite" aria-hidden="true">
+        <Cover song={RIDE_SONG} />
+        <p>{DANCE_TITLES[RIDE_SONG]}</p>
+        <p className="pk-invite-sub">🚗 Tap to ride!</p>
+      </div>
+    );
+  return (
+    <div className="pk-ride">
+      <div className="pk-road">
+        {LANES.map(({ lane, rightward, seconds, vehicles }) => (
+          <div key={lane} className={`pk-lane${rightward ? " pk-rightward" : ""}`} style={{ ["--lane" as string]: lane, ["--secs" as string]: `${seconds}s` }}>
+            {vehicles.map((v, i) => (
+              <button key={v.id} type="button" data-vehicle={v.id} className={`pk-vehicle${board.vroom?.id === v.id ? " pk-vroomed" : ""}`} style={{ ["--i" as string]: i }} aria-label={v.word}>
+                <span key={board.vroom?.id === v.id ? board.vroom.key : 0} className="pk-vehicle-emoji">
+                  {v.emoji}
+                </span>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The board: what the baby sees and taps. */
 function Board({ game, children }: { game: ReturnType<typeof useGame>; children?: React.ReactNode }) {
   const { board, thing, tap } = game;
@@ -423,13 +823,16 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
     // A bubble: where it has floated to now, for its pop to burst from.
     const bubble = hit.closest<HTMLElement>("[data-bubble]");
     const pad = hit.closest<HTMLElement>("[data-pad]")?.dataset.pad;
+    const item = hit.closest<HTMLElement>("[data-item]")?.dataset.item;
+    const counted = hit.closest<HTMLElement>("[data-count]")?.dataset.count;
+    const vehicle = hit.closest<HTMLElement>("[data-vehicle]")?.dataset.vehicle;
     let bubbleAt: [number, number] | undefined;
     if (bubble) {
       const box = el.current!.getBoundingClientRect();
       const b = bubble.getBoundingClientRect();
       bubbleAt = [(b.left + b.width / 2 - box.left) / box.width, (b.top + b.height / 2 - box.top) / box.height];
     }
-    const did = tap(x, y, on, popped === undefined ? undefined : Number(popped), { bubble: bubble ? Number(bubble.dataset.bubble) : undefined, pad: pad === undefined ? undefined : Number(pad), at: bubbleAt });
+    const did = tap(x, y, on, popped === undefined ? undefined : Number(popped), { bubble: bubble ? Number(bubble.dataset.bubble) : undefined, pad: pad === undefined ? undefined : Number(pad), at: bubbleAt, item, counted: counted === undefined ? undefined : Number(counted), vehicle });
     if (game.speaks) {
       if (!did) sounds.tick();
       navigator.vibrate?.(8);
@@ -444,7 +847,7 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
   const hidden = board.hidden ? thing(board.hidden.id) : undefined;
   const singing = board.verse?.song === MACDONALD ? thing(board.verse.id) : undefined;
   const fromBook = board.verse && board.verse.song !== MACDONALD ? songOf(board.verse.song) : undefined;
-  const dance = board.song ? DANCES[board.song as keyof typeof DANCES] : undefined;
+  const danceTitle = board.song ? DANCE_TITLES[board.song] : undefined;
   const book = board.book;
   const page = book && book.page < book.pages.length ? thing(book.pages[book.page]!) : undefined;
   return (
@@ -540,8 +943,9 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
                 </span>
               ))}
             </div>
-            <p className="pk-dance-title">{dance?.title ?? "Little Feet Go Stomp!"}</p>
-            {dance && dance.lyrics.length > 0 && <Lyrics lines={dance.lyrics} at={dance.lyrics.map((l) => l.at)} start={game.verseStart} />}
+            <Cover song={board.song} />
+            <p className="pk-dance-title">{danceTitle ?? "Little Feet Go Stomp!"}</p>
+            {board.song === "bubbles" && <Lyrics lines={BUBBLES_LYRICS} at={BUBBLES_LYRICS.map((l) => l.at)} start={game.verseStart} />}
             <div key={game.jump} className={`pk-dancers${game.jump ? " pk-jump" : ""}`}>
               {game.playing.slice(0, 6).map((th, i) => (
                 <div key={th.id} className="pk-dancer" style={{ ["--i" as string]: i }}>
@@ -591,6 +995,21 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
           ))}
         </div>
       )}
+      {PLAY_ALONG_MODES.includes(board.mode) &&
+        (board.mode === "abc" && game.slow ? (
+          <LetterCard game={game} />
+        ) : board.along ? (
+          <PlayAlongBoard game={game} />
+        ) : (
+          <div className="pk-sing-invite" aria-hidden="true">
+            <span>{PLAY_ALONG[board.mode as PlayAlongId].emoji}</span>
+            <p>{PLAY_ALONG[board.mode as PlayAlongId].title}</p>
+            <p className="pk-invite-sub">🎶 Tap to play along!</p>
+          </div>
+        ))}
+      {board.mode === "count" && <CountBoard game={game} />}
+      {board.mode === "ride" && <RideBoard game={game} />}
+      {game.notice && <p className="pk-notice">{game.notice}</p>}
       {board.mode === "story" && book && (
         <div className="pk-book" key={book.page}>
           {page ? (
@@ -974,6 +1393,31 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
               {settings.mode === "find" && (
                 <label className="pk-check">
                   <input type="checkbox" checked={settings.choices === 3} onChange={(e) => changeSettings({ ...settings, choices: e.target.checked ? 3 : 2 })} /> Three to choose from (harder)
+                </label>
+              )}
+              {settings.mode === "sing" && (
+                <fieldset className="pk-choose">
+                  <legend>Songs Sing takes turns with</legend>
+                  {SONG_IDS.map((id) => (
+                    <label key={id} className="pk-check">
+                      <input type="checkbox" checked={settings.songs.includes(id)} disabled={settings.songs.length === 1 && settings.songs.includes(id)} onChange={(e) => changeSettings({ ...settings, songs: e.target.checked ? [...settings.songs, id] : settings.songs.filter((x) => x !== id) })} /> {SONG_NAMES[id]}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              {settings.mode === "dance" && (
+                <fieldset className="pk-choose">
+                  <legend>Songs Dance takes turns with</legend>
+                  {DANCE_IDS.map((id) => (
+                    <label key={id} className="pk-check">
+                      <input type="checkbox" checked={settings.dances.includes(id)} disabled={settings.dances.length === 1 && settings.dances.includes(id)} onChange={(e) => changeSettings({ ...settings, dances: e.target.checked ? [...settings.dances, id] : settings.dances.filter((x) => x !== id) })} /> {DANCE_TITLES[id]!.replace(/!$/, "")}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              {settings.mode === "abc" && (
+                <label className="pk-check">
+                  <input type="checkbox" checked={settings.abcSlow} onChange={(e) => changeSettings({ ...settings, abcSlow: e.target.checked })} /> 🐢 One letter at a time, with a pause for him to say it back (no song)
                 </label>
               )}
               <label className="pk-check">

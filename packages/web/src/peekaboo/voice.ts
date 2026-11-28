@@ -85,21 +85,41 @@ export function stopSong(fadeMs = 500, token?: number) {
     } else now.el.volume = from * (1 - t);
   }, 40);
 }
-/** Play a song from its address. `ended` resolves true when it played to its end, false when it was stopped. */
-export function playSong(url: string, volume = 0.8): { token: number; ended: Promise<boolean> } {
+/**
+ * Play a song from its address: from `from` seconds into it, and for `seconds` if given (then it
+ * fades out, and counts as played to its end). `ended` resolves true when it played to its end,
+ * false when it was stopped.
+ */
+export function playSong(url: string, volume = 0.8, { from = 0, seconds }: { from?: number; seconds?: number } = {}): { token: number; ended: Promise<boolean> } {
   stopSong(150);
   const el = new Audio(url);
   el.volume = volume;
+  if (from) el.currentTime = from;
   const token = ++songs;
   song = { el, token };
   const ended = new Promise<boolean>((done) => {
+    // A piece of a song: over after `seconds`, with a fade, and that's its end, not a stop.
+    let finished = false;
     el.addEventListener("ended", () => (song?.token === token && (song = null), done(true)), { once: true });
     // A song that plays to its end is paused by the browser just before "ended": that is not being stopped.
-    el.addEventListener("pause", () => !el.ended && done(false));
+    el.addEventListener("pause", () => !el.ended && !finished && done(false));
     el.addEventListener("error", () => (song?.token === token && (song = null), done(false)), { once: true });
+    if (seconds)
+      setTimeout(() => {
+        if (song?.token !== token) return;
+        finished = true;
+        stopSong(900, token);
+        done(true);
+      }, seconds * 1000);
   });
   void el.play().catch(() => {});
   return { token, ended };
+}
+
+/** How far into the song playing now it is, in ms (from the recording itself, so it keeps time with what's heard), or null. */
+export function songClock(token?: number): number | null {
+  if (!song || (token !== undefined && song.token !== token) || song.el.paused) return null;
+  return song.el.currentTime * 1000;
 }
 
 /** A blob as a data URL, for sending. */

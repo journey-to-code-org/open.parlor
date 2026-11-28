@@ -83,12 +83,17 @@ describe("the pictures", () => {
 
   it("reads saved settings safely", () => {
     expect(tidySettings(null)).toEqual(DEFAULT_SETTINGS);
-    expect(tidySettings({ mode: "find", categories: ["vehicles", "nope", "vehicles"], few: false, choices: 3, sounds: false, snaps: true, effects: false, theme: false, songs: ["twinkle", "nope", "row"] })).toEqual({ mode: "find", categories: ["vehicles"], few: false, choices: 3, sounds: false, snaps: true, effects: false, theme: false, songs: ["twinkle", "row"] });
+    expect(tidySettings({ mode: "find", categories: ["vehicles", "nope", "vehicles"], few: false, choices: 3, sounds: false, snaps: true, effects: false, theme: false, songs: ["twinkle", "nope", "row"] })).toEqual({ mode: "find", categories: ["vehicles"], few: false, choices: 3, sounds: false, snaps: true, effects: false, theme: false, songs: ["twinkle", "row"], dances: DEFAULT_SETTINGS.dances, abcSlow: false });
     expect(tidySettings({ mode: "bubbles" }).mode).toBe("bubbles");
     expect(tidySettings({ mode: "music", songs: [] }).songs).toEqual(SONG_IDS);
     expect(tidySettings({}).effects).toBe(true);
     expect(tidySettings({ mode: "story" }).mode).toBe("story");
     expect(tidySettings({ mode: "rm -rf", categories: [] }).mode).toBe("tap");
+    expect(tidySettings({ mode: "ride" }).mode).toBe("ride");
+    expect(tidySettings({ dances: ["zoo", "nope", "zoo", "joyride"] }).dances).toEqual(["zoo", "joyride"]);
+    expect(tidySettings({ dances: [] }).dances).toEqual(DEFAULT_SETTINGS.dances);
+    expect(tidySettings({ abcSlow: "yes" }).abcSlow).toBe(false);
+    expect(tidySettings({ abcSlow: true }).abcSlow).toBe(true);
   });
 });
 
