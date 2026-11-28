@@ -539,6 +539,12 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
   const [callState, setCallState] = useState<CallState | null>(null);
   const [remote, setRemote] = useState<MediaStream | null>(null);
   const [callLink, setCallLink] = useState<Link | null>(null);
+  // Whether this phone shows its own picture on the board during a call (remembered here, not sent).
+  const [showMe, setShowMe] = useState(() => loadJson(SHOW_ME_KEY, (raw) => raw !== false));
+  const toggleShowMe = () => {
+    setShowMe(!showMe);
+    saveJson(SHOW_ME_KEY, !showMe);
+  };
   const [blocked, setBlocked] = useState(false);
   const onBlocked = useRef(() => setBlocked(true)).current;
   const [callProblem, setCallProblem] = useState<string | null>(null);
@@ -759,6 +765,11 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
         </button>
       )}
       <Board game={game}>
+        {live && showMe && call!.local.getVideoTracks().length > 0 && (
+          <div className="pk-me" aria-hidden="true">
+            <Video stream={call!.local} muted mirror label="" className="pk-me-video" />
+          </div>
+        )}
         {live && (
           <div className={`pk-face${game.face ? " pk-face-hidden" : ""}`} aria-hidden={!remote}>
             {remote ? <Video stream={remote} label="The other parent, on the call" className="pk-face-video" onBlocked={onBlocked} /> : <span className="pk-face-wait">📞</span>}
@@ -832,6 +843,17 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
                 <>
                   <p className="pk-call-state">{STATE_WORDS[callState ?? call.state]}</p>
                   {callLink && <LinkNote className="pk-callnote" link={callLink} name="the other phone" device="the other phone" relay={call.relay} onRetry={() => call.reconnect()} />}
+                  {call.local.getVideoTracks().length > 0 && (
+                    <figure className="pk-preview">
+                      <Video stream={call.local} muted mirror label="Your camera, as the other phone sees it" className="pk-preview-video" />
+                      <figcaption className="fine">What the other phone sees (mirrored here, as a mirror would be). They see all of it.</figcaption>
+                    </figure>
+                  )}
+                  {call.local.getVideoTracks().length > 0 && (
+                    <label className="pk-check">
+                      <input type="checkbox" checked={showMe} onChange={toggleShowMe} /> Show me in the corner of the board
+                    </label>
+                  )}
                   {callState !== "connected" && callState !== "ended" && (
                     <>
                       <p className="fine">Send them this link:</p>
@@ -869,6 +891,9 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
     </main>
   );
 }
+
+/** Where this phone remembers whether to show its own picture on the board during a call. */
+const SHOW_ME_KEY = "peekaboo:show-me";
 
 /** The other parent's (or Grammi's) phone: the baby on the call, the same board, and buttons to play along. */
 function JoinCall({ code, onLeave }: { code: string; onLeave: () => void }) {
