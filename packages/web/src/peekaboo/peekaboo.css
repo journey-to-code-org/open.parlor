@@ -258,6 +258,10 @@
   height: 100%;
   object-fit: cover;
 }
+/* A circle has to cut something off a picture: the bottom, rather than the top of the head. */
+.pk-face-video {
+  object-position: 50% 30%;
+}
 .pk-face-wait {
   font-size: 12cqmin;
   animation: pk-wave 1.6s ease-in-out infinite;
@@ -508,9 +512,15 @@
   overflow: hidden;
 }
 .pk-baby {
+  /* Exactly the stage's size. Left to itself in the stage's grid, a tall picture made the video
+     taller than the stage, and the stage cut off its bottom, whatever the fit. */
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* All of the picture, whatever way up the phone is: a phone held upright sends a tall picture,
+     and filling this wide stage with it cut off the top and bottom, where the faces are. */
+  object-fit: contain;
 }
 .pk-stage .pk-call-state {
   color: #fff;
@@ -526,12 +536,19 @@
   position: absolute;
   right: 10px;
   bottom: 10px;
-  width: 26%;
-  aspect-ratio: 3 / 4;
   border-radius: 14px;
   overflow: hidden;
   border: 2px solid #fff;
   background: #2d2a4a;
+  line-height: 0;
+}
+/* Its own shape, upright or wide, no bigger than a corner of the stage: none of it cut off. */
+.pk-self .pk-self-video {
+  width: auto;
+  height: auto;
+  max-width: 30vw;
+  max-height: 22vh;
+  object-fit: contain;
 }
 .pk-remote .pk-board {
   flex: 1;
@@ -1342,4 +1359,44 @@
   font-weight: 800;
   font-size: 1.05rem;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+/* The grown-up's own picture on the baby's board during a call: its own shape, in the corner
+   opposite the other parent's circle, small enough to leave the board to the baby. */
+.pk-me {
+  position: absolute;
+  left: 3cqmin;
+  bottom: 3cqmin;
+  border-radius: 3cqmin;
+  overflow: hidden;
+  border: 0.8cqmin solid #fff;
+  background: #d8d2ff;
+  pointer-events: none;
+  line-height: 0;
+  box-shadow: 0 1cqmin 3cqmin rgba(40, 30, 90, 0.25);
+}
+.pk-me-video {
+  width: auto;
+  height: auto;
+  max-width: 24cqmin;
+  max-height: 24cqmin;
+}
+/* In the settings: what the other phone sees, all of it. */
+.pk-preview {
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+.pk-preview-video {
+  max-width: min(100%, 260px);
+  max-height: 220px;
+  border-radius: 12px;
+  background: #2d2a4a;
+}
+.pk-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
