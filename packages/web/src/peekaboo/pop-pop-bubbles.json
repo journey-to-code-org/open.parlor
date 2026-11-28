@@ -1,0 +1,32 @@
+{
+  "title": "Pop Pop Bubbles",
+  "about": "An original song for Peekaboo (words and tune made for open.parlor). The score: scripts/pop-pop-bubbles.py plays it into pop-pop-bubbles.mp3, and the game shows each line's words from its beat. Notes are [MIDI number, beats], 0 a rest; chords are one per bar of four beats.",
+  "bpm": 112,
+  "beats": 152,
+  "intro": [[72, 1], [72, 1], [69, 1], [67, 1], [0, 4], [64, 1], [64, 1], [72, 2], [0, 4]],
+  "chords": ["C", "F", "C", "G",
+    "C", "C", "F", "C", "C", "F", "G", "C",
+    "C", "F", "C", "G", "C", "G", "C", "C",
+    "C", "C", "F", "C", "C", "F", "G", "C",
+    "C", "F", "C", "G", "C", "G", "C", "C",
+    "C", "C"],
+  "lines": [
+    { "at": 16, "text": "Bubbles floating in the air,", "notes": [[64, 1], [64, 1], [67, 1], [67, 1], [69, 1], [69, 1], [67, 2]] },
+    { "at": 24, "text": "Bubbles here and bubbles there,", "notes": [[65, 1], [65, 1], [69, 1], [69, 1], [67, 1], [67, 1], [64, 2]] },
+    { "at": 32, "text": "Round and shiny, big and small,", "notes": [[64, 1], [64, 1], [67, 1], [67, 1], [72, 1], [72, 1], [69, 2]] },
+    { "at": 40, "text": "Can you reach and catch them all?", "notes": [[67, 1], [67, 1], [64, 1], [64, 1], [62, 1], [62, 1], [60, 2]] },
+    { "at": 48, "text": "Pop, pop, bubbles!", "notes": [[72, 1], [72, 1], [69, 1], [67, 1], [0, 4]], "pops": [0, 1] },
+    { "at": 56, "text": "Pop, pop, pop!", "notes": [[64, 1], [64, 1], [72, 2], [0, 4]], "pops": [0, 1, 2] },
+    { "at": 64, "text": "Bubbles going up, up, up,", "notes": [[60, 1], [62, 1], [64, 1], [65, 1], [67, 1], [69, 1], [71, 1], [0, 1]] },
+    { "at": 72, "text": "Till they POP!", "notes": [[67, 1], [67, 1], [72, 2], [0, 4]], "pops": [2] },
+    { "at": 80, "text": "Blow a bubble, watch it go,", "notes": [[64, 1], [64, 1], [67, 1], [67, 1], [69, 1], [69, 1], [67, 2]] },
+    { "at": 88, "text": "Up so high and down so low,", "notes": [[65, 1], [65, 1], [69, 1], [69, 1], [67, 1], [67, 1], [64, 2]] },
+    { "at": 96, "text": "Floating, floating, round and round,", "notes": [[64, 1], [64, 1], [67, 1], [67, 1], [72, 1], [72, 1], [69, 2]] },
+    { "at": 104, "text": "Never, ever touch the ground!", "notes": [[67, 1], [67, 1], [64, 1], [64, 1], [62, 1], [62, 1], [60, 2]] },
+    { "at": 112, "text": "Pop, pop, bubbles!", "notes": [[72, 1], [72, 1], [69, 1], [67, 1], [0, 4]], "pops": [0, 1] },
+    { "at": 120, "text": "Pop, pop, pop!", "notes": [[64, 1], [64, 1], [72, 2], [0, 4]], "pops": [0, 1, 2] },
+    { "at": 128, "text": "Bubbles going up, up, up,", "notes": [[60, 1], [62, 1], [64, 1], [65, 1], [67, 1], [69, 1], [71, 1], [0, 1]] },
+    { "at": 136, "text": "Till they POP!", "notes": [[67, 1], [67, 1], [72, 2], [0, 4]], "pops": [2] },
+    { "at": 144, "text": "Pop, pop, POP!", "notes": [[72, 1], [72, 1], [72, 2], [0, 4]], "pops": [0, 1, 2] }
+  ]
+}

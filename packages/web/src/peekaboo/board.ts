@@ -2,6 +2,7 @@
 // apply the same events in the same way, so their boards stay alike. `apply` also says what should
 // be heard for each event, and the screen plays it (only on the device with the baby, in a call:
 // the other parent hears it through the call).
+import { MACDONALD, songOf } from "./songs";
 import { goodNight, pageText } from "./story";
 import { thatsThe, whereIs, type Mine, type Mode, type Person, type Settings, type Thing } from "./things";
 
@@ -28,12 +29,21 @@ export type BoardEvent =
   | { t: "face" }
   /** The grown-ups' own pictures, from the device with the baby. */
   | { t: "mine"; mine: Mine[] }
-  /** Sing-along: a verse about this animal starts (`key` tells one singing from the next). */
-  | { t: "verse"; id: string; key: number }
+  /**
+   * Sing-along: a song starts (`key` tells one singing from the next). `song` is its id in the
+   * songbook; Old MacDonald (the default) has a verse for each animal, and `id` is the animal.
+   */
+  | { t: "verse"; id: string; key: number; song?: string }
   /** Sing-along: the verse is over. */
   | { t: "sung"; key: number }
-  /** Dance: the theme song starts, or is over. */
-  | { t: "dance"; on: boolean }
+  /** Dance: a song starts (the theme song unless `song` says which), or is over. */
+  | { t: "dance"; on: boolean; song?: string }
+  /** Bubbles: a bubble is blown at `x` across (from the bottom, or at a finger's `y`), carrying a picture or not. */
+  | { t: "blow"; key: number; x: number; y?: number; size: number; hue: number; id?: string }
+  /** Bubbles: a bubble pops, where it had floated to. */
+  | { t: "burst"; key: number; x: number; y: number }
+  /** Music: a pad is played. */
+  | { t: "note"; pad: number; key: number }
   /** Storytime: a new book of these pictures, open at its first page. */
   | { t: "book"; pages: string[]; read: boolean }
   /** Storytime: turn to page `n` (the page after the last picture is good night). `read`: the device reads it out. */
@@ -48,14 +58,31 @@ export interface Popped {
   pokes?: number;
 }
 
+export interface Bubble {
+  key: number;
+  x: number;
+  /** Where it was blown, from the top (1 is the bottom edge). */
+  y: number;
+  /** 0.6 to 1.4 times the usual size. */
+  size: number;
+  hue: number;
+  /** A picture inside it, if it carries one. */
+  id?: string;
+}
+
 export interface BoardState {
   mode: Mode;
   popped: Popped[];
   hidden: { id: string; open: boolean } | null;
   round: { target: string; choices: string[]; misses: number; found: boolean; wrong: string | null } | null;
-  verse: { id: string; key: number } | null;
+  verse: { id: string; key: number; song: string } | null;
   book: { pages: string[]; page: number } | null;
   dancing: boolean;
+  /** The song being danced to (an id in DANCE_SONGS), while dancing. */
+  song: string | null;
+  bubbles: Bubble[];
+  /** The pad played last, to light it up. */
+  hit: { pad: number; key: number } | null;
 }
 
 export interface Heard {
@@ -63,10 +90,17 @@ export interface Heard {
   /** The picture whose recording, if there is one, says it instead. */
   key?: string;
   sound?: "pop" | "cheer" | "boop" | "swish" | "boing";
+  /** A bubble's pop, by its size. */
+  bubble?: number;
 }
 
 export const MAX_POPPED = 4;
-export const emptyBoard = (mode: Mode): BoardState => ({ mode, popped: [], hidden: null, round: null, verse: null, book: null, dancing: false });
+export const MAX_BUBBLES = 10;
+/** How many pads Music has. */
+export const PADS = 6;
+/** The songs Dance takes turns with: the theme song and Pop Pop Bubbles. */
+export const DANCE_SONGS = ["stomp", "bubbles"] as const;
+export const emptyBoard = (mode: Mode): BoardState => ({ mode, popped: [], hidden: null, round: null, verse: null, book: null, dancing: false, song: null, bubbles: [], hit: null });
 
 export function apply(state: BoardState, event: BoardEvent, thing: (id: string) => Thing | undefined, settings: Settings): { state: BoardState; heard: Heard | null } {
   const spoken = (th: Thing): Heard => ({ text: settings.sounds ? th.say : `${th.word}!`, key: th.id });
@@ -118,10 +152,30 @@ export function apply(state: BoardState, event: BoardEvent, thing: (id: string) 
     case "family":
     case "mine":
       return { state, heard: null };
-    case "dance":
-      return state.mode === "dance" && state.dancing !== event.on ? { state: { ...state, dancing: event.on }, heard: null } : { state, heard: null };
-    case "verse":
-      return thing(event.id) && !state.verse ? { state: { ...state, verse: { id: event.id, key: event.key } }, heard: null } : { state, heard: null };
+    case "dance": {
+      if (state.mode !== "dance" || state.dancing === event.on) return { state, heard: null };
+      const song = event.on ? (DANCE_SONGS.includes(event.song as (typeof DANCE_SONGS)[number]) ? event.song! : DANCE_SONGS[0]) : null;
+      return { state: { ...state, dancing: event.on, song }, heard: null };
+    }
+    case "verse": {
+      const song = event.song ?? MACDONALD;
+      const ok = song === MACDONALD ? !!thing(event.id) : !!songOf(song);
+      return ok && !state.verse ? { state: { ...state, verse: { id: event.id, key: event.key, song } }, heard: null } : { state, heard: null };
+    }
+    case "blow": {
+      if (state.mode !== "bubbles" || state.bubbles.some((b) => b.key === event.key)) return { state, heard: null };
+      const clamp = (n: number, lo: number, hi: number) => (Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo);
+      const bubble: Bubble = { key: event.key, x: clamp(event.x, 0.08, 0.92), y: event.y === undefined ? 1.1 : clamp(event.y, 0.15, 1.1), size: clamp(event.size, 0.6, 1.4), hue: clamp(event.hue, 0, 360), ...(event.id && thing(event.id) ? { id: event.id } : {}) };
+      return { state: { ...state, bubbles: [...state.bubbles, bubble].slice(-MAX_BUBBLES) }, heard: null };
+    }
+    case "burst": {
+      const gone = state.bubbles.find((b) => b.key === event.key);
+      if (!gone) return { state, heard: null };
+      const th = gone.id ? thing(gone.id) : undefined;
+      return { state: { ...state, bubbles: state.bubbles.filter((b) => b !== gone) }, heard: th ? { ...spoken(th), bubble: gone.size } : { text: "", bubble: gone.size } };
+    }
+    case "note":
+      return state.mode === "music" && Number.isInteger(event.pad) && event.pad >= 0 && event.pad < PADS ? { state: { ...state, hit: { pad: event.pad, key: event.key } }, heard: null } : { state, heard: null };
     case "sung":
       return state.verse?.key === event.key ? { state: { ...state, verse: null }, heard: null } : { state, heard: null };
     case "book": {

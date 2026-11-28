@@ -10,7 +10,7 @@ import { LinkNote } from "../call/LinkNote";
 import type { Link } from "../call/link";
 import { ShareQr } from "../ShareQr";
 import { stayAwake } from "../wifi/link";
-import { apply, emptyBoard, hint, type BoardEvent, type BoardState, type Heard } from "./board";
+import { apply, DANCE_SONGS, emptyBoard, hint, PADS, type BoardEvent, type BoardState, type Bubble, type Heard } from "./board";
 import { joinLink, PeekabooCall, type CallState } from "./call";
 import { FxLayer, type Fx } from "./fx";
 import { frame, keepSnap, loadWords, saveWords, type Box, type Words } from "./keep";
@@ -18,7 +18,10 @@ import { Album, Family, MyPictures, restoreBox, SurpriseBox, Voices, WordsDiary 
 import { HoldButton, MODES, ModePicker, Picture, Video } from "./parts";
 import { SendSurprise } from "./SendSurprise";
 import { effect } from "./sfx";
-import { playTune, singable, timing, verse } from "./song";
+import bubblesScore from "./pop-pop-bubbles.json";
+import bubblesSong from "./pop-pop-bubbles.mp3";
+import { BEAT_MS, playTune, singable, timing, verse, type Line } from "./song";
+import { MACDONALD, SONGBOOK, songOf, songRotation, songThing } from "./songs";
 import { makeBook, pageText } from "./story";
 import { loadJson, saveJson } from "./store";
 import { CATEGORIES, createBag, familyThings, findRound, inPlay, mineThings, placeAt, randomFrom, THINGS, tidyMine, whereIs, type Category, type Mine, type Person, type Settings, type Thing } from "./things";
@@ -28,6 +31,34 @@ import "./peekaboo.css";
 
 /** A tap closer than this to the one before is the same slap: babies hit the screen with a whole hand, again and again. */
 const TAP_GAP_MS = 650;
+/** Bubbles and Music answer quicker taps: a baby bangs a drum faster than he names pictures. */
+const QUICK_TAP_GAP_MS = 180;
+/** How long a bubble takes to float from the bottom of the board to past its top. */
+const BUBBLE_RISE_MS = 9000;
+/** How often the leading device blows a bubble by itself, and how many it keeps in the air. */
+const BUBBLE_EVERY_MS = 1300;
+const BUBBLES_UP = 6;
+/** Music's pads: an instrument each (sfx.ts plays them), in a colour each. */
+const PAD_LOOKS = [
+  { emoji: "🥁", color: "#ef5350" },
+  { emoji: "🎹", color: "#ffa726" },
+  { emoji: "🎺", color: "#ffee58" },
+  { emoji: "🔔", color: "#66bb6a" },
+  { emoji: "🎸", color: "#42a5f5" },
+  { emoji: "🪈", color: "#ab47bc" },
+];
+/** Dance's songs: the file, the title, and the words with when each line starts (none for the theme song). */
+const DANCES: Record<(typeof DANCE_SONGS)[number], { url: string; title: string; lyrics: { text: string; at: number }[] }> = {
+  stomp: { url: theme, title: "Little Feet Go Stomp!", lyrics: [] },
+  bubbles: { url: bubblesSong, title: "Pop Pop Bubbles!", lyrics: bubblesScore.lines.map((l) => ({ text: l.text, at: (l.at * 60_000) / bubblesScore.bpm })) },
+};
+/** How long a bubble takes to float off the top, from where it was blown. */
+const riseMs = (b: Bubble) => Math.round(BUBBLE_RISE_MS * (b.y + 0.25) / 1.35);
+/** A song in the songbook, as lines and the length of a beat. */
+const songbookLines = (id: string): { lines: Line[]; beat: number } => {
+  const song = songOf(id);
+  return { lines: song?.lines ?? [], beat: song?.beat ?? BEAT_MS };
+};
 const POP_LIFE_MS = 5000;
 const PEEK_SHOW_MS = 3500;
 const FOUND_SHOW_MS = 2800;
@@ -99,6 +130,9 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
   // Old MacDonald's animals: the ones in play, or every animal when animals aren't.
   const singBag = useMemo(() => createBag(singable(playing).length ? singable(playing) : singable(THINGS), randomFrom(Date.now() ^ 0x2545f491), practice), [playing, practice]);
   const lastTap = useRef(0);
+  // The songbook in turn, from the songs the grown-ups picked; and Dance's songs in turn.
+  const songs = useMemo(() => songRotation(settings.songs, randomFrom(Date.now() ^ 0x68e31da4)), [settings.songs]);
+  const danceTurn = useRef(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const momentRef = useRef(onMoment);
@@ -109,6 +143,7 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
     (heard: Heard | null) => {
       if (!heard || !speaks) return;
       if (heard.sound) sounds[heard.sound]();
+      if (heard.bubble !== undefined) sounds.bubble(heard.bubble);
       const token = ++said.current;
       if (!heard.text) return;
       const th = heard.key ? thing(heard.key) : undefined;
@@ -142,22 +177,23 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
       const { state, heard } = apply(before, event, thing, settingsRef.current);
       set(state);
       if (event.t === "verse" && state.verse && state !== before) {
-        // The verse: the grown-up's own singing if they recorded it, the tune otherwise. Each end ends it by itself.
-        const animal = thing(event.id)!;
-        const lines = verse(animal);
+        // The song: the grown-up's own singing if they recorded it, the tune otherwise. Each end ends it by itself.
+        const macdonald = state.verse.song === MACDONALD;
+        const { lines, beat } = macdonald ? { lines: verse(thing(event.id)!), beat: BEAT_MS } : songbookLines(state.verse.song);
+        const voiceKey = macdonald ? `song:${event.id}` : `song:songbook:${state.verse.song}`;
         setVerseStart(performance.now());
         const end = () => set(apply(boardRef.current, { t: "sung", key: event.key }, thing, settingsRef.current).state);
-        const length = timing(lines).length + 600;
+        const length = timing(lines, beat).length + 600;
         if (speaks) {
-          void recording(`song:${animal.id}`)
+          void recording(voiceKey)
             .catch(() => null)
             .then(async (clip) => {
               if (clip) {
-                const over = await sayAnd("", `song:${animal.id}`);
+                const over = await sayAnd("", voiceKey);
                 await over;
                 end();
               } else {
-                stopTune.current = playTune(lines, audioContext());
+                stopTune.current = playTune(lines, audioContext(), beat);
                 setTimeout(end, length);
               }
             });
@@ -165,14 +201,22 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
         return;
       }
       if (event.t === "dance" && state !== before) {
-        // The theme song, on the device that makes the sounds; when it has played through, the dance is over.
+        // The song, on the device that makes the sounds; when it has played through, the dance is over.
+        if (event.on) setVerseStart(performance.now());
         if (!speaks) return;
         if (!event.on) return stopSong(700);
-        void playSong(theme, 0.85).ended.then((played) => played && run({ t: "dance", on: false }, true));
+        const dance = DANCES[(state.song ?? "stomp") as keyof typeof DANCES];
+        void playSong(dance.url, 0.85).ended.then((played) => played && run({ t: "dance", on: false }, true));
         return;
       }
+      if (event.t === "note" && state !== before) {
+        if (speaks) sounds.pad(event.pad);
+        return;
+      }
+      if (event.t === "blow" && state !== before && speaks && event.y !== undefined) sounds.blow();
       hear(heard);
       if (event.t === "pop" && state !== before) fxRef.current?.burst(event.x, event.y);
+      if (event.t === "burst" && state !== before) fxRef.current?.burst(event.x, event.y);
       if (heard?.sound === "cheer") fxRef.current?.confetti();
       if (event.t === "peek" && heard) fxRef.current?.confetti(0.5, 0.5);
       if (heard?.sound === "cheer" && event.t === "pick") momentRef.current?.(`Found the ${thing(event.id)?.word.toLowerCase()}!`);
@@ -205,6 +249,28 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
     const timer = setTimeout(() => setBoard((b) => ({ ...b, popped: b.popped.filter((p) => p.key !== oldest.key) })), POP_LIFE_MS);
     return () => clearTimeout(timer);
   }, [board.popped]);
+
+  // Bubbles float off the top by themselves (here only: each end lets its own go).
+  useEffect(() => {
+    if (!board.bubbles.length) return;
+    const timers = board.bubbles.map((b) =>
+      setTimeout(() => setBoard((now) => ({ ...now, bubbles: now.bubbles.filter((x) => x.key !== b.key) })), riseMs(b) + 400),
+    );
+    return () => timers.forEach(clearTimeout);
+    // Only the bubbles that are new need a timer: keyed by the list of keys.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board.bubbles.map((b) => b.key).join(",")]);
+
+  // Bubbles: the leading device keeps a few in the air, a picture in one of every three.
+  useEffect(() => {
+    if (!leads || board.mode !== "bubbles") return;
+    const timer = setInterval(() => {
+      if (boardRef.current.bubbles.length >= BUBBLES_UP) return;
+      const id = playing.length && Math.random() < 1 / 3 ? bag.next().id : undefined;
+      run({ t: "blow", key: Math.floor(Math.random() * 2 ** 31), x: 0.12 + Math.random() * 0.76, size: 0.7 + Math.random() * 0.6, hue: Math.floor(Math.random() * 360), ...(id ? { id } : {}) }, true);
+    }, BUBBLE_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [leads, board.mode, playing, bag, run]);
 
   // The device that leads moves the game along: a new picture under the blanket, the next question, a new book.
   useEffect(() => {
@@ -244,13 +310,17 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
     [send],
   );
 
-  /** A tap on the board (x and y as fractions of it), on a choice, or on a picture that popped up. Answers whether it did anything. */
+  /**
+   * A tap on the board (x and y as fractions of it), on a choice, on a picture that popped up, or on
+   * a bubble or a pad (`hit`: which, and for a bubble where it had got to). Answers whether it did anything.
+   */
   const tap = useCallback(
-    (x: number, y: number, on?: string, popped?: number): boolean => {
+    (x: number, y: number, on?: string, popped?: number, hit?: { bubble?: number; pad?: number; at?: [number, number] }): boolean => {
       const now = performance.now();
-      if (now - lastTap.current < TAP_GAP_MS) return false;
-      lastTap.current = now;
       const b = boardRef.current;
+      const quick = b.mode === "bubbles" || b.mode === "music";
+      if (now - lastTap.current < (quick ? QUICK_TAP_GAP_MS : TAP_GAP_MS)) return false;
+      lastTap.current = now;
       if (b.mode === "tap" && playing.length) {
         // A picture poked says its name again, twice; after that a new one takes its place (babies hit one spot over and over).
         const poked = popped === undefined ? undefined : b.popped.find((p) => p.key === popped);
@@ -258,22 +328,34 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
         else run({ t: "pop", id: bag.next().id, ...placeAt(x, y), key: Math.floor(Math.random() * 2 ** 31) }, true);
       } else if (b.mode === "peek" && b.hidden && !b.hidden.open) run({ t: "peek" }, true);
       else if (b.mode === "find" && b.round && !b.round.found) run(on ? { t: "pick", id: on } : { t: "again" }, true);
-      else if (b.mode === "sing" && !b.verse) run({ t: "verse", id: singBag.next().id, key: Math.floor(Math.random() * 2 ** 31) }, true);
-      else if (b.mode === "sing" && b.verse) {
-        // Mid-verse, a tap makes the animal jump and call out.
+      else if (b.mode === "sing" && !b.verse) {
+        const song = songs.next();
+        run({ t: "verse", id: song === MACDONALD ? singBag.next().id : song, key: Math.floor(Math.random() * 2 ** 31), song }, true);
+      } else if (b.mode === "sing" && b.verse) {
+        // Mid-song, a tap makes the picture jump (and an animal call out).
         setJump((j) => j + 1);
-        const animal = thing(b.verse.id);
+        const animal = b.verse.song === MACDONALD ? thing(b.verse.id) : undefined;
         if (speaks && animal && settingsRef.current.effects) playEffect(animal);
-      } else if (b.mode === "dance" && !b.dancing) run({ t: "dance", on: true }, true);
+        else if (b.verse.song !== MACDONALD) fxRef.current?.burst(x, y);
+      } else if (b.mode === "dance" && !b.dancing) run({ t: "dance", on: true, song: DANCE_SONGS[danceTurn.current++ % DANCE_SONGS.length] }, true);
       else if (b.mode === "dance") {
         // While the song plays, every tap is a jump and a burst of stars.
         setJump((j) => j + 1);
         fxRef.current?.burst(x, y);
       } else if (b.mode === "story") turn(x < 0.5 ? -1 : 1);
-      else return false;
+      else if (b.mode === "bubbles" && hit?.bubble !== undefined) {
+        const [bx, by] = hit.at ?? [x, y];
+        run({ t: "burst", key: hit.bubble, x: bx, y: by }, true);
+      } else if (b.mode === "bubbles") {
+        // Anywhere else: a new bubble, blown from the finger.
+        run({ t: "blow", key: Math.floor(Math.random() * 2 ** 31), x, y, size: 0.8 + Math.random() * 0.4, hue: Math.floor(Math.random() * 360) }, true);
+      } else if (b.mode === "music" && hit?.pad !== undefined) {
+        run({ t: "note", pad: hit.pad, key: Math.floor(Math.random() * 2 ** 31) }, true);
+        fxRef.current?.burst(x, y);
+      } else return false;
       return true;
     },
-    [playing, bag, singBag, run, turn, thing, speaks],
+    [playing, bag, singBag, songs, run, turn, thing, speaks],
   );
 
   // Nobody has touched for a while: a sparkle and a soft chime, a few times, then it waits quietly.
@@ -286,7 +368,7 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
         since = lastTouch.current;
         calls = 0;
       }
-      if (calls >= IDLE_CALLS || boardRef.current.verse || boardRef.current.dancing || performance.now() - since < IDLE_MS * (calls + 1)) return;
+      if (calls >= IDLE_CALLS || boardRef.current.verse || boardRef.current.dancing || boardRef.current.mode === "bubbles" || performance.now() - since < IDLE_MS * (calls + 1)) return;
       calls++;
       sounds.twinkle();
       fxRef.current?.burst(0.2 + Math.random() * 0.6, 0.25 + Math.random() * 0.5);
@@ -297,18 +379,19 @@ function useGame({ settings, family, mine, practice, speaks, leads, reads, send,
   return { board, setBoard, boardRef, face, thing, run, tap, touch, turn, playing, verseStart, fxRef, jump, speaks };
 }
 
-/** The words of the verse being sung, the line being sung now the biggest. */
-function Lyrics({ animal, start }: { animal: Thing; start: number }) {
-  const lines = useMemo(() => verse(animal), [animal]);
-  const { starts } = useMemo(() => timing(lines), [lines]);
+/** The words being sung, the line being sung now the biggest: a verse's lines, or any lines with when each starts. */
+function Lyrics({ lines, beat = BEAT_MS, at: given, start }: { lines: { text: string; sound?: boolean }[]; beat?: number; at?: number[]; start: number }) {
+  const starts = useMemo(() => given ?? timing(lines as Line[], beat).starts, [lines, beat, given]);
   const [now, setNow] = useState(performance.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(performance.now()), 100);
     return () => clearInterval(timer);
   }, []);
   const at = now - start;
-  let current = 0;
+  // Before the first line (a song's opening bars), nothing is lit yet.
+  let current = given ? -1 : 0;
   starts.forEach((s, i) => at >= s && (current = i));
+  if (current < 0) return <div className="pk-lyrics pk-lyrics-wait" aria-hidden="true"><p className="pk-now">🎶</p></div>;
   return (
     <div className="pk-lyrics" aria-live="polite">
       {lines.map((line, i) =>
@@ -337,7 +420,16 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
     game.touch(x, y);
     const on = hit.closest<HTMLElement>("[data-thing]")?.dataset.thing;
     const popped = hit.closest<HTMLElement>("[data-pop]")?.dataset.pop;
-    const did = tap(x, y, on, popped === undefined ? undefined : Number(popped));
+    // A bubble: where it has floated to now, for its pop to burst from.
+    const bubble = hit.closest<HTMLElement>("[data-bubble]");
+    const pad = hit.closest<HTMLElement>("[data-pad]")?.dataset.pad;
+    let bubbleAt: [number, number] | undefined;
+    if (bubble) {
+      const box = el.current!.getBoundingClientRect();
+      const b = bubble.getBoundingClientRect();
+      bubbleAt = [(b.left + b.width / 2 - box.left) / box.width, (b.top + b.height / 2 - box.top) / box.height];
+    }
+    const did = tap(x, y, on, popped === undefined ? undefined : Number(popped), { bubble: bubble ? Number(bubble.dataset.bubble) : undefined, pad: pad === undefined ? undefined : Number(pad), at: bubbleAt });
     if (game.speaks) {
       if (!did) sounds.tick();
       navigator.vibrate?.(8);
@@ -350,7 +442,9 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
   };
   const target = board.round ? thing(board.round.target) : undefined;
   const hidden = board.hidden ? thing(board.hidden.id) : undefined;
-  const singing = board.verse ? thing(board.verse.id) : undefined;
+  const singing = board.verse?.song === MACDONALD ? thing(board.verse.id) : undefined;
+  const fromBook = board.verse && board.verse.song !== MACDONALD ? songOf(board.verse.song) : undefined;
+  const dance = board.song ? DANCES[board.song as keyof typeof DANCES] : undefined;
   const book = board.book;
   const page = book && book.page < book.pages.length ? thing(book.pages[book.page]!) : undefined;
   return (
@@ -393,7 +487,28 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
         </>
       )}
       {board.mode === "sing" &&
-        (singing ? (
+        (fromBook ? (
+          <div className="pk-sing" key={board.verse!.key}>
+            <div className="pk-notes" aria-hidden="true">
+              {["🎵", "🎶", "🎵", "🎶", "🎵"].map((n, i) => (
+                <span key={i} style={{ ["--i" as string]: i }}>
+                  {n}
+                </span>
+              ))}
+            </div>
+            <p className="pk-song-title">{fromBook.name}</p>
+            <div className="pk-bounce">
+              <div key={game.jump} className={`pk-song-pictures${game.jump ? " pk-jump" : ""}`} aria-hidden="true">
+                {fromBook.emoji.map((e, i) => (
+                  <span key={i} style={{ ["--i" as string]: i }}>
+                    {e}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <Lyrics lines={fromBook.lines} beat={fromBook.beat ?? BEAT_MS} start={game.verseStart} />
+          </div>
+        ) : singing ? (
           <div className="pk-sing" key={board.verse!.key}>
             <div className="pk-notes" aria-hidden="true">
               {["🎵", "🎶", "🎵", "🎶", "🎵"].map((n, i) => (
@@ -407,11 +522,11 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
                 <Picture thing={singing} />
               </div>
             </div>
-            <Lyrics animal={singing} start={game.verseStart} />
+            <Lyrics lines={verse(singing)} start={game.verseStart} />
           </div>
         ) : (
           <div className="pk-sing-invite" aria-hidden="true">
-            <span>🚜</span>
+            <span>🎤</span>
             <p>🎵 Tap to sing!</p>
           </div>
         ))}
@@ -425,7 +540,8 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
                 </span>
               ))}
             </div>
-            <p className="pk-dance-title">Little Feet Go Stomp!</p>
+            <p className="pk-dance-title">{dance?.title ?? "Little Feet Go Stomp!"}</p>
+            {dance && dance.lyrics.length > 0 && <Lyrics lines={dance.lyrics} at={dance.lyrics.map((l) => l.at)} start={game.verseStart} />}
             <div key={game.jump} className={`pk-dancers${game.jump ? " pk-jump" : ""}`}>
               {game.playing.slice(0, 6).map((th, i) => (
                 <div key={th.id} className="pk-dancer" style={{ ["--i" as string]: i }}>
@@ -440,6 +556,41 @@ function Board({ game, children }: { game: ReturnType<typeof useGame>; children?
             <p>🎶 Tap to dance!</p>
           </div>
         ))}
+      {board.mode === "bubbles" && (
+        <>
+          {!board.bubbles.length && <p className="pk-invite" aria-hidden="true">🫧</p>}
+          {board.bubbles.map((b) => {
+            const th = b.id ? thing(b.id) : undefined;
+            return (
+              <div
+                key={b.key}
+                data-bubble={b.key}
+                className="pk-bubble"
+                style={{ left: `${b.x * 100}%`, ["--from" as string]: `${b.y * 100}%`, ["--size" as string]: b.size, ["--hue" as string]: b.hue, ["--rise" as string]: `${riseMs(b)}ms` }}
+                aria-label={th ? `A bubble with a ${th.word.toLowerCase()} in it` : "A bubble"}
+              >
+                <div className="pk-bubble-wobble">{th && <Picture thing={th} />}</div>
+              </div>
+            );
+          })}
+        </>
+      )}
+      {board.mode === "music" && (
+        <div className="pk-pads">
+          {PAD_LOOKS.slice(0, PADS).map((pad, i) => (
+            <button
+              key={board.hit?.pad === i ? `${i}:${board.hit.key}` : i}
+              type="button"
+              data-pad={i}
+              className={`pk-pad${board.hit?.pad === i ? " pk-hit" : ""}`}
+              style={{ ["--pad" as string]: pad.color }}
+              aria-label={`Play the ${["drum", "piano", "trumpet", "bell", "guitar", "whistle"][i]}`}
+            >
+              <span aria-hidden="true">{pad.emoji}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {board.mode === "story" && book && (
         <div className="pk-book" key={book.page}>
           {page ? (
@@ -880,6 +1031,7 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
             <WordsDiary words={words} things={chosenThings} onChange={setWords} />
             <Voices things={chosenThings} title="Your voices" blurb={'Record yourself saying each one ("Cow! Moo!"). Your voice is played in place of the computer\'s. Recordings stay on this device.'} />
             <Voices things={singable(THINGS)} prefix="song:" most={40_000} title="Your singing (Old MacDonald)" blurb="Record yourself singing a verse for an animal (up to 40 seconds): it plays in place of the tune when that animal's verse comes up." />
+            <Voices things={SONGBOOK.map(songThing)} prefix="song:" most={60_000} title="Your singing (the songbook)" blurb="Record yourself singing a song (up to a minute): it plays in place of the music box when that song comes up." />
             <Album version={albumVersion} />
 
             <button type="button" className="secondary" onClick={leave}>

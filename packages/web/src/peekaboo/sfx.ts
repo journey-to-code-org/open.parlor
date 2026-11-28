@@ -176,7 +176,56 @@ export const sounds = {
   twinkle() {
     [5, 7, 6, 8].forEach((n, i) => marimba(note(n), i * 0.12, 0.08, 0.4));
   },
+  /** A bubble popping: a wet little "plip" that drops in pitch, and a tiny spray. Smaller bubbles are higher. */
+  bubble(size = 1) {
+    const hz = 900 / Math.max(0.5, size);
+    voiced({ type: "sine", f: [[0, hz * 1.6], [1, hz * 0.55]], len: 0.11, vol: 0.22, attack: 0.002 });
+    noise(0.01, 0.06, 0.05, 3500, 7000, 1.2);
+  },
+  /** A bubble blown: a soft rising "bloop". */
+  blow() {
+    voiced({ type: "sine", f: [[0, 260], [1, 520]], len: 0.18, vol: 0.09, attack: 0.03 });
+  },
+  /** One of Music's pads (PADS, 0 to 5). */
+  pad(i: number) {
+    PAD_SOUNDS[((i % PAD_SOUNDS.length) + PAD_SOUNDS.length) % PAD_SOUNDS.length]!();
+  },
 };
+
+/**
+ * Music's pads: six instruments, each on a note of the C major pentatonic (C, D, E, G, A), so any
+ * pads in any order make a tune, and the drum keeps time under it.
+ */
+const PAD_SOUNDS: (() => void)[] = [
+  // 🥁 A drum: a thump that drops, and a slap of noise.
+  () => {
+    voiced({ type: "sine", f: [[0, 150], [1, 48]], len: 0.32, vol: 0.5, attack: 0.002 });
+    noise(0, 0.12, 0.12, 1800, 600, 0.9);
+  },
+  // 🎹 A piano-ish note: C5, round, with an octave over it.
+  () => {
+    marimba(523.25, 0, 0.2, 0.9);
+    voiced({ type: "triangle", f: [[0, 1046.5], [1, 1046.5]], len: 0.6, vol: 0.05, attack: 0.003 });
+  },
+  // 🎺 A horn: D5, brassy and buzzing, through a low-pass.
+  () => voiced({ type: "sawtooth", f: [[0, 587.33 * 0.97], [0.1, 587.33], [1, 587.33]], len: 0.55, vol: 0.12, lp: 1800, attack: 0.04, vib: [5.5, 4] }),
+  // 🔔 A bell: E6, with the clangy overtones a bell has.
+  () => {
+    voiced({ type: "sine", f: [[0, 1318.5], [1, 1318.5]], len: 1.4, vol: 0.14, attack: 0.002 });
+    voiced({ type: "sine", f: [[0, 1318.5 * 2.76], [1, 1318.5 * 2.76]], len: 0.5, vol: 0.04, attack: 0.002 });
+    voiced({ type: "sine", f: [[0, 1318.5 * 5.4], [1, 1318.5 * 5.4]], len: 0.25, vol: 0.02, attack: 0.002 });
+  },
+  // 🎸 A plucked string: G4, bright at first and soon mellow.
+  () => {
+    voiced({ type: "sawtooth", f: [[0, 392], [1, 392]], len: 0.7, vol: 0.1, lp: 2400, attack: 0.002 });
+    voiced({ type: "sine", f: [[0, 392], [1, 392]], len: 0.9, vol: 0.12, attack: 0.002 });
+  },
+  // 🪈 A whistle: A5, breathy.
+  () => {
+    voiced({ type: "sine", f: [[0, 880 * 0.98], [0.15, 880], [1, 880]], len: 0.55, vol: 0.16, attack: 0.05, vib: [6, 6] });
+    noise(0, 0.5, 0.03, 880, 900, 6);
+  },
+];
 
 const beep = (at: number, len = 0.14) => {
   voiced({ type: "square", f: [[0, 440], [1, 440]], len, at, vol: 0.09, lp: 2200 });

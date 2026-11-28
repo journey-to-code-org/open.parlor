@@ -2,8 +2,10 @@
 // functions, so it is the same on both ends of a call and can be tested without a screen.
 
 export type Category = "animals" | "vehicles" | "things" | "shapes" | "colors" | "family";
-export type Mode = "tap" | "peek" | "find" | "sing" | "story" | "dance";
-export const MODE_IDS: Mode[] = ["tap", "peek", "find", "sing", "story", "dance"];
+import { tidySongs } from "./songs";
+
+export type Mode = "tap" | "peek" | "find" | "sing" | "story" | "dance" | "bubbles" | "music";
+export const MODE_IDS: Mode[] = ["tap", "peek", "find", "sing", "story", "dance", "bubbles", "music"];
 
 export interface Thing {
   id: string;
@@ -183,9 +185,11 @@ export interface Settings {
   effects: boolean;
   /** Play a little of the theme song when the game starts. */
   theme: boolean;
+  /** The songs Sing takes turns with (ids in songs.ts). */
+  songs: string[];
 }
 
-export const DEFAULT_SETTINGS: Settings = { mode: "tap", categories: ["animals"], few: true, choices: 2, sounds: true, snaps: false, effects: true, theme: true };
+export const DEFAULT_SETTINGS: Settings = { mode: "tap", categories: ["animals"], few: true, choices: 2, sounds: true, snaps: false, effects: true, theme: true, songs: tidySongs(null) };
 export const FEW = 6;
 
 /** Settings as saved, made safe: anything missing or odd falls back to the default. */
@@ -201,6 +205,7 @@ export function tidySettings(raw: unknown): Settings {
     snaps: typeof r.snaps === "boolean" ? r.snaps : DEFAULT_SETTINGS.snaps,
     effects: typeof r.effects === "boolean" ? r.effects : DEFAULT_SETTINGS.effects,
     theme: typeof r.theme === "boolean" ? r.theme : DEFAULT_SETTINGS.theme,
+    songs: tidySongs(r.songs),
   };
 }
 
