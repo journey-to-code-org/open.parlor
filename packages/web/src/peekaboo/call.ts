@@ -5,6 +5,11 @@
 // The side that starts the call ("a", with the baby) always makes the offer; the side that joins
 // ("b") answers. When b joins again (a reload, another phone), or the connection fails, a offers
 // again on a new connection, numbered, so a late message for an old one is ignored.
+//
+// The handshake goes one message at a time, in order: sent side by side, an address could reach the
+// server before the offer it belongs to and be thrown away. How the connection is doing (`link`) is
+// there for the screen to say: connecting, or stuck and why (src/call/link.ts).
+import { hasRelay, noteKind, routeOf, startLink, type Link } from "../call/link";
 
 export type CallState = "waiting" | "connecting" | "connected" | "reconnecting" | "ended";
 export type Side = "a" | "b";
@@ -70,8 +75,14 @@ export class PeekabooCall<M = unknown> {
   private after = 0;
   private stopped = false;
   private pending: RTCIceCandidateInit[] = [];
+  /** Addresses for an offer that hasn't arrived yet, by its number. */
+  private early: { gen: number; candidate: RTCIceCandidateInit }[] = [];
+  /** Handshake messages go one at a time, so they reach the server in the order they were made. */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** How the connection to the other phone is doing, once there is one to make. */
+  link: Link | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
-  private listeners = { state: new Set<(s: CallState) => void>(), remote: new Set<(s: MediaStream | null) => void>(), message: new Set<(m: M) => void>(), open: new Set<() => void>() };
+  private listeners = { state: new Set<(s: CallState) => void>(), remote: new Set<(s: MediaStream | null) => void>(), message: new Set<(m: M) => void>(), open: new Set<() => void>(), link: new Set<(l: Link | null) => void>() };
 
   private constructor(
     private readonly ticket: Ticket,
@@ -91,6 +102,29 @@ export class PeekabooCall<M = unknown> {
   }
   get open() {
     return this.channel?.readyState === "open";
+  }
+  /** Whether the parlor gave this call a relay server (TURN), for phones that can't reach each other. */
+  get relay() {
+    return hasRelay(this.ticket.ice);
+  }
+
+  /** Start the connection over: the caller offers again, or the joiner asks it to. */
+  reconnect() {
+    if (this.stopped) return;
+    if (this.retry) clearTimeout(this.retry);
+    this.setLink(null);
+    if (this.ticket.side === "a") void this.offer();
+    else void this.say({ type: "joined", rejoin: true });
+  }
+
+  private setLink(link: Link | null) {
+    this.link = link;
+    this.listeners.link.forEach((l) => l(link));
+  }
+  private noteAddress(side: "mine" | "theirs", candidate: string | undefined) {
+    if (!this.link) return;
+    const noted = noteKind(this.link, side, candidate);
+    if (noted !== this.link) this.setLink(noted);
   }
 
   /** Start a call, from the device with the baby. */
@@ -119,6 +153,7 @@ export class PeekabooCall<M = unknown> {
   on(event: "remote", heard: (s: MediaStream | null) => void): () => void;
   on(event: "message", heard: (m: M) => void): () => void;
   on(event: "open", heard: () => void): () => void;
+  on(event: "link", heard: (l: Link | null) => void): () => void;
   on(event: keyof PeekabooCall["listeners"], heard: (x: never) => void) {
     const set = this.listeners[event] as Set<typeof heard>;
     set.add(heard);
@@ -157,6 +192,7 @@ export class PeekabooCall<M = unknown> {
     this.channel?.close();
     this.pc?.close();
     this.pc = null;
+    this.setLink(null);
     this.setRemote(null);
     this.setState("ended");
   }
@@ -171,8 +207,11 @@ export class PeekabooCall<M = unknown> {
     this.listeners.remote.forEach((l) => l(s));
   }
 
-  private async say(message: Signal) {
-    await fetch(`/calls/${this.ticket.code}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ side: this.ticket.side, token: this.ticket.token, message }) }).catch(() => {});
+  private say(message: Signal) {
+    const send = () => fetch(`/calls/${this.ticket.code}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ side: this.ticket.side, token: this.ticket.token, message }) }).catch(() => {});
+    const sent = this.queue.then(send, send);
+    this.queue = sent;
+    return sent;
   }
 
   /** Listen for the other side's handshake, for as long as the call lasts. */
@@ -204,6 +243,9 @@ export class PeekabooCall<M = unknown> {
     if (m.type === "offer" && this.ticket.side === "b" && m.sdp && m.gen) {
       this.gen = m.gen;
       const pc = this.connect();
+      // Any of its addresses that came first.
+      this.pending.push(...this.early.filter((e) => e.gen === m.gen).map((e) => e.candidate));
+      this.early = this.early.filter((e) => e.gen > m.gen!);
       await pc.setRemoteDescription({ type: "offer", sdp: m.sdp });
       await this.flush(pc);
       await pc.setLocalDescription(await pc.createAnswer());
@@ -215,7 +257,13 @@ export class PeekabooCall<M = unknown> {
       await this.flush(this.pc);
       return;
     }
+    if (m.type === "candidate" && m.candidate && m.gen && m.gen > this.gen && this.ticket.side === "b") {
+      // An address for an offer still on its way: kept for it.
+      if (this.early.length < 100) this.early.push({ gen: m.gen, candidate: m.candidate });
+      return;
+    }
     if (m.type === "candidate" && m.gen === this.gen && m.candidate) {
+      this.noteAddress("theirs", m.candidate.candidate);
       if (this.pc?.remoteDescription) await this.pc.addIceCandidate(m.candidate).catch(() => {});
       else this.pending.push(m.candidate);
     }
@@ -232,12 +280,16 @@ export class PeekabooCall<M = unknown> {
     const gen = this.gen;
     const pc = new RTCPeerConnection({ iceServers: this.ticket.ice });
     this.pc = pc;
+    // A retry keeps counting from when it first started trying.
+    this.setLink({ ...startLink(), since: this.link && this.link.state !== "connected" ? this.link.since : Date.now() });
     for (const track of this.local.getTracks()) pc.addTrack(track, this.local);
     // Receive picture and sound even from a side that has neither to send.
     if (!this.local.getVideoTracks().length) pc.addTransceiver("video", { direction: "recvonly" });
     if (!this.local.getAudioTracks().length) pc.addTransceiver("audio", { direction: "recvonly" });
     pc.addEventListener("icecandidate", (e) => {
-      if (e.candidate && this.pc === pc) void this.say({ type: "candidate", gen, candidate: e.candidate.toJSON() });
+      if (!e.candidate || this.pc !== pc) return;
+      this.noteAddress("mine", e.candidate.candidate);
+      void this.say({ type: "candidate", gen, candidate: e.candidate.toJSON() });
     });
     pc.addEventListener("track", (e) => {
       if (this.pc !== pc) return;
@@ -246,9 +298,13 @@ export class PeekabooCall<M = unknown> {
     });
     pc.addEventListener("connectionstatechange", () => {
       if (this.pc !== pc || this.stopped) return;
-      if (pc.connectionState === "connected") this.setState("connected");
-      else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+      if (pc.connectionState === "connected") {
+        this.setState("connected");
+        if (this.link) this.setLink({ ...this.link, state: "connected", since: Date.now() });
+        void routeOf(pc).then((route) => route && this.pc === pc && this.link && this.setLink({ ...this.link, route }));
+      } else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
         this.setState("reconnecting");
+        if (pc.connectionState === "failed" && this.link) this.setLink({ ...this.link, state: "failed" });
         // The caller tries again on a new connection; a brief "disconnected" often comes back by itself.
         if (this.ticket.side === "a") {
           if (this.retry) clearTimeout(this.retry);

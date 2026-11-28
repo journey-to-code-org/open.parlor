@@ -1313,3 +1313,33 @@
     animation: none !important;
   }
 }
+
+/* A call that isn't up yet (src/call/LinkNote): in the settings, and over the baby's picture on the other phone. */
+.pk-callnote {
+  margin: 6px 0;
+}
+.pk-stage .pk-callnote-over {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  max-height: calc(100% - 16px);
+  z-index: 3;
+  font-size: 0.9rem;
+}
+/* The browser wouldn't start the call's picture and sound without a tap. */
+.pk-unblock {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffd24a;
+  color: #2a2250;
+  font-weight: 800;
+  font-size: 1.05rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}

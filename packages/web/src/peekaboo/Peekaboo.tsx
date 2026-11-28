@@ -6,6 +6,8 @@
 //
 // The grown-ups' controls are behind a button that has to be held (a baby's slap opens nothing).
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { LinkNote } from "../call/LinkNote";
+import type { Link } from "../call/link";
 import { ShareQr } from "../ShareQr";
 import { stayAwake } from "../wifi/link";
 import { apply, emptyBoard, hint, type BoardEvent, type BoardState, type Heard } from "./board";
@@ -536,6 +538,9 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
   const [call, setCall] = useState<PeekabooCall<Wire> | null>(null);
   const [callState, setCallState] = useState<CallState | null>(null);
   const [remote, setRemote] = useState<MediaStream | null>(null);
+  const [callLink, setCallLink] = useState<Link | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const onBlocked = useRef(() => setBlocked(true)).current;
   const [callProblem, setCallProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [albumVersion, setAlbumVersion] = useState(0);
@@ -614,6 +619,7 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
     const offs = [
       call.on("state", setCallState),
       call.on("remote", setRemote),
+      call.on("link", setCallLink),
       // The other phone starts from what this one has: the settings, the family, their pictures and the board.
       call.on("open", () => call.send({ t: "sync", settings: settingsRef.current, family: familyRef.current, mine: mineRef.current, board: game.boardRef.current })),
       call.on("message", (w) => {
@@ -637,6 +643,7 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
       }),
     ];
     setCallState(call.state);
+    setCallLink(call.link);
     return () => offs.forEach((off) => off());
   }, [call, game.run, game.boardRef, game.fxRef]);
 
@@ -746,10 +753,15 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
 
   return (
     <main className="pk-root" onContextMenu={(e) => e.preventDefault()}>
+      {blocked && (
+        <button type="button" className="pk-unblock" onClick={() => (document.querySelectorAll<HTMLVideoElement>(".pk-root video").forEach((v) => void v.play().catch(() => {})), setBlocked(false))}>
+          ▶️ Tap to see and hear them
+        </button>
+      )}
       <Board game={game}>
         {live && (
           <div className={`pk-face${game.face ? " pk-face-hidden" : ""}`} aria-hidden={!remote}>
-            {remote ? <Video stream={remote} label="The other parent, on the call" className="pk-face-video" /> : <span className="pk-face-wait">📞</span>}
+            {remote ? <Video stream={remote} label="The other parent, on the call" className="pk-face-video" onBlocked={onBlocked} /> : <span className="pk-face-wait">📞</span>}
             <div className="pk-blanket" aria-hidden="true" />
           </div>
         )}
@@ -819,6 +831,7 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
               ) : (
                 <>
                   <p className="pk-call-state">{STATE_WORDS[callState ?? call.state]}</p>
+                  {callLink && <LinkNote className="pk-callnote" link={callLink} name="the other phone" device="the other phone" relay={call.relay} onRetry={() => call.reconnect()} />}
                   {callState !== "connected" && callState !== "ended" && (
                     <>
                       <p className="fine">Send them this link:</p>
@@ -862,6 +875,9 @@ function JoinCall({ code, onLeave }: { code: string; onLeave: () => void }) {
   const [call, setCall] = useState<PeekabooCall<Wire> | null>(null);
   const [state, setState] = useState<CallState | null>(null);
   const [remote, setRemote] = useState<MediaStream | null>(null);
+  const [link, setLink] = useState<Link | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const onBlocked = useRef(() => setBlocked(true)).current;
   const [problem, setProblem] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -885,6 +901,7 @@ function JoinCall({ code, onLeave }: { code: string; onLeave: () => void }) {
     const offs = [
       call.on("state", setState),
       call.on("remote", setRemote),
+      call.on("link", setLink),
       call.on("message", (w) => {
         if (w.t === "sync") {
           setSettings(w.settings);
@@ -914,6 +931,7 @@ function JoinCall({ code, onLeave }: { code: string; onLeave: () => void }) {
       }),
     ];
     setState(call.state);
+    setLink(call.link);
     return () => offs.forEach((off) => off());
   }, [call, game.run, game.boardRef, game.setBoard, game.fxRef]);
   useEffect(() => (call ? stayAwake() : undefined), [call]);
@@ -979,12 +997,21 @@ function JoinCall({ code, onLeave }: { code: string; onLeave: () => void }) {
   return (
     <main className="pk-root pk-remote">
       <div className={`pk-stage${flash ? " pk-flash" : ""}`}>
-        {remote ? <Video stream={remote} label="The baby, on the call" className="pk-baby" onVideo={(v) => (babyVideo.current = v)} /> : <p className="pk-call-state">{STATE_WORDS[state ?? call.state]}</p>}
+        {remote ? <Video stream={remote} label="The baby, on the call" className="pk-baby" onVideo={(v) => (babyVideo.current = v)} onBlocked={onBlocked} /> : !link && <p className="pk-call-state">{STATE_WORDS[state ?? call.state]}</p>}
         <div className={`pk-self${game.face ? " pk-face-hidden" : ""}`}>
           <Video stream={call.local} muted mirror label="You" className="pk-self-video" />
           <div className="pk-blanket" aria-hidden="true" />
         </div>
-        {state !== "connected" && remote && <p className="pk-call-state pk-over">{STATE_WORDS[state ?? call.state]}</p>}
+        {link && link.state !== "connected" ? (
+          <LinkNote className="pk-callnote pk-callnote-over" link={link} name="the baby's phone" device="the baby's phone" relay={call.relay} onRetry={() => call.reconnect()} />
+        ) : (
+          state !== "connected" && remote && <p className="pk-call-state pk-over">{STATE_WORDS[state ?? call.state]}</p>
+        )}
+        {blocked && (
+          <button type="button" className="pk-unblock" onClick={() => (document.querySelectorAll<HTMLVideoElement>(".pk-root video").forEach((v) => void v.play().catch(() => {})), setBlocked(false))}>
+            ▶️ Tap to see and hear them
+          </button>
+        )}
       </div>
       <Board game={game}>{gift && <GiftOpen gift={gift} thing={game.thing} />}</Board>
       <div className="pk-controls">

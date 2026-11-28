@@ -15,14 +15,14 @@ export const MODES: { id: Mode; name: string; emoji: string; what: string }[] = 
 ];
 
 /** A video element showing a stream. */
-export function Video({ stream, muted, mirror, className, label, onVideo }: { stream: MediaStream | null; muted?: boolean; mirror?: boolean; className?: string; label: string; /** The element, for taking a photo from it. */ onVideo?: (v: HTMLVideoElement | null) => void }) {
+export function Video({ stream, muted, mirror, className, label, onVideo, onBlocked }: { stream: MediaStream | null; muted?: boolean; mirror?: boolean; className?: string; label: string; /** The element, for taking a photo from it. */ onVideo?: (v: HTMLVideoElement | null) => void; /** Told if the browser won't start it until the page is tapped. */ onBlocked?: () => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (ref.current && ref.current.srcObject !== stream) {
       ref.current.srcObject = stream;
-      void ref.current.play().catch(() => {});
+      void ref.current.play().catch((e: Error) => e?.name === "NotAllowedError" && onBlocked?.());
     }
-  }, [stream]);
+  }, [stream, onBlocked]);
   useEffect(() => {
     onVideo?.(ref.current);
     return () => onVideo?.(null);

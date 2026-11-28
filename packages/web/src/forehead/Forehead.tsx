@@ -16,7 +16,7 @@ import { stayAwake } from "../wifi/link";
 import { buzzLine, clock, placed } from "./words";
 import { onTile, type Pose } from "./face";
 import { ForeheadRoom, hasSeat, joinLink, type Buzz, type Link, type RoomView, type Rules, type SeatView } from "./room";
-import { linkWords } from "./words";
+import { LinkNote } from "../call/LinkNote";
 import "./forehead.css";
 
 /**
@@ -285,43 +285,8 @@ function BuzzPad({ who, others, whose, onBuzz, onClose }: { who: string; others:
   );
 }
 
-/** A connection to another player that isn't up yet, on their tile: how long, and if it's stuck, why and what to do. */
-function LinkNote({ link, name, relay, onRetry }: { link: Link; name: string; relay: boolean; onRetry: () => void }) {
-  const [details, setDetails] = useState(false);
-  const words = linkWords(link, name, relay, Date.now());
-  if (!words) return null;
-  return (
-    <div className={`fh-link${words.stuck ? " fh-stuck" : ""}`} role="status">
-      <strong>{words.title}</strong>
-      {words.stuck && (
-        <span className="fh-link-buttons">
-          <button type="button" onClick={onRetry}>
-            Try again
-          </button>
-          <button type="button" className="secondary" aria-expanded={details} onClick={() => setDetails(!details)}>
-            Why?
-          </button>
-        </span>
-      )}
-      {details && (
-        <span className="fh-link-details">
-          {words.why} {words.details}
-        </span>
-      )}
-    </div>
-  );
-}
-
 function Table({ room, onLeave }: { room: ForeheadRoom; onLeave: () => void }) {
   const { view, streams, faces, links, ended } = useRoom(room);
-  // Ticks while anyone is still connecting, so "connecting" can turn into "can't connect".
-  const [, tick] = useState(0);
-  const waiting = [...links.values()].some((l) => l.state !== "connected");
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(timer);
-  }, [waiting]);
   const [blocked, setBlocked] = useState(false);
   const onBlocked = useRef(() => setBlocked(true)).current;
   const unblock = () => {
@@ -434,7 +399,7 @@ function Table({ room, onLeave }: { room: ForeheadRoom; onLeave: () => void }) {
           return (
             <article key={p.seat} className={`fh-tile${buzzed?.seat === p.seat ? " fh-buzzed" : ""}${game?.asker === p.seat ? " fh-asking" : ""}${g?.won != null ? " fh-won" : ""}${p.here ? "" : " fh-away"}`}>
               <Video stream={stream} muted={self} mirror={self} label={self ? "You" : p.name} onBlocked={self ? undefined : onBlocked} onShape={(shape) => setShapes((was) => (was[p.seat] === shape ? was : { ...was, [p.seat]: shape }))} />
-              {!self && p.here && links.get(p.seat) && <LinkNote link={links.get(p.seat)!} name={p.name} relay={room.relay} onRetry={() => room.reconnect(p.seat)} />}
+              {!self && p.here && links.get(p.seat) && <LinkNote className="fh-link" link={links.get(p.seat)!} name={p.name} relay={room.relay} onRetry={() => room.reconnect(p.seat)} />}
               {!hasPicture && (
                 <span className="fh-face" aria-hidden="true">
                   {p.here ? "🙂" : "💤"}

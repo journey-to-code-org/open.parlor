@@ -1,0 +1,39 @@
+/* A call that isn't up yet (LinkNote): where it goes is up to the game that shows it. */
+.call-link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  text-align: left;
+}
+.call-link.call-stuck {
+  overflow: auto;
+  background: rgba(60, 10, 8, 0.88);
+}
+.call-link-buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.call-link-buttons button {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: #f2c14e;
+  color: #1b1b1b;
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+.call-link-buttons button.secondary {
+  background: transparent;
+  color: #fff;
+  border: 1px solid #fff;
+}
+.call-link-details {
+  color: #e9dcc8;
+}
