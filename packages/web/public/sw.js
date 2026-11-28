@@ -12,7 +12,7 @@
 // The build writes the list of the app's files in place of the empty one below
 // (scripts/precache.mjs). With an empty list (the dev server) nothing is kept and the page is
 // always fetched, as before.
-const PRECACHE = { version: "dev", files: [], core: [], packs: {}, sizes: {} }; /* __PRECACHE__ */
+const PRECACHE = { version: "dev", files: [], core: [], packs: {}, optional: [], sizes: {} }; /* __PRECACHE__ */
 const PREFIX = "open-parlor-";
 const CACHE = `${PREFIX}${PRECACHE.version}`;
 const scope = self.registration.scope;
@@ -28,6 +28,9 @@ const CHOICES = "parlor-offline-choice";
 const CHOICE = href("__offline-choice__");
 const EVERYTHING = { all: true, packs: [] };
 const PACK_IDS = Object.keys(PRECACHE.packs ?? {});
+// Packs that "everything" leaves out: kept only when chosen by name (Peekaboo's songs, 20 MB).
+const OPTIONAL = new Set(PRECACHE.optional ?? []);
+const chosen = (choice, id) => (choice.all && !OPTIONAL.has(id)) || choice.packs.includes(id);
 
 async function readChoice() {
   try {
@@ -44,7 +47,7 @@ async function writeChoice(choice) {
 function wantedBy(choice) {
   if (!PACK_IDS.length && !(PRECACHE.core ?? []).length) return new Set(KEPT);
   const files = new Set(PRECACHE.core.map(href));
-  for (const id of PACK_IDS) if (choice.all || choice.packs.includes(id)) for (const file of PRECACHE.packs[id]) files.add(href(file));
+  for (const id of PACK_IDS) if (chosen(choice, id)) for (const file of PRECACHE.packs[id]) files.add(href(file));
   return files;
 }
 let wanting = null;

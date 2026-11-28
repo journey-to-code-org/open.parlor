@@ -2,9 +2,12 @@
 // apply the same events in the same way, so their boards stay alike. `apply` also says what should
 // be heard for each event, and the screen plays it (only on the device with the baby, in a call:
 // the other parent hears it through the call).
+import { ITEMS } from "./benny/playalong";
+import { countWords, ROUNDS } from "./benny/count";
+import { vehicle, vroomWords } from "./benny/ride";
 import { MACDONALD, songOf } from "./songs";
 import { goodNight, pageText } from "./story";
-import { thatsThe, whereIs, type Mine, type Mode, type Person, type Settings, type Thing } from "./things";
+import { DANCE_IDS, thatsThe, whereIs, type Mine, type Mode, type Person, type Settings, type Thing } from "./things";
 
 export type BoardEvent =
   /** A picture pops up where a finger touched (x and y are fractions of the board). */
@@ -44,6 +47,22 @@ export type BoardEvent =
   | { t: "burst"; key: number; x: number; y: number }
   /** Music: a pad is played. */
   | { t: "note"; pad: number; key: number }
+  /** Play-along (ABC, Rock the Zoo, Colors): the song starts (which take of it), or is over. */
+  | { t: "along"; on: boolean; take?: number; key?: number }
+  /** Play-along: something on the board is tapped; `right` when it was the one asked for. */
+  | { t: "tapped"; item: string; key: number; right?: boolean }
+  /** ABC one letter at a time: letter `n` (0 is A). */
+  | { t: "letter"; n: number }
+  /** Count: a round of `n` things. */
+  | { t: "count"; n: number }
+  /** Count: thing `i` of the round is counted. */
+  | { t: "counted"; i: number }
+  /** Count: the hoedown after ten, on or over. */
+  | { t: "hoedown"; on: boolean }
+  /** Joyride: the song starts, or is over. */
+  | { t: "ride"; on: boolean }
+  /** Joyride: a vehicle is tapped. */
+  | { t: "vroom"; id: string; key: number }
   /** Storytime: a new book of these pictures, open at its first page. */
   | { t: "book"; pages: string[]; read: boolean }
   /** Storytime: turn to page `n` (the page after the last picture is good night). `read`: the device reads it out. */
@@ -83,6 +102,19 @@ export interface BoardState {
   bubbles: Bubble[];
   /** The pad played last, to light it up. */
   hit: { pad: number; key: number } | null;
+  /** Play-along: the song playing (which take), since `key`. */
+  along: { take: number; key: number } | null;
+  /** Play-along: the last thing tapped, and the "Where's the…?" ones found so far. */
+  tapped: { item: string; key: number } | null;
+  found: string[];
+  /** ABC one letter at a time: the letter on the board (0 is A). */
+  letter: number | null;
+  /** Count: the round, and which of its things have been counted, in the order they were. */
+  count: { n: number; done: number[] } | null;
+  hoedown: boolean;
+  /** Joyride: whether the song is on, and the vehicle last tapped. */
+  riding: boolean;
+  vroom: { id: string; key: number } | null;
 }
 
 export interface Heard {
@@ -98,9 +130,11 @@ export const MAX_POPPED = 4;
 export const MAX_BUBBLES = 10;
 /** How many pads Music has. */
 export const PADS = 6;
-/** The songs Dance takes turns with: the theme song and Pop Pop Bubbles. */
-export const DANCE_SONGS = ["stomp", "bubbles"] as const;
-export const emptyBoard = (mode: Mode): BoardState => ({ mode, popped: [], hidden: null, round: null, verse: null, book: null, dancing: false, song: null, bubbles: [], hit: null });
+/** The songs Dance can play: the theme song, Pop Pop Bubbles, and Benny's songs. */
+export const DANCE_SONGS = DANCE_IDS;
+export const emptyBoard = (mode: Mode): BoardState => ({ mode, popped: [], hidden: null, round: null, verse: null, book: null, dancing: false, song: null, bubbles: [], hit: null, along: null, tapped: null, found: [], letter: null, count: null, hoedown: false, riding: false, vroom: null });
+/** The modes that play along with one of Benny's songs. */
+export const PLAY_ALONG_MODES: Mode[] = ["abc", "zoo", "colors"];
 
 export function apply(state: BoardState, event: BoardEvent, thing: (id: string) => Thing | undefined, settings: Settings): { state: BoardState; heard: Heard | null } {
   const spoken = (th: Thing): Heard => ({ text: settings.sounds ? th.say : `${th.word}!`, key: th.id });
@@ -154,7 +188,7 @@ export function apply(state: BoardState, event: BoardEvent, thing: (id: string) 
       return { state, heard: null };
     case "dance": {
       if (state.mode !== "dance" || state.dancing === event.on) return { state, heard: null };
-      const song = event.on ? (DANCE_SONGS.includes(event.song as (typeof DANCE_SONGS)[number]) ? event.song! : DANCE_SONGS[0]) : null;
+      const song = event.on ? (DANCE_SONGS.includes(event.song ?? "") ? event.song! : DANCE_SONGS[0]!) : null;
       return { state: { ...state, dancing: event.on, song }, heard: null };
     }
     case "verse": {
@@ -173,6 +207,46 @@ export function apply(state: BoardState, event: BoardEvent, thing: (id: string) 
       if (!gone) return { state, heard: null };
       const th = gone.id ? thing(gone.id) : undefined;
       return { state: { ...state, bubbles: state.bubbles.filter((b) => b !== gone) }, heard: th ? { ...spoken(th), bubble: gone.size } : { text: "", bubble: gone.size } };
+    }
+    case "along": {
+      if (!PLAY_ALONG_MODES.includes(state.mode)) return { state, heard: null };
+      if (!event.on) return state.along ? { state: { ...state, along: null, tapped: null }, heard: null } : { state, heard: null };
+      if (state.along) return { state, heard: null };
+      const take = Number.isInteger(event.take) && event.take! >= 0 && event.take! < 4 ? event.take! : 0;
+      return { state: { ...state, along: { take, key: event.key ?? 0 }, tapped: null, found: [] }, heard: null };
+    }
+    case "tapped": {
+      if (!state.along || !ITEMS[event.item]) return { state, heard: null };
+      const right = event.right === true && !state.found.includes(event.item);
+      return { state: { ...state, tapped: { item: event.item, key: event.key }, found: right ? [...state.found, event.item] : state.found }, heard: right ? { text: "", sound: "cheer" } : null };
+    }
+    case "letter": {
+      if (state.mode !== "abc" || !Number.isInteger(event.n) || event.n < 0 || event.n > 25) return { state, heard: null };
+      return { state: { ...state, letter: event.n }, heard: null };
+    }
+    case "count": {
+      const round = ROUNDS.find((r) => r.n === event.n);
+      if (state.mode !== "count" || !round) return { state, heard: null };
+      return { state: { ...state, count: { n: event.n, done: [] }, hoedown: false }, heard: { text: countWords.start(round) } };
+    }
+    case "counted": {
+      const count = state.count;
+      const round = count && ROUNDS.find((r) => r.n === count.n);
+      if (!count || !round || !Number.isInteger(event.i) || event.i < 0 || event.i >= count.n || count.done.includes(event.i)) return { state, heard: null };
+      const done = [...count.done, event.i];
+      const finished = done.length === count.n;
+      return { state: { ...state, count: { ...count, done } }, heard: finished ? { text: `${countWords.count(done.length)} ${countWords.done(round)}`, sound: "cheer" } : { text: countWords.count(done.length), sound: "pop" } };
+    }
+    case "hoedown":
+      if (state.mode !== "count" || state.hoedown === event.on) return { state, heard: null };
+      return { state: { ...state, hoedown: event.on, count: event.on ? state.count : null }, heard: null };
+    case "ride":
+      if (state.mode !== "ride" || state.riding === event.on) return { state, heard: null };
+      return { state: { ...state, riding: event.on, vroom: null }, heard: null };
+    case "vroom": {
+      const v = vehicle(event.id);
+      if (state.mode !== "ride" || !v) return { state, heard: null };
+      return { state: { ...state, vroom: { id: v.id, key: event.key } }, heard: { text: vroomWords(v), sound: "pop" } };
     }
     case "note":
       return state.mode === "music" && Number.isInteger(event.pad) && event.pad >= 0 && event.pad < PADS ? { state: { ...state, hit: { pad: event.pad, key: event.key } }, heard: null } : { state, heard: null };

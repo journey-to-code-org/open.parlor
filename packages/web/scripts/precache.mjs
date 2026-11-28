@@ -40,8 +40,10 @@ const manifest = JSON.parse(readFileSync(join(dist, ".vite/manifest.json"), "utf
 const packs = JSON.parse(readFileSync(join(here, "../src/offline/packs.json"), "utf8"));
 const sorted = sortFiles(manifest, packs, files);
 const sizes = Object.fromEntries(files.map((file) => [file, statSync(join(dist, file)).size]));
-writeFileSync(worker, text.replace(marker, () => `const PRECACHE = ${JSON.stringify({ version, files, core: sorted.core, packs: sorted.packs, sizes })};`));
+// Packs kept only when chosen by name: "everything" leaves them out (offline/packs.json, "optional").
+const optional = packs.filter((pack) => pack.optional).map((pack) => pack.id);
+writeFileSync(worker, text.replace(marker, () => `const PRECACHE = ${JSON.stringify({ version, files, core: sorted.core, packs: sorted.packs, optional, sizes })};`));
 const mb = (list) => `${(list.reduce((sum, file) => sum + sizes[file], 0) / 1024 / 1024).toFixed(1)} MB`;
 console.log(`precache: ${files.length} files, ${mb(files)}, kept offline as ${version}`);
 console.log(`  always kept: ${sorted.core.length} files, ${mb(sorted.core)}`);
-for (const pack of packs) console.log(`  ${pack.name}: ${sorted.packs[pack.id].length} files, ${mb(sorted.packs[pack.id])}`);
+for (const pack of packs) console.log(`  ${pack.name}: ${sorted.packs[pack.id].length} files, ${mb(sorted.packs[pack.id])}${pack.optional ? " (only if chosen)" : ""}`);

@@ -4,8 +4,10 @@
 export type Category = "animals" | "vehicles" | "things" | "shapes" | "colors" | "family";
 import { tidySongs } from "./songs";
 
-export type Mode = "tap" | "peek" | "find" | "sing" | "story" | "dance" | "bubbles" | "music";
-export const MODE_IDS: Mode[] = ["tap", "peek", "find", "sing", "story", "dance", "bubbles", "music"];
+export type Mode = "tap" | "peek" | "find" | "sing" | "story" | "dance" | "bubbles" | "music" | "abc" | "zoo" | "colors" | "count" | "ride";
+export const MODE_IDS: Mode[] = ["tap", "peek", "find", "sing", "story", "dance", "bubbles", "music", "abc", "zoo", "colors", "count", "ride"];
+/** The songs Dance can play, in its turn (board.ts has their titles). */
+export const DANCE_IDS = ["stomp", "bubbles", "soda", "runs", "whirlwind", "zoo", "colors-2", "joyride"];
 
 export interface Thing {
   id: string;
@@ -187,9 +189,13 @@ export interface Settings {
   theme: boolean;
   /** The songs Sing takes turns with (ids in songs.ts). */
   songs: string[];
+  /** The songs Dance takes turns with (DANCE_IDS). */
+  dances: string[];
+  /** ABC one letter at a time, with a pause to say it back, in place of the song. */
+  abcSlow: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { mode: "tap", categories: ["animals"], few: true, choices: 2, sounds: true, snaps: false, effects: true, theme: true, songs: tidySongs(null) };
+export const DEFAULT_SETTINGS: Settings = { mode: "tap", categories: ["animals"], few: true, choices: 2, sounds: true, snaps: false, effects: true, theme: true, songs: tidySongs(null), dances: [...DANCE_IDS], abcSlow: false };
 export const FEW = 6;
 
 /** Settings as saved, made safe: anything missing or odd falls back to the default. */
@@ -206,7 +212,15 @@ export function tidySettings(raw: unknown): Settings {
     effects: typeof r.effects === "boolean" ? r.effects : DEFAULT_SETTINGS.effects,
     theme: typeof r.theme === "boolean" ? r.theme : DEFAULT_SETTINGS.theme,
     songs: tidySongs(r.songs),
+    dances: tidyDances(r.dances),
+    abcSlow: r.abcSlow === true,
   };
+}
+
+/** Dance's songs as saved: only real ones, and every one if none. */
+export function tidyDances(raw: unknown): string[] {
+  const ids = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string" && DANCE_IDS.includes(id)) : [];
+  return ids.length ? [...new Set(ids)] : [...DANCE_IDS];
 }
 
 /** A small, seedable random number source, so tests (and a replay) come out the same. */
