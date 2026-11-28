@@ -2023,3 +2023,164 @@
     animation: none;
   }
 }
+
+/* Making Peekaboo his (setup.tsx): a walk through over the settings, a step at a time. */
+.pk-setup {
+  z-index: 6;
+}
+.pk-setup p {
+  margin: 0;
+  color: #2d2a4a;
+}
+.pk-steps {
+  list-style: none;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+.pk-steps button {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #e2dcff;
+  cursor: pointer;
+}
+.pk-steps .pk-done button {
+  background: #b7acff;
+}
+.pk-steps .pk-on button {
+  width: 28px;
+  border-radius: 6px;
+  background: #7b6cf6;
+}
+.pk-setup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+  color: #2d2a4a;
+}
+.pk-setup-list span {
+  display: inline-block;
+  width: 1.8em;
+  font-size: 1.3em;
+}
+.pk-setup-him {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.pk-setup-him input[type="text"] {
+  font-size: 1.3rem;
+  text-align: center;
+  padding: 10px;
+  border-radius: 12px;
+  border: 2px solid #e2dcff;
+  width: min(260px, 100%);
+}
+.pk-photo-big {
+  width: 128px;
+  height: 128px;
+  font-size: 64px;
+}
+.pk-photo-add {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-size: 0.4em;
+  background: #fff;
+  border-radius: 50%;
+  padding: 2px;
+  line-height: 1;
+}
+.pk-photo-big .pk-photo-add {
+  font-size: 26px;
+  padding: 6px;
+}
+.pk-setup .pk-list li {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #f1edff;
+}
+.pk-setup .pk-photo {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  font-size: 34px;
+}
+.pk-setup-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pk-setup-x {
+  flex: none;
+}
+.pk-setup-voices li {
+  justify-content: space-between;
+}
+.pk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pk-chips .pk-file-button {
+  align-self: auto;
+}
+.pk-rec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pk-rec-go {
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 14px;
+  background: #ffe3e3;
+  color: #b3261e;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pk-rec-go:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pk-rec-say {
+  font-weight: 700;
+  color: #b3261e;
+}
+.pk-setup-back {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: #5b54a6;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.pk-make-his {
+  font-weight: 700;
+}
+.pk-setup .pk-rec {
+  flex-wrap: nowrap;
+}
+.pk-setup .pk-rec button {
+  padding: 7px 10px;
+  white-space: nowrap;
+}
+.pk-setup .pk-rec .fine,
+.pk-setup .pk-rec-say {
+  white-space: normal;
+}
