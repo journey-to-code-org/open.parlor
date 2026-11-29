@@ -20,6 +20,7 @@ import { frame, keepSnap, loadWords, saveWords, type Box, type Words } from "./k
 import { Album, Family, MyPictures, restoreBox, SurpriseBox, Voices, WordsDiary } from "./panels";
 import { HoldButton, MODES, ModePicker, Picture, Video } from "./parts";
 import { SendSurprise } from "./SendSurprise";
+import { markSetup, Setup, setupSeen } from "./setup";
 import { effect } from "./sfx";
 import bubblesScore from "./pop-pop-bubbles.json";
 import bubblesSong from "./pop-pop-bubbles.mp3";
@@ -1105,6 +1106,8 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
   const [box, setBox] = useState<Box | null>(restoreBox);
   const [started, setStarted] = useState(false);
   const [panel, setPanel] = useState(false);
+  // Making it his (setup.tsx): offered the first time, and from the settings after that.
+  const [setup, setSetup] = useState(() => !setupSeen());
   const [call, setCall] = useState<PeekabooCall<Wire> | null>(null);
   const [callState, setCallState] = useState<CallState | null>(null);
   const [remote, setRemote] = useState<MediaStream | null>(null);
@@ -1326,6 +1329,21 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
     if (categories.length) changeSettings({ ...settings, categories });
   };
   const chosenThings = [...THINGS, ...familyThings(family), ...mineThings(mine)].filter((th) => settings.categories.includes(th.category));
+  // For the setup's "your voice": the pictures he'll see most, other than his people and things (asked for already).
+  const mostSeen = (() => {
+    const pick = game.playing.filter((th) => th.category !== "family" && !th.id.startsWith("mine:"));
+    return (pick.length >= 4 ? pick : THINGS.filter((th) => settings.categories.includes(th.category))).slice(0, 6);
+  })();
+  const finishSetup = (play: boolean) => {
+    markSetup("done");
+    setSetup(false);
+    // His people and things only come up in the kinds that are switched on: switch on the ones filled in.
+    const kinds = new Set(settings.categories);
+    if (familyThings(family).some((th) => th.photo) || family.some((p) => p.name.trim() && !["Mama", "Dada", "Baby"].includes(p.name.trim()))) kinds.add("family");
+    for (const th of mineThings(mine)) kinds.add(th.category);
+    if (kinds.size !== settings.categories.length) changeSettings({ ...settings, categories: CATEGORIES.map((c) => c.id).filter((c) => kinds.has(c)) });
+    if (play) start();
+  };
 
   return (
     <main className="pk-root" onContextMenu={(e) => e.preventDefault()}>
@@ -1356,7 +1374,21 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
       {camera && <Video stream={camera} muted label="" className="pk-hidden-camera" onVideo={(v) => (camVideo.current = v)} />}
       {started && !panel && <HoldButton onOpen={() => setPanel(true)} />}
 
-      {(!started || panel) && (
+      {setup && (!started || panel) && (
+        <Setup
+          family={family}
+          onFamily={changeFamily}
+          mine={mine}
+          onMine={changeMine}
+          most={mostSeen}
+          onDone={finishSetup}
+          onLater={() => {
+            markSetup("later");
+            setSetup(false);
+          }}
+        />
+      )}
+      {(!started || panel) && !setup && (
         <div className="pk-panel" role="dialog" aria-modal="true" aria-labelledby="pk-title">
           <div className="pk-panel-inner">
             <h2 id="pk-title">
@@ -1365,6 +1397,9 @@ function WithBaby({ onLeave }: { onLeave: () => void }) {
             <p className="fine">For a baby and a grown-up, together. Say the words with him, point, and wait for him to tap. To get back here during play, hold the 🔒 in the corner.</p>
             <button type="button" className="pk-go" onClick={start}>
               {started ? "Back to the game" : "Start"}
+            </button>
+            <button type="button" className="secondary pk-make-his" onClick={() => setSetup(true)}>
+              ✨ Make Peekaboo his: your photos and voices
             </button>
 
             <section className="pk-section">
