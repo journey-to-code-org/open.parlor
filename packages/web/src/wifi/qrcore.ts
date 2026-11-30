@@ -1,9 +1,10 @@
-// QR codes, both ways, with no framework: the squares of a code for `text`, drawn as one SVG path,
-// and the camera looking for one. The squares come from @journey-to-code/symbology. Reading uses
+// QR codes, both ways, with no framework: a code for `text` in the parlor's own look (ui/qr-style.ts),
+// and the camera looking for one. The codes come from @journey-to-code/symbology. Reading uses
 // the browser's own detector where it has one (Chrome on Android), and a decoder loaded only when
 // it's wanted everywhere else. The React screens use qr.tsx and the Solid ones solid/wifi/Qr.tsx,
 // both on this.
 import { loadQr, type Code } from "@journey-to-code/symbology";
+import { parlorQr, type ParlorQrOptions } from "@open-parlor/ui/qr-style";
 
 const qr = await loadQr();
 
@@ -16,13 +17,9 @@ export function qrModules(text: string): boolean[][] {
   return grid(qr.encode(text));
 }
 
-/** A QR code for `text` as an SVG path of unit squares, with the quiet border a reader needs around it. */
-export function qrPath(text: string): { path: string; size: number } {
-  const modules = qrModules(text);
-  const quiet = 3;
-  let d = "";
-  modules.forEach((row, y) => row.forEach((dark, x) => dark && (d += `M${x + quiet} ${y + quiet}h1v1h-1z`)));
-  return { path: d, size: modules.length + quiet * 2 };
+/** A QR code for `text` in the parlor's look, as SVG markup (read back before it's given out). */
+export function qrSvg(text: string, options?: ParlorQrOptions): string {
+  return parlorQr(qr, text, options).svg;
 }
 
 type Detector = { detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> };

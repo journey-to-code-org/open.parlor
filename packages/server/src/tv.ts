@@ -18,14 +18,13 @@
 import { kitGame } from "@journey-to-code/games";
 import { pickPersonas } from "@journey-to-code/rules";
 import type { RoomDoc } from "@journey-to-code/rooms/server";
-import { loadQr } from "@journey-to-code/symbology";
+import { loadQr, ROLES } from "@journey-to-code/symbology";
 import { createHash, randomBytes } from "node:crypto";
-import { crc32, deflateSync } from "node:zlib";
 import type { Catalogue } from "./catalogue.js";
 import { gameEmoji, gameName, type GameId } from "./games.js";
 import { kitOptions } from "./kit.js";
 import { standing } from "./spectate.js";
-import { Picture, rgb } from "./paint.js";
+import { Picture, rgb, type RGB } from "./paint.js";
 import { CANVAS_COLORS, CANVAS_SIZES } from "@journey-to-code/games";
 
 interface Docs {
@@ -183,37 +182,97 @@ export function paintDrawing(strokes: { points: number[]; color: number; size: n
 }
 
 // ---------------------------------------------------------------------------------------------
-// A QR code as a PNG: black and white, eight bits a pixel, a few pixels a module. The television
-// shows it as a picture it fetches like any other.
+// A QR code as a PNG, in the parlor's look (the web app's is ui/qr-style.ts): felt dots on cream,
+// rounded eyes with a red pip, and the spade on a felt disc in the middle. A Roku can't draw an SVG,
+// so it's painted here, then read back with the decoder; if it doesn't read, the plain black-and-white
+// code goes instead. The television shows it as a picture it fetches like any other.
 
 const qr = await loadQr();
+const FINDER = ROLES.indexOf("finder");
+const QR_COLORS = { felt: rgb("#2b6a50"), feltDark: rgb("#143628"), cream: rgb("#fbf6ec"), red: rgb("#b3261e") };
 
-export function qrPng(text: string, scale = 10, quiet = 4): Buffer {
-  const code = qr.encode(text);
-  const side = (code.size + quiet * 2) * scale;
-  const raw = Buffer.alloc((side + 1) * side, 255);
-  for (let y = 0; y < side; y++) {
-    raw[y * (side + 1)] = 0; // no filter on this row
-    const row = Math.floor(y / scale) - quiet;
-    for (let x = 0; x < side; x++) {
-      const col = Math.floor(x / scale) - quiet;
-      if (row >= 0 && col >= 0 && row < code.size && col < code.size && code.modules[row * code.size + col] === 1) raw[y * (side + 1) + 1 + x] = 0;
+/** A rounded square, filled. */
+function roundRect(pic: Picture, x: number, y: number, w: number, h: number, r: number, c: RGB) {
+  pic.rect(x + r, y, w - 2 * r, h, c);
+  pic.rect(x, y + r, w, h - 2 * r, c);
+  for (const [cx, cy] of [[x + r, y + r], [x + w - r, y + r], [x + r, y + h - r], [x + w - r, y + h - r]] as const) pic.circle(cx, cy, r, c);
+}
+
+/** The parlor's spade, cream on a felt disc, in the square at `x, y` `size` across. */
+function spade(pic: Picture, x: number, y: number, size: number) {
+  const at = (u: number, v: number): [number, number] => [x + u * size, y + v * size];
+  pic.circle(x + size / 2, y + size / 2, size / 2, QR_COLORS.feltDark);
+  pic.polygon([at(0.5, 0.2), at(0.2, 0.56), at(0.8, 0.56)], QR_COLORS.cream);
+  pic.circle(...at(0.37, 0.57), size * 0.155, QR_COLORS.cream);
+  pic.circle(...at(0.63, 0.57), size * 0.155, QR_COLORS.cream);
+  pic.polygon([at(0.47, 0.6), at(0.53, 0.6), at(0.62, 0.82), at(0.38, 0.82)], QR_COLORS.cream);
+}
+
+function paintParlorQr(text: string, scale: number, quiet: number, withSpade: boolean): Picture {
+  const layout = qr.design(text, withSpade ? { logo: { shape: "circle", size: 0.22 }, maxVersion: 7 } : {});
+  const n = layout.size;
+  const side = (n + quiet * 2) * scale;
+  const pic = new Picture(side, side, QR_COLORS.cream);
+  const px = (module: number) => (module + quiet) * scale;
+  // The data: dots, felt shading to its dark from top left to bottom right.
+  for (let row = 0; row < n; row++) {
+    for (let col = 0; col < n; col++) {
+      const i = row * n + col;
+      if (layout.modules[i] !== 1 || layout.roles[i] === FINDER || layout.covered[i] === 1) continue;
+      const t = (row + col) / (2 * n);
+      const c = QR_COLORS.felt.map((v, k) => Math.round(v + (QR_COLORS.feltDark[k]! - v) * t)) as RGB;
+      pic.circle(px(col) + scale / 2, px(row) + scale / 2, scale * 0.46, c);
     }
   }
-  const chunk = (type: string, data: Buffer) => {
-    const head = Buffer.alloc(8);
-    head.writeUInt32BE(data.length, 0);
-    head.write(type, 4, "ascii");
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])) >>> 0, 0);
-    return Buffer.concat([head, data, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(side, 0);
-  ihdr.writeUInt32BE(side, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 0; // greyscale
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  // The eyes: a rounded felt ring, and a red pip in it.
+  for (const [row, col] of [[0, 0], [0, n - 7], [n - 7, 0]] as const) {
+    roundRect(pic, px(col), px(row), 7 * scale, 7 * scale, 2 * scale, QR_COLORS.feltDark);
+    roundRect(pic, px(col + 1), px(row + 1), 5 * scale, 5 * scale, 1.4 * scale, QR_COLORS.cream);
+    roundRect(pic, px(col + 2), px(row + 2), 3 * scale, 3 * scale, scale, QR_COLORS.red);
+  }
+  if (withSpade) {
+    let lo = n;
+    let hi = -1;
+    layout.covered.forEach((covered, i) => {
+      if (!covered) return;
+      lo = Math.min(lo, i % n, Math.floor(i / n));
+      hi = Math.max(hi, i % n, Math.floor(i / n));
+    });
+    if (hi >= lo) spade(pic, px(lo) + scale * 0.5, px(lo) + scale * 0.5, (hi - lo) * scale);
+  }
+  return pic;
+}
+
+/** Whether a painted code reads back as `text`. */
+function readsAs(pic: Picture, text: string): boolean {
+  const luma = new Uint8Array(pic.w * pic.h);
+  for (let i = 0; i < luma.length; i++) luma[i] = Math.round(0.299 * pic.px[i * 3]! + 0.587 * pic.px[i * 3 + 1]! + 0.114 * pic.px[i * 3 + 2]!);
+  try {
+    return qr.decodeText({ width: pic.w, height: pic.h, luma }) === text;
+  } catch {
+    return false;
+  }
+}
+
+function plainQr(text: string, scale: number, quiet: number): Picture {
+  const code = qr.encode(text);
+  const side = (code.size + quiet * 2) * scale;
+  const pic = new Picture(side, side, [255, 255, 255]);
+  for (let row = 0; row < code.size; row++) for (let col = 0; col < code.size; col++) if (code.modules[row * code.size + col] === 1) pic.rect((col + quiet) * scale, (row + quiet) * scale, scale, scale, [0, 0, 0]);
+  return pic;
+}
+
+export function qrPng(text: string, scale = 10, quiet = 4): Buffer {
+  for (const withSpade of [true, false]) {
+    let pic: Picture;
+    try {
+      pic = paintParlorQr(text, scale, quiet, withSpade);
+    } catch {
+      continue; // too long to carry the spade
+    }
+    if (readsAs(pic, text)) return pic.png();
+  }
+  return plainQr(text, scale, quiet).png();
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1,7 +1,8 @@
-// QR codes, both ways: drawn on the screen for another device's camera, and read with this one's.
-// The squares come from @journey-to-code/symbology. Reading uses the browser's own detector where
+// QR codes, both ways: drawn on the screen for another device's camera, in the parlor's own look
+// (ui/qr-style.ts), and read with this one's. The codes come from @journey-to-code/symbology. Reading uses the browser's own detector where
 // it has one (Chrome on Android), and a decoder loaded only when it's wanted everywhere else.
 import { loadQr, type Code } from "@journey-to-code/symbology";
+import { parlorQr } from "@open-parlor/ui/qr-style.ts";
 
 const qr = await loadQr();
 
@@ -14,22 +15,14 @@ export function qrModules(text: string): boolean[][] {
   return grid(qr.encode(text));
 }
 
-/** A QR code for `text`, as a picture for the page. */
-export function qrCode(text: string, label: string): SVGSVGElement {
-  const modules = qrModules(text);
-  // One path of unit squares, with the quiet border a reader needs around it.
-  const quiet = 3;
-  const size = modules.length + quiet * 2;
-  let path = "";
-  modules.forEach((row, y) => row.forEach((dark, x) => dark && (path += `M${x + quiet} ${y + quiet}h1v1h-1z`)));
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", "qr");
-  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", label);
-  svg.setAttribute("shape-rendering", "crispEdges");
-  svg.innerHTML = `<rect width="${size}" height="${size}" fill="#fff"/><path d="${path}" fill="#000"/>`;
-  return svg;
+/** A QR code for `text` in the parlor's look, as a picture for the page. */
+export function qrCode(text: string, label: string): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "qr";
+  box.setAttribute("role", "img");
+  box.setAttribute("aria-label", label);
+  box.innerHTML = parlorQr(qr, text).svg;
+  return box;
 }
 
 type Detector = { detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> };
