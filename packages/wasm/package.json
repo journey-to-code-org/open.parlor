@@ -37,7 +37,7 @@
     }
   },
   "dependencies": {
-    "@journey-to-code/symbology": "^0.2.0",
+    "@journey-to-code/symbology": "^0.4.0",
     "@zubra/runtime": "^6.0.6",
     "jsqr": "^1.4.0",
     "solid-js": "^1.9.19",

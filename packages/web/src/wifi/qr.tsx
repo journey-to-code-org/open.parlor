@@ -1,18 +1,14 @@
 // QR codes, both ways, for the React screens: drawn on the screen for another device's camera, and
 // read with this one's. What they draw and how they read is qrcore.ts.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { qrPath, scanQr } from "./qrcore";
+import { qrSvg, scanQr } from "./qrcore";
 
 export { qrModules } from "./qrcore";
 
-export function QrCode({ text, label }: { text: string; label: string }) {
-  const { path, size } = useMemo(() => qrPath(text), [text]);
-  return (
-    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges">
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" />
-    </svg>
-  );
+/** A QR code in the parlor's look; `cta` prints a short line in a band under it. */
+export function QrCode({ text, label, cta }: { text: string; label: string; cta?: string }) {
+  const svg = useMemo(() => qrSvg(text, { cta }), [text, cta]);
+  return <div className="qr" role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 /**

@@ -384,7 +384,15 @@
   width: min(100%, 15rem);
   height: auto;
   border-radius: 0.6rem;
-  background: #fff;
+  overflow: hidden;
+  background: #fbf6ec;
+  line-height: 0;
+}
+
+.qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .nearby-code,

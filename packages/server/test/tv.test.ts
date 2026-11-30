@@ -145,14 +145,24 @@ describe("a television as the table", () => {
     expect(s.pass.chain).toMatchObject({ done: true, first: "the dog stole the pie", end: "a horse", last: { who: "Cy", verb: "thought it was" } });
   });
 
-  it("draws the join link as a PNG", () => {
-    const png = qrPng("http://192.168.1.20:8787/?table=abc", 2, 4);
+  it("draws the join link as a PNG in the parlor's look, and it reads back", async () => {
+    const link = "http://192.168.1.20:8787/?table=abc";
+    const png = qrPng(link, 8, 4);
     expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const side = png.readUInt32BE(16);
+    expect(png[25]).toBe(2); // RGB
     const idat = png.indexOf("IDAT");
     const raw = inflateSync(png.subarray(idat + 4, idat + 4 + png.readUInt32BE(idat - 4)));
-    expect(raw.length).toBe((side + 1) * side);
-    expect(raw.includes(0)).toBe(true);
+    expect(raw.length).toBe((side * 3 + 1) * side);
+    const pixel = (x: number, y: number) => [...raw.subarray(y * (side * 3 + 1) + 1 + x * 3, y * (side * 3 + 1) + 4 + x * 3)];
+    expect(pixel(1, 1)).toEqual([0xfb, 0xf6, 0xec]); // cream, not white: the styled code, not the fallback
+    const luma = new Uint8Array(side * side);
+    for (let i = 0; i < luma.length; i++) {
+      const [r, g, b] = pixel(i % side, Math.floor(i / side));
+      luma[i] = Math.round(0.299 * r! + 0.587 * g! + 0.114 * b!);
+    }
+    const { loadQr } = await import("@journey-to-code/symbology");
+    expect((await loadQr()).decodeText({ width: side, height: side, luma })).toBe(link);
   });
 
   it("takes a post's fields from its address when the body was lost on a redirect", async () => {
