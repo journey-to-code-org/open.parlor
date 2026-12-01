@@ -16,11 +16,15 @@ interface Props {
   game: ArcadeGameId;
   onHome: () => void;
   /** `rival` is a housemate's run to take on: the same seed, and their score to beat. */
-  onPlay: (rules: ArcadeRules, seats: number, autofire: boolean, rival?: { name: string; score: number; seed: number }) => void;
+  /** `watch`: the computer flies it and nobody plays. */
+  onPlay: (rules: ArcadeRules, seats: number, autofire: boolean, rival?: { name: string; score: number; seed: number }, watch?: boolean) => void;
   /** Open a table on the server for this many people (and computer players), to play the same game together. */
   /** `where`: "link" for people sent the link, "lobby" for anyone looking for this game, or a house's slug for a table at that house. */
   onTogether?: (rules: ArcadeRules, seats: number, where: string) => Promise<void>;
 }
+
+/** The games the computer can be watched playing by itself: the ones it is good enough at to be worth watching. */
+const WATCHABLE: readonly ArcadeGameId[] = ["skyfire"];
 
 export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const online = useOnline();
@@ -43,11 +47,11 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
       live = false;
     };
   }, [house?.slug, id]);
-  const start = (rival?: { name: string; score: number; seed: number }) => {
+  const start = (rival?: { name: string; score: number; seed: number }, watch?: boolean) => {
     saveArcadeRules(id, rules);
     saveArcadeCrew(id, crew);
     saveAutofire(autofire);
-    onPlay(rules, crew, autofire, rival);
+    onPlay(rules, crew, autofire, rival, watch);
   };
   const presets: ArcadeRules[] = game.presets;
   const preset = presets.find((p) => p.id === rules.id && JSON.stringify(p) === JSON.stringify(rules));
@@ -140,6 +144,11 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
           >
             Play
           </button>
+          {WATCHABLE.includes(id) && (
+            <button type="button" className="secondary arcade-watch" disabled={errors.length > 0} title="The computer flies it as well as it can, with these rules. Nothing is kept or posted." onClick={() => start(undefined, true)}>
+              Watch the computer play
+            </button>
+          )}
           {errors.length > 0 && <p className="error">{errors.join(" ")}</p>}
           {onTogether && (
             <section className="arcade-together" aria-label="Play together">
