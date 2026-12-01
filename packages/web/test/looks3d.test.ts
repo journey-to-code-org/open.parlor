@@ -67,10 +67,12 @@ describe("the sounds Shitstorm makes for itself", () => {
   it("makes every one a real sound: never silent, never louder than the speaker goes, with no click at either end", () => {
     for (const [name, data] of Object.entries({ ...made, echoes: echoes(1) })) {
       let peak = 0;
-      for (const v of data) {
-        expect(Number.isFinite(v), name).toBe(true);
-        peak = Math.max(peak, Math.abs(v));
+      let broken = 0;
+      for (let i = 0; i < data.length; i++) {
+        if (!Number.isFinite(data[i]!)) broken++;
+        else if (Math.abs(data[i]!) > peak) peak = Math.abs(data[i]!);
       }
+      expect(broken, name).toBe(0);
       expect(peak, name).toBeGreaterThan(0.3);
       expect(peak, name).toBeLessThanOrEqual(1);
       // A loop meets itself instead of fading out.
