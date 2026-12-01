@@ -9,6 +9,7 @@ import { paintRoad } from "./road";
 import { blip, crash, notes, loadSamples, sample } from "./sounds";
 import { STORM_SOUNDS, type StormSound } from "./storm/assets";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
+import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { CANYON, stormPlace } from "./storm/place";
 
 const TONES: Record<string, string> = {
@@ -299,6 +300,24 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     grad.addColorStop(1, `${colour}00`);
     g.fillStyle = grad;
     g.fillRect(0, 0, 64, 64);
+    stamps.set(key, c);
+    return c;
+  }
+
+  /** Shitstorm's bullet: the dropping, in a light of the bullet's colour. */
+  function stormBullet(colour: string) {
+    const key = `${colour}s`;
+    let c = stamps.get(key);
+    if (c) return c;
+    c = document.createElement("canvas");
+    c.width = c.height = 96;
+    const g = c.getContext("2d")!;
+    paintBulletGlow(g, 96);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = colour;
+    g.fillRect(0, 0, 96, 96);
+    g.globalCompositeOperation = "source-over";
+    paintDropping(g, 48, 66, 20);
     stamps.set(key, c);
     return c;
   }
@@ -771,8 +790,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       for (const t of view.things) {
         const colour = toneOf(t.tone);
         if (t.kind === "bullet") {
-          const r = t.r * 2.1;
-          ctx.drawImage(stamp(colour, false), t.x - r, t.y - r, r * 2, r * 2);
+          const r = t.r * (storm ? 2.6 : 2.1);
+          ctx.drawImage(storm ? stormBullet(colour) : stamp(colour, false), t.x - r, t.y - r, r * 2, r * 2);
         } else if (t.kind === "shot") {
           ctx.globalAlpha = 0.85;
           ctx.fillStyle = colour;

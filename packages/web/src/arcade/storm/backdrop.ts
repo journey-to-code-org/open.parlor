@@ -36,8 +36,23 @@ export function canyonBackdrop(): CanyonBackdrop {
   const small = document.createElement("canvas");
   const pen = small.getContext("2d", { alpha: false });
   let frame: ImageData | null = null;
+  const above = document.createElement("canvas");
   const arrived = () => {
     if (++loaded < 2) return;
+    // The sky as it is drawn: the picture has a floor of its own along the bottom, which is left
+    // off (ours starts at the mountains' feet), and its two halves don't quite meet in the middle,
+    // so it is one half and that half's reflection.
+    const half = Math.floor(sky.width / 2);
+    const cut = Math.floor(sky.height * 0.8);
+    above.width = half * 2;
+    above.height = cut;
+    const a = above.getContext("2d");
+    if (a) {
+      a.drawImage(sky, 0, 0, half, cut, 0, 0, half, cut);
+      a.translate(half * 2, 0);
+      a.scale(-1, 1);
+      a.drawImage(sky, 0, 0, half, cut, 0, 0, half, cut);
+    }
     // The floor's pixels, read once: the sums below pick from them.
     texW = Math.min(floor.width, 512);
     texH = Math.round((texW * floor.height) / floor.width);
@@ -70,11 +85,9 @@ export function canyonBackdrop(): CanyonBackdrop {
       const skyTall = horizon + Math.ceil(h * 0.03);
       const off = Math.round((-(across * 0.15) % w) * 1);
       pen.filter = `brightness(${SKY})`;
-      // (The picture has a floor of its own along the bottom, which is left off: ours starts at the mountains' feet.)
-      const cut = sky.height * 0.8;
-      pen.drawImage(sky, 0, 0, sky.width, cut, off, 0, w, skyTall);
-      if (off < 0) pen.drawImage(sky, 0, 0, sky.width, cut, off + w, 0, w, skyTall);
-      else if (off > 0) pen.drawImage(sky, 0, 0, sky.width, cut, off - w, 0, w, skyTall);
+      pen.drawImage(above, off, 0, w, skyTall);
+      if (off < 0) pen.drawImage(above, off + w, 0, w, skyTall);
+      else if (off > 0) pen.drawImage(above, off - w, 0, w, skyTall);
       pen.filter = "none";
       // 2. The floor: each row is one distance away, and the further the row the more of the floor it spans.
       const tall = h - horizon;
