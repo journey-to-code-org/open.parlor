@@ -5,6 +5,7 @@ import { arcadeBlurb, arcadeSays } from "../src/arcade/flavour";
 import { hasArcade3d } from "../src/arcade/scene3d";
 import { STORM_STREAKS, stormShout } from "../src/arcade/screen";
 import { stormPlace, stormSong, stormWave } from "../src/arcade/storm/place";
+import { echoes, RATE, STORM_VERSIONS, stormRecipes } from "../src/arcade/storm/synth";
 import { hasBoard3d } from "../src/board/board3d";
 import { wants3d } from "../src/display";
 import { GAME_LIST } from "../src/GamePicker";
@@ -58,6 +59,38 @@ describe("where Shitstorm is flown", () => {
     expect(stormSong({ stage: "Wave 7", over: false })).toBe("town");
     expect(stormSong({ stage: "Wave 5 · Boss", boss: { name: "The Fan", health: 400 }, over: false })).toBe("boss");
     expect(stormSong({ stage: "Wave 7", over: true })).toBeNull();
+  });
+});
+
+describe("the sounds Shitstorm makes for itself", () => {
+  const made = Object.fromEntries(Object.entries(stormRecipes()).map(([name, make]) => [name, make()]));
+  it("makes every one a real sound: never silent, never louder than the speaker goes, with no click at either end", () => {
+    for (const [name, data] of Object.entries({ ...made, echoes: echoes(1) })) {
+      let peak = 0;
+      for (const v of data) {
+        expect(Number.isFinite(v), name).toBe(true);
+        peak = Math.max(peak, Math.abs(v));
+      }
+      expect(peak, name).toBeGreaterThan(0.3);
+      expect(peak, name).toBeLessThanOrEqual(1);
+      // A loop meets itself instead of fading out.
+      if (!name.endsWith("Loop")) expect(Math.abs(data[data.length - 1]!), name).toBeLessThan(0.02);
+      expect(Math.abs(data[0]!), name).toBeLessThan(name.endsWith("Loop") ? 1 : 0.02);
+    }
+  });
+  it("has every version it says it has, and no two the same", () => {
+    for (const [kind, n] of Object.entries(STORM_VERSIONS)) {
+      const versions = Array.from({ length: n }, (_, v) => made[`${kind}${v}`]!);
+      for (const v of versions) expect(v, kind).toBeDefined();
+      for (let i = 1; i < n; i++) expect(versions[i]!.some((x, at) => Math.abs(x - versions[0]![at]!) > 0.01), `${kind}${i}`).toBe(true);
+    }
+  });
+  it("keeps the shot short, since it is heard nine times a second", () => {
+    expect(made.squirt0!.length / RATE).toBeLessThan(0.15);
+    expect(made.tick0!.length / RATE).toBeLessThan(0.08);
+  });
+  it("makes the same sound every time it is asked", () => {
+    expect(Array.from(stormRecipes().splat2!().slice(0, 400))).toEqual(Array.from(made.splat2!.slice(0, 400)));
   });
 });
 

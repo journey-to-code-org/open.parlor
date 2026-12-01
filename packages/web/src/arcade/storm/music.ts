@@ -16,6 +16,9 @@ let held = false;
 let wanted: Song | null = null;
 let playing: Song | null = null;
 let fade: ReturnType<typeof setInterval> | null = null;
+/** How much of its level the music is at: less for a moment, when something big is going off. */
+let ducked = 1;
+let unduck: ReturnType<typeof setTimeout> | null = null;
 
 function fadeTo(level: number, then?: () => void) {
   if (fade) clearInterval(fade);
@@ -54,7 +57,7 @@ function apply() {
   }
   if (playing === want) {
     if (el.paused) void el.play().catch(() => undefined);
-    fadeTo(LEVEL);
+    fadeTo(LEVEL * ducked);
     return;
   }
   const change = () => {
@@ -62,7 +65,7 @@ function apply() {
     el.src = urls![want];
     el.loop = true;
     el.volume = 0;
-    void el.play().then(() => fadeTo(LEVEL), () => (playing = null));
+    void el.play().then(() => fadeTo(LEVEL * ducked), () => (playing = null));
   };
   if (playing && !el.paused) fadeTo(0, change);
   else change();
@@ -100,4 +103,16 @@ export function setStormMusicOn(sound: boolean) {
   if (sound === on) return;
   on = sound;
   apply();
+}
+
+/** Turn the music down to `to` of its level for `seconds`, and let it come back: a flush, the fan going. */
+export function duckStormMusic(to: number, seconds: number) {
+  ducked = to;
+  if (unduck) clearTimeout(unduck);
+  unduck = setTimeout(() => {
+    ducked = 1;
+    unduck = null;
+    if (audio && !audio.paused && playing && on && !held) fadeTo(LEVEL);
+  }, seconds * 1000);
+  if (audio && !audio.paused && playing && on && !held) fadeTo(LEVEL * ducked);
 }

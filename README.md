@@ -793,8 +793,13 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   goes by the wave, so every screen at a table agrees): a canyon first, a floor going away to a
   horizon under a sunset, and then the town. The canyon's two pictures and the way it is drawn are
   Mikey's: `storm/backdrop.ts` is his renderer for the flat drawing, and the 3D scene does the
-  same sums in a shader. Its sounds are recordings now (`storm/sfx/`, his kit, played by `sample`
-  in `arcade/sounds.ts`; until one has arrived the synthesised sound is made as before), and it
+  same sums in a shader. Its sounds are its own, made by arithmetic (`storm/synth.ts`): a squirt
+  for a shot, splats, drops into water for medals, a flush that sounds like one, gulls, a
+  raspberry when you are hit, rain to fly through, wind with the fan on and thunder after the
+  lightning. The ones heard most come in several versions and are never played the same twice
+  running. They are placed left to right by where they happen and come back a little from the
+  sky (`sample` in `arcade/sounds.ts`; `storm/sfx.ts` says which sound is for what). A few of
+  Mikey's recordings are kept where a recording does it better (`storm/sfx/`). And it
   has music (`storm/music.ts`): one song over the canyon, one over the town, and one for the fan,
   faded from one to the next, under the table's sound switch. The songs are an offline pack of
   their own, kept only on devices that choose it.

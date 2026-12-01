@@ -21,9 +21,10 @@ import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
 import { createArcadeScreen, type ArcadePointer } from "./screen";
 import { lookMotion } from "./bulwark-look";
-import { notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
+import { hushAmbience, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
 import { stormSong } from "./storm/place";
+import { stormWeather } from "./storm/sfx";
 import NumberTicker from "@open-parlor/ui/zubra-ui/number-ticker.zb";
 
 /** What the server's room says of an arcade game played live (see the server's arcade.ts). */
@@ -420,9 +421,14 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (id === "skyfire") {
         // The storm has music: the place's song, the fan's while it is there, and none once it is over.
         const song = stormSong(view);
-        if (!song && sung) sample("gameOver", 0.5, { jitter: 0 });
+        if (!song && sung) {
+          // It is over: the power goes down, and something lets all its air out.
+          sample("gameOver", 0.3, { jitter: 0 });
+          sample("raspberryOver", 0.4, { jitter: 0.03, echo: 0.3 });
+        }
         sung = !!song;
         stormMusic(song);
+        stormWeather(!!song && !pausedRef.current, !!view.boss);
       }
       const me = view.pilots[mySeat] ?? view.pilots[0];
       const market = view.market;
@@ -552,7 +558,10 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     wake();
     return () => {
       live = false;
-      if (id === "skyfire") stormMusic(null);
+      if (id === "skyfire") {
+        stormMusic(null);
+        hushAmbience();
+      }
       if (post) clearInterval(post);
       clearTimeout(again);
       socket?.close();

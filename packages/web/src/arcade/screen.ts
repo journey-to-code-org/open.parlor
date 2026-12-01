@@ -6,8 +6,9 @@
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { paintRoad } from "./road";
-import { blip, crash, notes, loadSamples, sample } from "./sounds";
-import { STORM_SOUNDS, type StormSound } from "./storm/assets";
+import { blip, crash, notes, sample } from "./sounds";
+import type { StormSound } from "./storm/assets";
+import { loadStormSounds, stormHush, stormSound, stormThunder } from "./storm/sfx";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { CANYON, stormPlace } from "./storm/place";
@@ -112,11 +113,17 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   let canyonSlide = 0;
   let canyonFrame = 0;
   if (storm) {
-    loadSamples(STORM_SOUNDS);
+    loadStormSounds();
     canyon = canyonBackdrop();
   }
   /** A recorded sound of the storm's. False when it isn't the storm, or the sound isn't ready: make it the old way. */
-  const sfx = (name: StormSound, vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
+  const sfx = (name: StormSound | "plop" | "droop" | "glug" | "glugLow" | "flush" | "raspberry" | "raspberryFan", vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
+  /** One of the storm's sounds that has several versions. */
+  const wet = (kind: Parameters<typeof stormSound>[0], vol: number, how?: Parameters<typeof stormSound>[2]) => storm && stormSound(kind, vol, how);
+  /** Where on the screen something is, for which ear hears it: -0.7 at the left edge to 0.7 at the right. */
+  const side = (x: number) => Math.max(-0.7, Math.min(0.7, ((x / FW) * 2 - 1) * 0.7));
+  let shots = 0;
+  let nextRumble = 600;
   /** How much the big chip is squashed by a tap just now. */
   let bump = 0;
   let scale = 1;
@@ -363,7 +370,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     }
   }
   /** What is written across the field: the banner, the boss's bar, and the white of a flash. */
-  function hud(view: ArcadeView, frame: number) {
+  function hud(view: ArcadeView, frame: number, flat = false) {
     const W = canvas.width;
     const H = canvas.height;
     if (view.banner && !view.over) {
@@ -391,6 +398,11 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       ctx.fillText(says(view.boss.name).toUpperCase(), 500, 540);
     }
     if (splats.length) drawSplats();
+    // The flat drawing has no lightning to see, but it is still a storm: thunder, a long way off, now and then.
+    if (storm && flat && frame > nextRumble && !view.over) {
+      nextRumble = frame + 600 + Math.random() * 1100;
+      stormThunder(Math.random() * 2 - 1, 0.15 + Math.random() * 0.3);
+    }
     if (flash > 0.01) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = `rgba(255,255,255,${frozen() ? flash * 0.2 : flash * 0.6})`;
@@ -430,8 +442,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             } else shake = Math.max(shake, 4);
             if (storm) tally(e.x, e.y, quiet);
             if (!quiet) {
-              if (!sfx("explodeSmall", 0.26, { jitter: 0.14, gap: 0.04 })) crash(0.16, 0.07);
-              if (storm) blip(150, 0.12, "sine", 0.07, -90);
+              if (!wet("splat", 0.46, { jitter: 0.12, gap: 0.035, pan: side(e.x), echo: 0.14, voices: 5 })) crash(0.16, 0.07);
             }
             break;
           case "big-boom":
@@ -445,10 +456,9 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             shake = Math.max(shake, storm ? 16 : 10);
             if (storm) tally(e.x, e.y, quiet);
             if (!quiet) {
-              if (!sfx("explodeSmall", 0.5, { rate: 0.62, jitter: 0.08 })) crash(0.4, 0.14);
-              sfx("hull", 0.3);
-              // The thump under it, which is what makes it a big one.
-              if (storm) blip(90, 0.45, "sine", 0.2, -55);
+              if (!wet("bigSplat", 0.62, { jitter: 0.08, pan: side(e.x), echo: 0.3, voices: 3 })) crash(0.4, 0.14);
+              // And the crack of whatever it was made of.
+              sfx("explodeSmall", 0.15, { rate: 0.62, jitter: 0.08, pan: side(e.x), voices: 2 });
             }
             break;
           case "boss-down":
@@ -467,11 +477,12 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               splatter(FW / 2, FH / 2, 7, Math.max(FW, FH));
             }
             if (!quiet) {
-              if (!sfx("explodeBoss", 0.7, { jitter: 0 })) {
+              if (!sfx("explodeBoss", 0.5, { jitter: 0, echo: 0.4 })) {
                 crash(1.4, 0.25);
                 blip(110, 1.2, "sawtooth", 0.08, -70);
               }
-              if (storm) blip(70, 0.9, "sine", 0.24, -38);
+              wet("bigSplat", 0.55, { pan: side(e.x), echo: 0.3 });
+              if (storm) stormHush(2.2);
             }
             break;
           case "down":
@@ -487,12 +498,15 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             flash = 0.5;
             if (e.seat === me) streak = 0;
             if (!quiet) {
-              if (!sfx("hull", 0.6)) {
+              if (!wet("bigSplat", 0.55, { pan: side(e.x), echo: 0.25 })) {
                 crash(0.7, 0.2);
                 blip(300, 0.6, "sawtooth", 0.08, -250);
               }
-              if (e.seat === me) sfx("drain", 0.35);
-              if (storm) blip(180, 0.22, "sine", 0.16, -140);
+              // It got you, and it is not polite about it.
+              if (e.seat === me && storm) {
+                setTimeout(() => sfx("raspberry", 0.4, { jitter: 0.1 }), 140);
+                stormHush(1.2);
+              }
             }
             break;
           case "bomb":
@@ -507,13 +521,12 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             flash = 0.7;
             shake = 14;
             if (!quiet) {
-              if (!sfx("emp", 0.6, { jitter: 0 })) {
+              // The lever, the rush, and the gurgle after it: all in the one sound.
+              if (!sfx("flush", 0.6, { jitter: 0.03, pan: side(e.x) * 0.5, echo: 0.25, voices: 2 })) {
                 crash(1.0, 0.2);
                 blip(80, 0.9, "sine", 0.15, 300);
               }
-              sfx("overdrive", 0.3, { jitter: 0 });
-              // And the water going down after it.
-              if (storm) setTimeout(() => blip(520, 0.7, "sine", 0.05, -430), 220);
+              if (storm) stormHush(1.8);
             }
             break;
           case "fizz":
@@ -521,23 +534,25 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             break;
           case "hit":
             if (sparks.length < 700) burst(e.x, e.y, 1, "#ffffff", 40, 8);
+            // Water landing on something: quiet, and not every time.
+            if (!quiet) wet("tick", 0.045, { gap: 0.075, jitter: 0.18, pan: side(e.x), voices: 3 });
             break;
           case "graze":
             burst(e.x, e.y, 2, "#ffffff", 50, 10);
-            if (!quiet && e.seat === me && !sfx("dash", 0.14, { gap: 0.22, jitter: 0.12 })) blip(1900, 0.03, "square", 0.012);
+            if (!quiet && e.seat === me && !sfx("dash", 0.1, { gap: 0.3, jitter: 0.15, pan: side(e.x) })) blip(1900, 0.03, "square", 0.012);
             break;
           case "medal":
             streak++;
             // Each one in a row is a little higher than the last.
-            if (!quiet && !sfx("pickup", 0.2, { rate: 0.9 + Math.min(12, streak) * 0.035, jitter: 0, gap: 0.03 })) blip(660 + Math.min(12, streak) * 70, 0.09, "triangle", 0.06);
+            if (!quiet && !sfx("plop", 0.27, { rate: 0.82 + Math.min(12, streak) * 0.05, jitter: 0.015, gap: 0.03, pan: side(e.x) })) blip(660 + Math.min(12, streak) * 70, 0.09, "triangle", 0.06);
             break;
           case "medal-lost":
             streak = 0;
-            if (!quiet && !sfx("drain", 0.22)) blip(220, 0.3, "sawtooth", 0.05, -120);
+            if (!quiet && !sfx("droop", 0.22, { jitter: 0.04 })) blip(220, 0.3, "sawtooth", 0.05, -120);
             break;
           case "power":
           case "bomb-up":
-            if (!quiet && !sfx(e.kind === "power" ? "recharge" : "start", 0.4, { jitter: 0 })) notes([520, 780], 70, 0.1);
+            if (!quiet && !sfx(e.kind === "power" ? "glug" : "glugLow", 0.32, { jitter: 0.03 })) notes([520, 780], 70, 0.1);
             break;
           case "extend":
           case "perfect":
@@ -545,17 +560,20 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             break;
           case "boss":
             if (!quiet) {
-              if (!sfx("bossRoar", 0.55, { jitter: 0 })) {
+              // It announces itself: rudely, and then with the siren.
+              sfx("raspberryFan", 0.5, { jitter: 0.04, echo: 0.4 });
+              if (!sfx("bossRoar", 0.3, { jitter: 0, echo: 0.3 })) {
                 blip(140, 0.5, "sawtooth", 0.08);
                 setTimeout(() => blip(140, 0.5, "sawtooth", 0.08), 600);
-              } else setTimeout(() => sfx("alarm", 0.35, { jitter: 0 }), 900);
+              } else setTimeout(() => sfx("alarm", 0.25, { jitter: 0 }), 1100);
             }
             break;
           case "dive":
-            if (!quiet && !sfx("lock", 0.2, { gap: 0.25 })) blip(900, 0.18, "sawtooth", 0.025, -600);
+            if (!quiet && !wet("squawk", 0.12, { gap: 0.3, jitter: 0.1, pan: side(e.x), voices: 2 })) blip(900, 0.18, "sawtooth", 0.025, -600);
             break;
           case "shoot":
-            if (!quiet && e.seat === me && !sfx("shoot", 0.1, { gap: 0.085, jitter: 0.1 })) blip(1250, 0.03, "square", 0.008, -500);
+            // A squirt, and no two alike: a different one each time, some a little louder than others, and never more than nine a second.
+            if (!quiet && e.seat === me && !wet("squirt", shots++ % 3 === 0 ? 0.11 : 0.08, { gap: 0.105, jitter: 0.09, pan: side(e.x) * 0.5, voices: 3 })) blip(1250, 0.03, "square", 0.008, -500);
             break;
           // A game that builds: shots go from a tower to what it hit.
           case "shot":
@@ -673,10 +691,14 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         if (f.scale > 2) flash = 1;
         if (!f.quiet) {
           if (f.scale > 2) {
-            if (!sfx("explodeBoss", 0.8, { rate: 0.85, jitter: 0 })) crash(0.3 * f.scale, 0.25);
-            sfx("emp", 0.35, { jitter: 0 });
-          } else if (!sfx("explodeSmall", 0.4, { rate: 0.8, jitter: 0.15 })) crash(0.3 * f.scale, Math.min(0.25, 0.1 * f.scale));
-          blip(110 - 12 * f.scale, 0.3 * f.scale, "sine", 0.16, -50);
+            if (!sfx("explodeBoss", 0.7, { rate: 0.85, jitter: 0, echo: 0.5 })) crash(0.3 * f.scale, 0.25);
+            wet("bigSplat", 0.6, { rate: 0.8, echo: 0.4 });
+            if (storm) stormHush(2);
+          } else {
+            if (!wet("splat", 0.42, { rate: 0.8, jitter: 0.15, pan: side(f.x), echo: 0.25 })) crash(0.3 * f.scale, Math.min(0.25, 0.1 * f.scale));
+            sfx("explodeSmall", 0.13, { rate: 0.8, jitter: 0.15, pan: side(f.x), voices: 2 });
+          }
+          if (!storm) blip(110 - 12 * f.scale, 0.3 * f.scale, "sine", 0.16, -50);
         }
         return false;
       });
@@ -1037,7 +1059,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       sayWords();
       ctx.globalAlpha = 1;
 
-      hud(view, frame);
+      hud(view, frame, true);
     },
   };
 }

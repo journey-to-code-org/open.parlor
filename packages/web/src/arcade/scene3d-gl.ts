@@ -69,6 +69,7 @@ import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
 import { CANYON_GROUND, CANYON_HORIZON } from "./storm/assets";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { CANYON, stormPlace, type StormPlace } from "./storm/place";
+import { stormThunder } from "./storm/sfx";
 import { paintRoad } from "./road";
 import { toneOf } from "./screen";
 
@@ -1575,6 +1576,9 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
   /** Lightning: a crooked line from the cloud to the town, and everything lit by it for a moment. */
   function bolt(x: number, z: number) {
     strike = 1;
+    // And the thunder after it: sooner and louder the nearer the bolt is to the middle of things.
+    const off = Math.abs(x - FW / 2) / (FW / 2);
+    stormThunder(Math.max(-1, Math.min(1, (x / FW) * 2 - 1)), Math.max(0.2, 1.15 - off * 0.45));
     if (still()) return;
     from.set(x, 1.2, z);
     for (let i = 1; i <= 7; i++) {
