@@ -61,7 +61,7 @@ type Screen =
   | { kind: "peekaboo" }
   /** Forehead, the video-call guessing game: a call started here, or joined from its link (`?forehead=join#code`). */
   | { kind: "forehead" }
-  | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number } }
+  | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number }; watch?: boolean }
   | { kind: "golf"; id: string }
   | { kind: "lane"; id: string }
   | { kind: "room"; id: string; house: string | null }
@@ -323,7 +323,7 @@ export function App() {
   // Road to the Shootout is a game compiled to WebAssembly, shown in a frame of its own.
   if (game === "pinkslips") return <Shootout key={game} onHome={home} />;
   if (isArcadeGame(game)) {
-    return <ArcadeSetup key={game} game={game} onHome={home} onPlay={(rules, seats, autofire, rival) => setScreen({ kind: "arcade", game, rules, seats, autofire, seed: rival ? rival.seed : Math.floor(Math.random() * 2 ** 31), rival })} onTogether={isLiveArcade(game) && !embedded ? (rules, seats, where) => openTogether(game, rules, seats, where) : undefined} />;
+    return <ArcadeSetup key={game} game={game} onHome={home} onPlay={(rules, seats, autofire, rival, watch) => setScreen({ kind: "arcade", game, rules, seats, autofire, seed: rival ? rival.seed : Math.floor(Math.random() * 2 ** 31), rival, ...(watch ? { watch: true } : {}) })} onTogether={isLiveArcade(game) && !embedded ? (rules, seats, where) => openTogether(game, rules, seats, where) : undefined} />;
   }
   if (isKitGame(game)) {
     return (

@@ -84,6 +84,8 @@ interface Props {
   autofire: boolean;
   /** A housemate's run being taken on: this is their seed, and that is their score. */
   rival?: { name: string; score: number };
+  /** Nobody flies: the computer does, as well as it can, and you watch. Nothing is kept or posted. */
+  watch?: boolean;
   /** Played live at a table on the server, instead of here. */
   live?: LiveDriver;
   /** Flown live at a table on the server. */
@@ -130,13 +132,15 @@ function CountingNumber({ value, prefix = "" }: { value: number; prefix?: string
 
 /** The computer players: steady, and not quite perfect. */
 const WINGMAN = { skill: 0.75, sloppy: 0.04 };
+/** The one that is watched: as good as the computer gets. */
+const ACE = { skill: 1, sloppy: 0 };
 const clock = (ticks: number, rate: number) => `${Math.floor(ticks / rate / 60)}:${String(Math.floor(ticks / rate) % 60).padStart(2, "0")}`;
 
 /** How often saved-up orders go to the table, and how many at once (the server takes no more). */
 const SEND_EVERY_MS = 350;
 const SEND_AT_MOST = 24;
 
-export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, live: table, stream, onLeave }: Props) {
+export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, watch, live: table, stream, onLeave }: Props) {
   // At a table on the server, either way: the game is everyone's, so no pause, no second go, no score of one's own.
   const shared = !!table || !!stream;
   const game = arcadeGame(id)!;
@@ -334,7 +338,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
 
     function tick() {
       if (table) return liveTick();
-      const inputs: unknown[] = [controls.read()];
+      const inputs: unknown[] = [watch ? game.bot(state, 0, ACE) : controls.read()];
       for (let seat = 1; seat < seats; seat++) inputs.push(game.bot(state, seat, WINGMAN));
       game.step(state, rec.tick(inputs));
       const view = game.view(state);
@@ -345,12 +349,13 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
       if (view.over) {
         over = true;
         const sum = game.summary(state);
-        const isBest = saveArcadeBest(id, rules, seats, sum.score);
+        // A game that was only watched is nobody's run: it is not anyone's best, and it is posted nowhere.
+        const isBest = !watch && saveArcadeBest(id, rules, seats, sum.score);
         const now = loadArcadeBest(id, rules, seats);
         setBest(now);
         setEnding({ score: sum.score, best: now, isBest, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores });
         if (isBest && sum.score > 0) notes([523, 659, 784, 1046, 1318]);
-        if (house) {
+        if (house && !watch) {
           setPosted({ state: "sending" });
           const board = boardOf(id, rules, seats);
           void sendRun(house.slug, { game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score }).then((got) => {
@@ -636,7 +641,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
     controls: game.controls.map(says),
     ending: ending && {
       final: points(ending.score),
-      best: shared ? "Everyone at the table, together." : ending.isBest ? "A new best on this device." : `Your best: ${points(ending.best)}`,
+      best: watch ? `The computer flew that one. Your best: ${points(ending.best)}` : shared ? "Everyone at the table, together." : ending.isBest ? "A new best on this device." : `Your best: ${points(ending.best)}`,
       rival: rival
         ? ending.score > rival.score
           ? `You beat ${rival.name} (${points(rival.score)}) at the very same game.`
@@ -650,7 +655,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
       pairs:
         ending.scores.length > 1
           ? ending.scores.map((n, seat) => ({
-              who: shared ? (seat === seated!.seat ? `${seated!.names[seat] ?? "You"} (you)` : (seated!.names[seat] ?? `Seat ${seat + 1}`)) : seat === 0 ? "You" : `Computer ${seat}`,
+              who: shared ? (seat === seated!.seat ? `${seated!.names[seat] ?? "You"} (you)` : (seated!.names[seat] ?? `Seat ${seat + 1}`)) : watch ? `Computer ${seat + 1}` : seat === 0 ? "You" : `Computer ${seat}`,
               points: points(n),
             }))
           : [],
@@ -667,7 +672,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
           : posted,
     },
     shared,
-    again: rival ? "Try that game again" : "Play again",
+    again: watch ? "Watch another" : rival ? "Try that game again" : "Play again",
     onCarryOn: () => setPaused(false),
     onLeave,
     onAgain: () => setRun((n) => n + 1),
@@ -688,7 +693,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
           </div>
           <span className="arcade-grow" />
           <div className="arcade-cell right">
-            <small>{game.name}</small>
+            <small>{watch ? `${game.name} · the computer flying` : game.name}</small>
             <b>{hud.stage}</b>
           </div>
         </div>
