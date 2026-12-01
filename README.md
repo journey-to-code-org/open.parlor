@@ -789,6 +789,15 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   "Royal flush!"), and what gets you ends up on the glass until it runs off or you flush. The flat
   drawing has the same blasts, shouts and splats. A machine that can't keep up is given fewer
   pixels and then the unfinished picture; `?lush` in the address keeps all of it, for looking at.
+  The storm is flown over two places by turns, changing after each fan (`arcade/storm/place.ts`
+  goes by the wave, so every screen at a table agrees): a canyon first, a floor going away to a
+  horizon under a sunset, and then the town. The canyon's two pictures and the way it is drawn are
+  Mikey's: `storm/backdrop.ts` is his renderer for the flat drawing, and the 3D scene does the
+  same sums in a shader. Its sounds are recordings now (`storm/sfx/`, his kit, played by `sample`
+  in `arcade/sounds.ts`; until one has arrived the synthesised sound is made as before), and it
+  has music (`storm/music.ts`): one song over the canyon, one over the town, and one for the fan,
+  faded from one to the next, under the table's sound switch. The songs are an offline pack of
+  their own, kept only on devices that choose it.
   Chip Stack is the one big chip on a card table, with the winnings stacked round it.
 - **The boards** (`board/board3d*.ts`): Chess, Checkers, Reversi, Go (up to 13×13), Tic-Tac-Toe
   and Drop Four share one scene, each with its own board and set: a turned chess set on walnut,

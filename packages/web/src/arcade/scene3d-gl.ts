@@ -42,8 +42,11 @@ import {
   PCFShadowMap,
   PCFSoftShadowMap,
   PerspectiveCamera,
+  MirroredRepeatWrapping,
   PlaneGeometry,
   PointLight,
+  ShaderMaterial,
+  TextureLoader,
   Quaternion,
   RepeatWrapping,
   RingGeometry,
@@ -62,6 +65,8 @@ import type { ArcadeBuild, ArcadeEvent, ArcadeGameId, ArcadeThing, ArcadeView } 
 import type { Arcade3d, ArcadeFrame3d } from "./scene3d";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
+import { CANYON_GROUND, CANYON_HORIZON } from "./storm/assets";
+import { CANYON, stormPlace, type StormPlace } from "./storm/place";
 import { paintRoad } from "./road";
 import { toneOf } from "./screen";
 
@@ -1253,6 +1258,94 @@ const SCRAPS: Record<string, [colour: string, n: number, w: number, h: number, d
   boss: [["#9aa3b2", 40, 0.26, 0.02, 0.05, 0.004, 0.975], ["tone", 14, 0.34, 0.02, 0.18, 0.0035, 0.975], ["#6b4423", 60, 0.09, 0.07, 0.09, 0.0045, 0.965]],
 };
 
+/**
+ * The canyon: a floor going away to a horizon under a sky, behind everything. Mikey's renderer
+ * (storm/backdrop.ts has it as he wrote it, for the flat drawing); here the same sums are done on
+ * the graphics card, a pixel at a time, on one sheet that fills the picture.
+ */
+function canyonSheet(glowing: boolean) {
+  const loader = new TextureLoader();
+  const sky = loader.load(CANYON_HORIZON);
+  const floor = loader.load(CANYON_GROUND);
+  for (const t of [sky, floor]) {
+    t.colorSpace = SRGBColorSpace;
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.anisotropy = 4;
+  }
+  // The floor's picture doesn't meet itself top to bottom, so every other one is turned over.
+  floor.wrapS = floor.wrapT = MirroredRepeatWrapping;
+  const material = new ShaderMaterial({
+    uniforms: {
+      tSky: { value: sky },
+      tFloor: { value: floor },
+      uRun: { value: 0 },
+      uSlide: { value: 0 },
+      uHorizon: { value: CANYON.horizon },
+      uShape: { value: 0.75 },
+      uLens: { value: new Vector3(CANYON.height, CANYON.fov, glowing ? 1 : 0) },
+      uHaze: { value: new Color(`rgb(${CANYON.haze.join(",")})`) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 1.0, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tSky;
+      uniform sampler2D tFloor;
+      uniform float uRun;
+      uniform float uSlide;
+      uniform float uHorizon;
+      uniform float uShape; // how wide the picture is for its height
+      uniform vec3 uLens; // how high, how long a lens, and whether what is bright may glow
+      uniform vec3 uHaze;
+      varying vec2 vUv;
+      void main() {
+        float down = 1.0 - vUv.y;
+        vec3 colour;
+        if (down < uHorizon) {
+          // The sky: all of the picture squeezed in above the horizon, sliding a little.
+          colour = texture2D(tSky, vec2(vUv.x - uSlide * 0.04, 1.0 - 0.8 * down / uHorizon)).rgb * 0.5;
+        } else {
+          // The floor, as on a screen 800 rows tall: a row is one distance away.
+          float row = (down - uHorizon) * 800.0 + 1.0;
+          float z = uLens.x * uLens.y / row;
+          float across = (vUv.x - 0.5) * 800.0 * uShape * (z / uLens.y) + uSlide * 180.0;
+          vec3 ground = texture2D(tFloor, vec2(across / 512.0, (z + uRun) / 286.0)).rgb;
+          // What is lit in the rock (the seams, the lamps) is let glow; the rock itself is kept dark.
+          float lit = smoothstep(0.3, 0.75, max(ground.r, max(ground.g, ground.b)));
+          ground *= 0.5 + lit * (0.5 + uLens.z * 1.1);
+          float haze = pow(1.0 - (down - uHorizon) / (1.0 - uHorizon), 2.2);
+          colour = mix(ground, uHaze, min(1.0, haze));
+        }
+        // The glow along the horizon, which hides the join.
+        float seam = 1.0 - smoothstep(0.0, 0.035, abs(down - uHorizon - 0.004));
+        colour += vec3(1.0, 0.5, 0.3) * seam * 0.16;
+        gl_FragColor = vec4(colour, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+  });
+  const sheet = new Mesh(new PlaneGeometry(2, 2), material);
+  sheet.frustumCulled = false;
+  sheet.renderOrder = -100;
+  return {
+    sheet,
+    /** Where it has got to, how far to one side you are, and the picture's shape. */
+    set(run: number, slide: number, shape: number) {
+      material.uniforms.uRun!.value = run % (286 * 2 * 64);
+      material.uniforms.uSlide!.value = slide;
+      material.uniforms.uShape!.value = shape;
+    },
+  };
+}
+
 interface StormFoe extends Foe { tone: string; x: number; z: number; r: number; vx: number; vz: number; lean: number; pop: number; doom: number; doomed: number }
 interface Wreck { group: Group; kind: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; axis: Vector3; spin: number; r: number; fuse: number; age: number; burns: boolean }
 
@@ -1421,6 +1514,27 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
   let run = 0;
   let lastFrame = 0;
   let placed = false;
+
+  // The other place the storm is flown: the canyon. Every fan beaten, it is the next place's turn.
+  const canyon = canyonSheet(glowing);
+  scene.add(canyon.sheet);
+  let canyonRun = 0;
+  let place: StormPlace | null = null;
+  const HAZE = `rgb(${CANYON.haze.join(",")})`;
+  function go(next: StormPlace) {
+    place = next;
+    const town = next === "town";
+    canyon.sheet.visible = !town;
+    ground.visible = blocks.visible = town;
+    for (const c of clouds) c.group.visible = town;
+    (scene.fog as Fog).color.set(town ? NIGHT : HAZE);
+    // The town is under a moon; the canyon has the last of a sunset behind it.
+    sky.color.set(town ? 0xaab8dc : 0xc8b0f0);
+    sky.groundColor.set(town ? 0x2a2118 : 0x402238);
+    key.color.set(town ? 0xfff2dc : 0xffd9b8);
+    moon.color.set(town ? 0x86a8ff : 0xff86c8);
+    ragStuff.color.set(town ? "#9aa6c8" : "#c9a0d8");
+  }
 
   const m4 = new Matrix4();
   const q = new Quaternion();
@@ -1618,9 +1732,13 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
         }
       }
     },
-    show({ view, frame, still: calm }) {
+    show({ view, frame, still: calm, width, height }) {
       const dt = Math.max(0, Math.min(3, frame - lastFrame));
       lastFrame = frame;
+      const now = stormPlace(view.stage);
+      if (now !== place) go(now);
+      if (!calm) canyonRun += dt * CANYON.speed * (1 + wind * (CANYON.gale - 1));
+      canyon.set(canyonRun, lean, width / Math.max(1, height));
       if (!view.boss) wind *= 0.97;
       else wind = Math.min(1, wind + 0.02);
       // The storm goes by, and faster with the fan on.

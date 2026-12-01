@@ -21,7 +21,9 @@ import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
 import { createArcadeScreen, type ArcadePointer } from "./screen";
 import { lookMotion } from "./bulwark-look";
-import { notes, setArcadeSound, wakeArcadeSound } from "./sounds";
+import { notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
+import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
+import { stormSong } from "./storm/place";
 import NumberTicker from "@open-parlor/ui/zubra-ui/number-ticker.zb";
 
 /** What the server's room says of an arcade game played live (see the server's arcade.ts). */
@@ -304,6 +306,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
     let last = performance.now();
     let owed = 0;
     let hudKey = "";
+    let sung = false;
     let raf = 0;
     const stepMs = 1000 / game.rate;
 
@@ -409,6 +412,13 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
       if (glEl) glEl.style.visibility = solid.current ? "visible" : "hidden";
       if (solid.current) screen.drawOverlay(view, frame, scene!.project);
       else screen.draw(view, frame, pointer);
+      if (id === "skyfire") {
+        // The storm has music: the place's song, the fan's while it is there, and none once it is over.
+        const song = stormSong(view);
+        if (!song && sung) sample("gameOver", 0.5, { jitter: 0 });
+        sung = !!song;
+        stormMusic(song);
+      }
       const me = view.pilots[mySeat] ?? view.pilots[0];
       const market = view.market;
       if (scoreEl.current) scoreEl.current.textContent = market ? shortly(view.score) : points(view.score);
@@ -427,6 +437,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
     }
     raf = requestAnimationFrame(loop);
     connect();
+    /** A tap or a key: sound may start now, and the storm's music with it. */
+    const wake = () => {
+      wakeArcadeSound();
+      if (id === "skyfire") wakeStormMusic(loadFeedbackSettings().sound);
+    };
 
     // A game at a table is everyone's: it does not stop for one of them.
     const pause = () => !over && !shared && setPaused(true);
@@ -435,7 +450,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
       const key = e.key.toLowerCase();
       const down = e.type === "keydown";
       if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(key)) e.preventDefault();
-      if (down) wakeArcadeSound();
+      if (down) wake();
       if (down && !e.repeat && over && key === "enter" && !shared) return setRun((n) => n + 1);
       const build = game.view(state).build;
       if (build && down && !e.repeat && !over) {
@@ -480,7 +495,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
       return col >= 0 && col < build.cols && row >= 0 && row < build.rows ? [col, row] : null;
     };
     const down = (e: PointerEvent) => {
-      wakeArcadeSound();
+      wake();
       const seen = game.view(state);
       if (seen.market && !over && (table || !pausedRef.current)) {
         // A tap on the field is a tap on the chip, unless it lands on something to catch.
@@ -529,9 +544,10 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
     el.addEventListener("pointercancel", up);
     const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(onResize) : null;
     if (el.parentElement) watcher?.observe(el.parentElement);
-    wakeArcadeSound();
+    wake();
     return () => {
       live = false;
+      if (id === "skyfire") stormMusic(null);
       if (post) clearInterval(post);
       clearTimeout(again);
       socket?.close();
@@ -598,11 +614,19 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
     if (build && pick === null && !chosen) setPick(build.shop[0]?.key ?? null);
   }, [build === null]);
 
+  // Paused, the storm's music waits too.
+  useEffect(() => {
+    if (id !== "skyfire") return;
+    holdStormMusic(paused);
+    if (paused) sample("pause", 0.35, { jitter: 0 });
+  }, [paused, id]);
+
   function toggleSound() {
     const next = !sound;
     setSound(next);
     saveFeedbackSettings({ ...loadFeedbackSettings(), sound: next });
     setArcadeSound(next);
+    setStormMusicOn(next);
     if (next) wakeArcadeSound();
   }
 

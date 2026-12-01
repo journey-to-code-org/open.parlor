@@ -1,0 +1,119 @@
+// The canyon, drawn flat: a floor going away to a horizon, a row of the screen at a time, under a
+// sky that slides a little as you fly. Mikey's renderer (1 December 2026), kept as he wrote it but
+// for two things: it is worked out on a small picture and drawn up from that (the art is pixel art,
+// and a phone needn't do a million pixels a frame), and the floor is dimmed so bullets show on it.
+// The 3-D scene does the same sums on the graphics card (scene3d-gl.ts).
+import { CANYON_GROUND, CANYON_HORIZON } from "./assets";
+import { CANYON } from "./place";
+
+/** How wide the small picture is, in pixels. */
+const WIDE = 240;
+/** How bright the floor and the sky are let be: this is behind a game, not a picture to look at. */
+const FLOOR = 0.8;
+const SKY = 0.62;
+
+export interface CanyonBackdrop {
+  /** Whether both pictures have arrived. Until then nothing is drawn. */
+  ready(): boolean;
+  /** Fill `ctx` (W by H) with the canyon: `run` is how far along it, `slide` how far to one side (-1 to 1). */
+  draw(ctx: CanvasRenderingContext2D, W: number, H: number, run: number, slide: number): void;
+}
+
+/** Which of `size` pixels a spot on the floor falls on: the picture is laid end to end, every other one turned over, so it meets itself. */
+function mirrored(at: number, size: number): number {
+  const twice = size * 2;
+  const k = ((at % twice) + twice) % twice | 0;
+  return k < size ? k : twice - 1 - k;
+}
+
+export function canyonBackdrop(): CanyonBackdrop {
+  const sky = new Image();
+  const floor = new Image();
+  let pixels: Uint8ClampedArray | null = null;
+  let texW = 0;
+  let texH = 0;
+  let loaded = 0;
+  const small = document.createElement("canvas");
+  const pen = small.getContext("2d", { alpha: false });
+  let frame: ImageData | null = null;
+  const arrived = () => {
+    if (++loaded < 2) return;
+    // The floor's pixels, read once: the sums below pick from them.
+    texW = Math.min(floor.width, 512);
+    texH = Math.round((texW * floor.height) / floor.width);
+    const read = document.createElement("canvas");
+    read.width = texW;
+    read.height = texH;
+    const g = read.getContext("2d", { willReadFrequently: true });
+    if (!g) return;
+    g.drawImage(floor, 0, 0, texW, texH);
+    pixels = g.getImageData(0, 0, texW, texH).data;
+  };
+  sky.onload = floor.onload = arrived;
+  sky.src = CANYON_HORIZON;
+  floor.src = CANYON_GROUND;
+
+  return {
+    ready: () => !!pixels && !!pen,
+    draw(ctx, W, H, run, slide) {
+      if (!pixels || !pen) return;
+      const w = WIDE;
+      const h = Math.max(8, Math.round((WIDE * H) / W));
+      if (small.width !== w || small.height !== h) {
+        small.width = w;
+        small.height = h;
+        frame = null;
+      }
+      const horizon = Math.floor(h * CANYON.horizon);
+      const across = slide * 180;
+      // 1. The sky, down to a little below the horizon, sliding less than the floor does.
+      const skyTall = horizon + Math.ceil(h * 0.03);
+      const off = Math.round((-(across * 0.15) % w) * 1);
+      pen.filter = `brightness(${SKY})`;
+      // (The picture has a floor of its own along the bottom, which is left off: ours starts at the mountains' feet.)
+      const cut = sky.height * 0.8;
+      pen.drawImage(sky, 0, 0, sky.width, cut, off, 0, w, skyTall);
+      if (off < 0) pen.drawImage(sky, 0, 0, sky.width, cut, off + w, 0, w, skyTall);
+      else if (off > 0) pen.drawImage(sky, 0, 0, sky.width, cut, off - w, 0, w, skyTall);
+      pen.filter = "none";
+      // 2. The floor: each row is one distance away, and the further the row the more of the floor it spans.
+      const tall = h - horizon;
+      frame ??= pen.createImageData(w, tall);
+      if (frame.height !== tall) frame = pen.createImageData(w, tall);
+      const out = frame.data;
+      const [hazeR, hazeG, hazeB] = CANYON.haze;
+      // The sums are done as for a screen 800 rows tall, whatever size this one is, so the floor
+      // looks the same here as on the graphics card.
+      const rows = 800 / h;
+      const wide = (800 * (W / H)) / w;
+      for (let y = 0; y < tall; y++) {
+        const z = (CANYON.height * CANYON.fov) / ((y + 1) * rows);
+        const scale = (z / CANYON.fov) * wide;
+        const haze = Math.min(1, Math.pow(1 - y / tall, 2.2));
+        const clear = (1 - haze) * FLOOR;
+        const row = mirrored(z + run, texH) * texW;
+        let to = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          const worldX = (x - w * 0.5) * scale + across;
+          const from = (row + mirrored(worldX, texW)) * 4;
+          out[to++] = pixels[from]! * clear + hazeR * haze;
+          out[to++] = pixels[from + 1]! * clear + hazeG * haze;
+          out[to++] = pixels[from + 2]! * clear + hazeB * haze;
+          out[to++] = 255;
+        }
+      }
+      pen.putImageData(frame, 0, horizon);
+      // 3. A glow along the horizon, which hides the join.
+      const seam = pen.createLinearGradient(0, horizon - h * 0.02, 0, horizon + h * 0.04);
+      seam.addColorStop(0, "rgba(255, 140, 90, 0)");
+      seam.addColorStop(0.45, "rgba(255, 150, 100, 0.2)");
+      seam.addColorStop(1, "rgba(30, 20, 56, 0)");
+      pen.fillStyle = seam;
+      pen.fillRect(0, horizon - h * 0.02, w, h * 0.06);
+      const smooth = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(small, 0, 0, W, H);
+      ctx.imageSmoothingEnabled = smooth;
+    },
+  };
+}

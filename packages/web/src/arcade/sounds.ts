@@ -61,3 +61,68 @@ export function crash(dur: number, vol: number) {
 
 /** A few notes one after the other. */
 export const notes = (freqs: number[], gap = 90, dur = 0.14) => freqs.forEach((f, i) => setTimeout(() => blip(f, dur, "triangle", 0.07), i * gap));
+
+// Recorded sounds: a game that has them (Shitstorm) hands over where they are, and they are fetched
+// then and made ready when there is something to play them with. Until one is ready, `sample` says
+// it didn't play, and the caller makes the sound the old way.
+const fetched = new Map<string, ArrayBuffer>();
+const ready = new Map<string, AudioBuffer>();
+const making = new Set<string>();
+const lastAt = new Map<string, number>();
+let out: AudioNode | null = null;
+
+export function loadSamples(urls: Readonly<Record<string, string>>) {
+  for (const [name, url] of Object.entries(urls)) {
+    if (fetched.has(name) || ready.has(name) || making.has(name)) continue;
+    making.add(name);
+    void fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(String(res.status)))))
+      .then(
+        (data) => (fetched.set(name, data), making.delete(name)),
+        () => making.delete(name),
+      );
+  }
+}
+
+/**
+ * Play a recorded sound: `jitter` is how much its pitch may wander, `rate` its speed, `gap` the
+ * least time in seconds since it was last played (a sound asked for forty times a second is a buzz).
+ * False when it wasn't played because it isn't ready; true otherwise, sound switched off included.
+ */
+export function sample(name: string, vol = 0.5, { jitter = 0.05, rate = 1, gap = 0 }: { jitter?: number; rate?: number; gap?: number } = {}): boolean {
+  if (!on) return true;
+  if (!ctx || ctx.state !== "running") return false;
+  const buffer = ready.get(name);
+  if (!buffer) {
+    const data = fetched.get(name);
+    if (data && !making.has(name)) {
+      making.add(name);
+      fetched.delete(name);
+      const audio = ctx;
+      void audio.decodeAudioData(data).then(
+        (made) => (ready.set(name, made), making.delete(name)),
+        () => making.delete(name),
+      );
+    }
+    return false;
+  }
+  const t = ctx.currentTime;
+  if (gap && t - (lastAt.get(name) ?? -9) < gap) return true;
+  lastAt.set(name, t);
+  if (!out) {
+    // Everything recorded goes through one limiter, so a screenful of bangs doesn't clip.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.ratio.value = 12;
+    limiter.connect(ctx.destination);
+    out = limiter;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * jitter);
+  const g = ctx.createGain();
+  g.gain.value = vol;
+  src.connect(g).connect(out);
+  src.start(t);
+  return true;
+}

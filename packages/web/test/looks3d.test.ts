@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { arcadeBlurb, arcadeSays } from "../src/arcade/flavour";
 import { hasArcade3d } from "../src/arcade/scene3d";
 import { STORM_STREAKS, stormShout } from "../src/arcade/screen";
+import { stormPlace, stormSong, stormWave } from "../src/arcade/storm/place";
 import { hasBoard3d } from "../src/board/board3d";
 import { wants3d } from "../src/display";
 import { GAME_LIST } from "../src/GamePicker";
@@ -36,6 +37,27 @@ describe("the parlor's words for Shitstorm", () => {
   it("leaves the other games as their engines have them", () => {
     expect(arcadeSays("bulwark", "Bombs")).toBe("Bombs");
     expect(arcadeBlurb("bulwark", "as given")).toBe("as given");
+  });
+});
+
+describe("where Shitstorm is flown", () => {
+  it("reads the wave out of the stage's words", () => {
+    expect(stormWave("Wave 1")).toBe(1);
+    expect(stormWave("Wave 10 · Boss")).toBe(10);
+    expect(stormWave("")).toBe(1);
+  });
+  it("starts over the canyon, and changes place after each fan", () => {
+    expect(stormPlace("Wave 1")).toBe("canyon");
+    expect(stormPlace("Wave 5 · Boss")).toBe("canyon");
+    expect(stormPlace("Wave 6")).toBe("town");
+    expect(stormPlace("Wave 10 · Boss")).toBe("town");
+    expect(stormPlace("Wave 11")).toBe("canyon");
+  });
+  it("plays the place's song, the fan's while it is there, and nothing once it is over", () => {
+    expect(stormSong({ stage: "Wave 2", over: false })).toBe("canyon");
+    expect(stormSong({ stage: "Wave 7", over: false })).toBe("town");
+    expect(stormSong({ stage: "Wave 5 · Boss", boss: { name: "The Fan", health: 400 }, over: false })).toBe("boss");
+    expect(stormSong({ stage: "Wave 7", over: true })).toBeNull();
   });
 });
 
