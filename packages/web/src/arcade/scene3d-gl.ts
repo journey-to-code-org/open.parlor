@@ -42,6 +42,7 @@ import {
   PCFShadowMap,
   PCFSoftShadowMap,
   PerspectiveCamera,
+  LinearFilter,
   MirroredRepeatWrapping,
   PlaneGeometry,
   PointLight,
@@ -66,6 +67,7 @@ import type { Arcade3d, ArcadeFrame3d } from "./scene3d";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
 import { CANYON_GROUND, CANYON_HORIZON } from "./storm/assets";
+import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { CANYON, stormPlace, type StormPlace } from "./storm/place";
 import { paintRoad } from "./road";
 import { toneOf } from "./screen";
@@ -170,7 +172,8 @@ function effects(scene: Scene, wanted: EffectsWanted = {}) {
   let sparks: Spark[] = [];
   let rings: Ring[] = [];
   let beams: Beam[] = [];
-  const ringShape = new RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
+  // Where fire glows, a ring is a thin bright line; elsewhere the band it always was.
+  const ringShape = new RingGeometry(HOT > 1 ? 0.94 : 0.82, 1, HOT > 1 ? 64 : 40).rotateX(-Math.PI / 2);
   const rod = new CylinderGeometry(1, 1, 1, 6).rotateX(Math.PI / 2);
   const shell = new SphereGeometry(0.07, 10, 8);
   const m4 = new Matrix4();
@@ -297,7 +300,7 @@ function effects(scene: Scene, wanted: EffectsWanted = {}) {
     },
     ring(x: number, y: number, z: number, r: number, grow: number, life: number, colour: string) {
       if (rings.length > 50) return;
-      const mesh = new Mesh(ringShape, new MeshBasicMaterial({ color: colour, transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false }));
+      const mesh = new Mesh(ringShape, new MeshBasicMaterial({ color: new Color(colour).multiplyScalar(HOT), transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false }));
       mesh.position.set(x, y, z);
       scene.add(mesh);
       rings.push({ mesh, r, grow, life, max: life });
@@ -1051,13 +1054,6 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
 // they throw is what you would expect. You fly a little plane with a plunger for a nose and shoot
 // water. Every fifth wave it hits the fan: the boss is the fan.
 
-/** One dropping: three coils and a tip. Radius about 1, sitting on the ground. */
-function droppingShape(): BufferGeometry {
-  const coil = (r: number, y: number) => new SphereGeometry(r, 10, 7).scale(1, 0.55, 1).translate(0, y, 0);
-  const tip = new ConeGeometry(0.22, 0.42, 8).translate(0.06, 1.36, 0);
-  return mergeGeometries([coil(1, 0.3), coil(0.72, 0.75), coil(0.44, 1.1), tip])!;
-}
-
 interface Foe { group: Group; kind: string; spin: Object3D[]; flap: Object3D[] }
 
 function foeModel(kind: string, colour: string): Foe {
@@ -1272,6 +1268,8 @@ function canyonSheet(glowing: boolean) {
     t.wrapS = t.wrapT = RepeatWrapping;
     t.anisotropy = 4;
   }
+  sky.generateMipmaps = false;
+  sky.minFilter = LinearFilter;
   // The floor's picture doesn't meet itself top to bottom, so every other one is turned over.
   floor.wrapS = floor.wrapT = MirroredRepeatWrapping;
   const material = new ShaderMaterial({
@@ -1307,7 +1305,9 @@ function canyonSheet(glowing: boolean) {
         vec3 colour;
         if (down < uHorizon) {
           // The sky: all of the picture squeezed in above the horizon, sliding a little.
-          colour = texture2D(tSky, vec2(vUv.x - uSlide * 0.04, 1.0 - 0.8 * down / uHorizon)).rgb * 0.5;
+          // (One half of the picture and its reflection: the two halves it came in don't quite meet.)
+          float u = fract(vUv.x - uSlide * 0.04);
+          colour = texture2D(tSky, vec2(u < 0.5 ? u : 1.0 - u, 1.0 - 0.8 * down / uHorizon)).rgb * 0.5;
         } else {
           // The floor, as on a screen 800 rows tall: a row is one distance away.
           float row = (down - uHorizon) * 800.0 + 1.0;
@@ -1475,7 +1475,7 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
   const DROPS = 320;
   const drops = new Float32Array(DROPS * 6);
   const rainAt = Array.from({ length: DROPS }, () => [-3 + n() * (FW + 6), -6 + n() * 9, -4 + n() * (FH + 8)] as [number, number, number]);
-  const rain = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: "#9db4dc", transparent: true, opacity: 0.32 }));
+  const rain = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: "#9db4dc", transparent: true, opacity: 0.2 }));
   rain.geometry.setAttribute("position", new BufferAttribute(drops, 3).setUsage(DynamicDrawUsage));
   rain.frustumCulled = false;
   scene.add(rain);
@@ -1484,9 +1484,17 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
   // under each, which is what the eye follows.
   const MAXB = 760;
   const bright = glowing ? 1.5 : 1;
-  const droppings = new InstancedMesh(droppingShape(), new MeshStandardMaterial({ color: "#8a5a2e", roughness: 0.5, emissive: "#4a2c14", emissiveIntensity: 1 }), MAXB);
-  const halos = new InstancedMesh(new RingGeometry(0.55, 1, 20).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(bright, bright, bright), transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false }), MAXB);
-  const jets = new InstancedMesh(new CylinderGeometry(0.03, 0.05, 0.5, 6).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(bright, bright, bright), transparent: true, opacity: 0.92 }), 400);
+  // A bullet is a painted dropping stood up to face you, so it is the same shape wherever it is on
+  // the screen, with a light of its own colour round it.
+  const FACING = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -(Math.PI / 2 - 0.6));
+  const ROCK = new Vector3(0, 0, 1);
+  const rock = new Quaternion();
+  const dropping = canvasTexture(128, 128, (g) => paintDropping(g, 64, 112, 44));
+  const glowing2 = canvasTexture(128, 128, (g) => paintBulletGlow(g, 128));
+  const droppings = new InstancedMesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({ map: dropping, transparent: true, alphaTest: 0.5, toneMapped: false }), MAXB);
+  const halos = new InstancedMesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({ map: glowing2, color: new Color(bright, bright, bright), transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false }), MAXB);
+  // Your shots: water, each a long drop.
+  const jets = new InstancedMesh(new SphereGeometry(1, 8, 6).scale(0.034, 0.034, 0.3), new MeshBasicMaterial({ color: new Color(bright, bright, bright), transparent: true, opacity: 0.95 }), 400);
   for (const m of [droppings, halos, jets]) {
     m.instanceMatrix.setUsage(DynamicDrawUsage);
     m.frustumCulled = false;
@@ -1802,20 +1810,21 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
         const z = t.y * K;
         if (t.kind === "bullet") {
           if (bullets >= MAXB) continue;
-          const r = t.r * K * 1.15;
-          q.setFromAxisAngle(UP, t.id * 1.7 + (calm ? 0 : frame * 0.05));
-          m4.compose(pos.set(x, 0.22, z), q, size.set(r, r, r));
+          // It rocks from side to side as it comes, and its light breathes.
+          const r = t.r * K * 1.7;
+          q.copy(FACING).multiply(rock.setFromAxisAngle(ROCK, calm ? 0 : Math.sin(frame * 0.16 + t.id * 1.7) * 0.3));
+          m4.compose(pos.set(x, 0.24, z), q, size.set(r, r, r));
           droppings.setMatrixAt(bullets, m4);
-          const h = t.r * K * 2.1;
-          m4.compose(pos.set(x, 0.2, z), q.identity(), size.set(h, h, h));
+          const h = t.r * K * (2.9 + (calm ? 0 : Math.sin(frame * 0.21 + t.id) * 0.22));
+          m4.compose(pos.set(x, 0.2, z), FACING, size.set(h, h, h));
           halos.setMatrixAt(bullets, m4);
           halos.setColorAt(bullets, colourOf(toneOf(t.tone)));
           bullets++;
         } else if (t.kind === "shot") {
           if (shots >= 400) continue;
-          m4.compose(pos.set(x, 0.25, z + 0.05), q.identity(), size.set(1.5, 1.5, 1.5));
+          m4.compose(pos.set(x, 0.25, z + 0.05), q.identity(), size.set(1, 1, 1));
           jets.setMatrixAt(shots, m4);
-          jets.setColorAt(shots, colourOf(shots % 2 ? "#dff6ff" : "#8fdcff"));
+          jets.setColorAt(shots, colourOf(shots % 2 ? "#c9f1ff" : "#6fd0ff"));
           shots++;
         } else if (t.kind === "ship") {
           seen.add(t.id);
