@@ -117,6 +117,57 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   }
   /** A recorded sound of the storm's. False when it isn't the storm, or the sound isn't ready: make it the old way. */
   const sfx = (name: StormSound, vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
+  /** Where on the screen something is, for which ear hears it: -0.6 at the left edge to 0.6 at the right. */
+  const side = (x: number) => Math.max(-0.6, Math.min(0.6, ((x / FW) * 2 - 1) * 0.6));
+
+  // Your guns. The blaster is heard more than anything else in the game, so no two shots are quite
+  // alike: the pitch walks through a short pattern, each is a little brighter or duller than the
+  // last, every third is louder, each is cut short so it doesn't smear into the next, and there are
+  // never more than nine a second. And the guns sound like what they are: with more power the spread
+  // volley joins in, and at full power the railgun cracks over the top of it.
+  const SHOT_PITCHES = [1, 0.94, 1.07, 0.97, 1.04, 0.91, 1.02];
+  let shotsFired = 0;
+  let myPower = 1;
+  let fullPower = 5;
+  function shotSound(x: number): boolean {
+    const n = shotsFired++;
+    const pan = side(x) * 0.6;
+    const played = sfx("shoot", n % 3 === 0 ? 0.1 : 0.072, { rate: SHOT_PITCHES[n % SHOT_PITCHES.length]!, jitter: 0.025, cut: 3000 + Math.random() * 4500, hold: 0.085, gap: 0.105, pan, voices: 3 });
+    if (myPower >= 2 && n % 4 === 2) sfx("spread", 0.05 + 0.012 * Math.min(4, myPower), { rate: 0.96 + (n % 3) * 0.04, jitter: 0.04, hold: 0.17, gap: 0.3, pan, voices: 2 });
+    if (myPower >= fullPower && n % 9 === 4) sfx("railgun", 0.1, { jitter: 0.04, hold: 0.3, gap: 0.8, pan, voices: 1 });
+    return played;
+  }
+
+  // Their bullets. The game says when you fire but not when they do, so a bullet that wasn't there a
+  // frame ago is one just fired: a low dull shot for a few of them (the blaster, an octave down), and
+  // the plasma cannon for a whole ring of them at once.
+  let newestBullet = -1;
+  let mySeat = 0;
+  function hearBullets(view: ArcadeView) {
+    if (!storm) return;
+    let fresh = 0;
+    let across = 0;
+    let newest = newestBullet;
+    for (const t of view.things) {
+      if (t.kind !== "bullet" || t.id <= newestBullet) continue;
+      fresh++;
+      across += t.x;
+      if (t.id > newest) newest = t.id;
+    }
+    const first = newestBullet < 0;
+    newestBullet = Math.max(newest, 0);
+    const mine = view.pilots.find((p) => p.seat === mySeat) ?? view.pilots[0];
+    const power = mine?.stats.find((st) => st.key === "power");
+    if (power) {
+      myPower = power.value;
+      fullPower = power.max ?? fullPower;
+    }
+    // (Not on the first look: a game joined part way through has a skyful already.)
+    if (!fresh || first || view.over) return;
+    const pan = side(across / fresh);
+    if (fresh >= 10) sfx("plasma", 0.2, { rate: 0.92, jitter: 0.07, hold: 0.42, gap: 0.45, pan, voices: 2 });
+    else sfx("shoot", 0.03 + 0.007 * fresh, { rate: 0.5, jitter: 0.07, cut: 1500, hold: 0.13, gap: 0.14, pan, voices: 2, as: "theirs" });
+  }
   /** How much the big chip is squashed by a tap just now. */
   let bump = 0;
   let scale = 1;
@@ -412,6 +463,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       scale = canvas.width / FW;
     },
     reset() {
+      newestBullet = -1;
       beams = [];
       sparks = [];
       rings = [];
@@ -421,6 +473,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       shake = flash = streak = run = runLeft = 0;
     },
     hear(events, quiet, me = 0) {
+      mySeat = me;
       for (const e of events) {
         switch (e.kind) {
           case "boom":
@@ -555,7 +608,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             if (!quiet && !sfx("lock", 0.2, { gap: 0.25 })) blip(900, 0.18, "sawtooth", 0.025, -600);
             break;
           case "shoot":
-            if (!quiet && e.seat === me && !sfx("shoot", 0.1, { gap: 0.085, jitter: 0.1 })) blip(1250, 0.03, "square", 0.008, -500);
+            if (!quiet && e.seat === me && !shotSound(e.x)) blip(1250, 0.03, "square", 0.008, -500);
             break;
           // A game that builds: shots go from a tower to what it hit.
           case "shot":
@@ -689,6 +742,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       bump *= 0.8;
     },
     drawOverlay(view, frame, project) {
+      hearBullets(view);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1;
       ctx.imageSmoothingEnabled = true;
@@ -714,6 +768,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       hud(view, frame);
     },
     draw(view, frame, pointer) {
+      hearBullets(view);
       const W = canvas.width;
       const H = canvas.height;
       ctx.setTransform(1, 0, 0, 1, 0, 0);

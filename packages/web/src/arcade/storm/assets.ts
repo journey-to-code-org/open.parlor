@@ -15,9 +15,12 @@ import alarm from "./sfx/incoming-hazard-alarm.mp3";
 import overdrive from "./sfx/overdrive-ignite.mp3";
 import pause from "./sfx/pause-engage-whoosh.mp3";
 import pickup from "./sfx/pickup-ember-orb.mp3";
+import plasma from "./sfx/plasma-cannon-heavy.mp3";
 import shoot from "./sfx/player-blaster-shot.mp3";
+import railgun from "./sfx/railgun-hyper-shot.mp3";
 import shieldHit from "./sfx/shield-hit-deflect.mp3";
 import recharge from "./sfx/shield-recharge-hum.mp3";
+import spread from "./sfx/spread-shot-volley.mp3";
 import lock from "./sfx/target-lock-beep.mp3";
 import dash from "./sfx/thruster-boost-dash.mp3";
 import start from "./sfx/ui-confirm-start.mp3";
@@ -27,5 +30,5 @@ export const CANYON_GROUND = ground;
 export const CANYON_HORIZON = horizon;
 
 /** The recorded sounds, by what they are for. */
-export const STORM_SOUNDS = { bossRoar, comboUp, emp, drain, explodeBoss, explodeSmall, gameOver, hull, alarm, overdrive, pause, pickup, shoot, shieldHit, recharge, lock, dash, start, fanfare } as const;
+export const STORM_SOUNDS = { bossRoar, comboUp, emp, drain, explodeBoss, explodeSmall, gameOver, hull, alarm, overdrive, pause, pickup, plasma, shoot, railgun, spread, shieldHit, recharge, lock, dash, start, fanfare } as const;
 export type StormSound = keyof typeof STORM_SOUNDS;
