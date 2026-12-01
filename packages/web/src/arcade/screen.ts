@@ -33,6 +33,23 @@ interface Spark { x: number; y: number; vx: number; vy: number; life: number; ma
 interface Ring { x: number; y: number; r: number; grow: number; life: number; max: number; colour: string }
 interface Word { x: number; y: number; text: string; life: number; max: number; big: boolean; colour: string }
 interface Beam { x: number; y: number; tx: number; ty: number; life: number; max: number; colour: string; kind: "line" | "bolt" | "lob"; blast: number }
+/** A blast that hasn't gone off yet: something big comes apart in more than one bang. */
+interface Fuse { x: number; y: number; ticks: number; scale: number; quiet: boolean }
+/** Something on the glass: it lands, runs down a little, and fades. */
+interface Splat { x: number; y: number; r: number; run: number; life: number; max: number; drops: [dx: number, dy: number, r: number][] }
+
+/** What Shitstorm shouts when things are shot down one on top of another: how many in a row, and the words. */
+export const STORM_STREAKS: readonly [kills: number, words: string][] = [
+  [4, "Splat!"],
+  [8, "Holy crap!"],
+  [14, "Crapalanche!"],
+  [22, "Total shitshow!"],
+  [32, "Royal flush!"],
+];
+/** How long, in ticks, after one goes down the next still counts as the same run. */
+export const STORM_STREAK_TICKS = 55;
+/** The words for a run that has just reached `kills`, if that is one worth shouting about. */
+export const stormShout = (kills: number) => STORM_STREAKS.find(([n]) => n === kills)?.[1];
 
 /** What the player is pointing at on a grid, for the screen to show: nothing the game knows about. */
 export interface ArcadePointer {
@@ -79,6 +96,12 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   let shake = 0;
   let flash = 0;
   let streak = 0;
+  let fuses: Fuse[] = [];
+  let splats: Splat[] = [];
+  /** Shitstorm: how many have gone down one on top of another, and how long the run has left. */
+  let run = 0;
+  let runLeft = 0;
+  const storm = game === "skyfire";
   /** How much the big chip is squashed by a tap just now. */
   let bump = 0;
   let scale = 1;
@@ -99,8 +122,9 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
    * still returns true, so the old sparks are not put back.
    */
   function bang(x: number, y: number, scale: number): boolean {
-    if (game !== "bulwark") return false;
-    const look = bulwarkLook();
+    if (game !== "bulwark" && !storm) return false;
+    // Tower of Ryan's host chooses its blasts; the storm always has them.
+    const look = storm ? { blast: "blast", smokePuffs: 4 } : bulwarkLook();
     const motion = lookMotion();
     // Embers keep the old sparks, unless nothing is meant to travel: then one flash that fades in place.
     if (look.blast === "embers" && motion > 0) return false;
@@ -152,6 +176,59 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     ring(x, y, 36 * power, 30 * power, 14, "#fff1c9");
     ring(x, y, 18 * power, 20 * power, 18, "#ffb347");
     return true;
+  }
+  /** Muck on the glass, round about a spot. */
+  function splatter(x: number, y: number, n: number, spread: number) {
+    for (let i = 0; i < n && splats.length < 14; i++) {
+      const r = 110 + Math.random() * 170;
+      const life = frozen() ? 70 : 130 + Math.random() * 60;
+      splats.push({
+        x: Math.max(200, Math.min(FW - 200, x + (Math.random() - 0.5) * spread)),
+        y: Math.max(300, Math.min(FH - 500, y + (Math.random() - 0.5) * spread)),
+        r,
+        run: 0,
+        life,
+        max: life,
+        drops: Array.from({ length: 4 + Math.floor(Math.random() * 4) }, () => {
+          const a = Math.random() * Math.PI * 2;
+          const far = r * (0.9 + Math.random() * 0.9);
+          return [Math.cos(a) * far, Math.sin(a) * far, r * (0.12 + Math.random() * 0.22)];
+        }),
+      });
+    }
+  }
+  function drawSplats() {
+    for (const p of splats) {
+      const left = p.life / p.max;
+      // It lands all at once, and goes slowly.
+      ctx.globalAlpha = 0.62 * Math.min(1, left * 2.2);
+      ctx.fillStyle = "#5a3a1c";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      for (const [dx, dy, r] of p.drops) {
+        ctx.moveTo(p.x + dx + r, p.y + dy);
+        ctx.arc(p.x + dx, p.y + dy, r, 0, Math.PI * 2);
+      }
+      // What runs down from it.
+      ctx.rect(p.x - p.r * 0.22, p.y, p.r * 0.44, p.run);
+      ctx.moveTo(p.x + p.r * 0.22, p.y + p.run);
+      ctx.arc(p.x, p.y + p.run, p.r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#7a4d27";
+      ctx.beginPath();
+      ctx.arc(p.x - p.r * 0.2, p.y - p.r * 0.2, p.r * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  /** One more shot down: the run goes on, and at some lengths it is shouted about. */
+  function tally(x: number, y: number, quiet: boolean) {
+    run = runLeft > 0 ? run + 1 : 1;
+    runLeft = STORM_STREAK_TICKS;
+    const shout = stormShout(run);
+    if (!shout || words.length >= 40) return;
+    words.push({ x, y: y - 260, text: shout, life: 90, max: 90, big: true, colour: "#ffd166" });
+    if (!quiet) notes([523, 659, 784, 1046].slice(0, 2 + Math.min(2, STORM_STREAKS.findIndex(([n]) => n === run))), 55, 0.1);
   }
   const beam = (e: ArcadeEvent, kind: Beam["kind"], life: number, blast = 0) => e.to && beams.length < 200 && beams.push({ x: e.x, y: e.y, tx: e.to[0], ty: e.to[1], life, max: life, colour: toneOf(e.tone), kind, blast });
 
@@ -279,6 +356,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       ctx.textAlign = "left";
       ctx.fillText(says(view.boss.name).toUpperCase(), 500, 540);
     }
+    if (splats.length) drawSplats();
     if (flash > 0.01) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = `rgba(255,255,255,${frozen() ? flash * 0.2 : flash * 0.6})`;
@@ -304,21 +382,39 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       sparks = [];
       rings = [];
       words = [];
-      shake = flash = streak = 0;
+      fuses = [];
+      splats = [];
+      shake = flash = streak = run = runLeft = 0;
     },
     hear(events, quiet, me = 0) {
       for (const e of events) {
         switch (e.kind) {
           case "boom":
-            burst(e.x, e.y, 9, "#ffb347", 70, 22);
-            ring(e.x, e.y, 80, 26, 12, "#ffd9a0");
-            if (!quiet) crash(0.16, 0.07);
+            if (!bang(e.x, e.y, 0.5)) {
+              burst(e.x, e.y, 9, "#ffb347", 70, 22);
+              ring(e.x, e.y, 80, 26, 12, "#ffd9a0");
+            } else shake = Math.max(shake, 4);
+            if (storm) tally(e.x, e.y, quiet);
+            if (!quiet) {
+              crash(0.16, 0.07);
+              if (storm) blip(150, 0.12, "sine", 0.07, -90);
+            }
             break;
           case "big-boom":
-            burst(e.x, e.y, 26, "#ff8a3d", 110, 34);
-            ring(e.x, e.y, 120, 46, 18, "#fff0c8");
-            shake = Math.max(shake, 10);
-            if (!quiet) crash(0.4, 0.14);
+            if (!bang(e.x, e.y, 1.05)) {
+              burst(e.x, e.y, 26, "#ff8a3d", 110, 34);
+              ring(e.x, e.y, 120, 46, 18, "#fff0c8");
+            } else {
+              burst(e.x, e.y, 22, "#fff3c4", 150, 26);
+              flash = Math.max(flash, 0.18);
+            }
+            shake = Math.max(shake, storm ? 16 : 10);
+            if (storm) tally(e.x, e.y, quiet);
+            if (!quiet) {
+              crash(0.4, 0.14);
+              // The thump under it, which is what makes it a big one.
+              if (storm) blip(90, 0.45, "sine", 0.2, -55);
+            }
             break;
           case "boss-down":
             if (!bang(e.x, e.y, 2.3)) {
@@ -328,29 +424,53 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             }
             shake = 34;
             flash = 1;
+            if (storm) {
+              // The fan comes apart bang by bang, and then all at once; and some of it reaches you.
+              const wide = (e.amount ?? 600) * 0.9;
+              for (let i = 1; i <= 8; i++) fuses.push({ x: e.x + (Math.random() - 0.5) * 2 * wide, y: e.y + (Math.random() - 0.5) * 2 * wide, ticks: i * 7, scale: 0.8 + Math.random() * 0.6, quiet });
+              fuses.push({ x: e.x, y: e.y, ticks: 64, scale: 3, quiet });
+              splatter(FW / 2, FH / 2, 7, Math.max(FW, FH));
+            }
             if (!quiet) {
               crash(1.4, 0.25);
               blip(110, 1.2, "sawtooth", 0.08, -70);
+              if (storm) blip(70, 0.9, "sine", 0.24, -38);
             }
             break;
           case "down":
             burst(e.x, e.y, 40, "#9fe3ff", 120, 40);
             ring(e.x, e.y, 100, 60, 22, "#9fe3ff");
+            if (storm) {
+              bang(e.x, e.y, 1.15);
+              run = runLeft = 0;
+              // It got you: and you can see what with.
+              if (e.seat === me) splatter(e.x, e.y - 900, 5, 2600);
+            }
             shake = 20;
             flash = 0.5;
             if (e.seat === me) streak = 0;
             if (!quiet) {
               crash(0.7, 0.2);
               blip(300, 0.6, "sawtooth", 0.08, -250);
+              if (storm) blip(180, 0.22, "sine", 0.16, -140);
             }
             break;
           case "bomb":
             ring(e.x, e.y, 200, 170, 50, "#ffffff");
+            if (storm) {
+              ring(e.x, e.y, 120, 130, 50, "#9fe3ff");
+              ring(e.x, e.y, 60, 90, 50, "#4cc9ff");
+              burst(e.x, e.y, 60, "#9fe3ff", 190, 44);
+              // A flush cleans the glass too.
+              for (const p of splats) p.life = Math.min(p.life, 14);
+            }
             flash = 0.7;
             shake = 14;
             if (!quiet) {
               crash(1.0, 0.2);
               blip(80, 0.9, "sine", 0.15, 300);
+              // And the water going down after it.
+              if (storm) setTimeout(() => blip(520, 0.7, "sine", 0.05, -430), 220);
             }
             break;
           case "fizz":
@@ -497,6 +617,23 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       });
       words = words.filter((w) => --w.life > 0);
       beams = beams.filter((b) => --b.life > 0);
+      if (runLeft > 0 && --runLeft === 0) run = 0;
+      fuses = fuses.filter((f) => {
+        if (--f.ticks > 0) return true;
+        bang(f.x, f.y, f.scale);
+        burst(f.x, f.y, Math.round(14 * f.scale), "#fff3c4", 140, 26);
+        shake = Math.max(shake, 10 * f.scale);
+        if (f.scale > 2) flash = 1;
+        if (!f.quiet) {
+          crash(0.3 * f.scale, Math.min(0.25, 0.1 * f.scale));
+          blip(110 - 12 * f.scale, 0.3 * f.scale, "sine", 0.16, -50);
+        }
+        return false;
+      });
+      splats = splats.filter((p) => {
+        if (!frozen()) p.run += p.r * 0.012;
+        return --p.life > 0;
+      });
       shake *= 0.86;
       flash *= 0.86;
       bump *= 0.8;

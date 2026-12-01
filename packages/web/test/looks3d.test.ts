@@ -3,6 +3,7 @@ import { ARCADE_GAMES, KIT_GAMES } from "@journey-to-code/games";
 import { describe, expect, it } from "vitest";
 import { arcadeBlurb, arcadeSays } from "../src/arcade/flavour";
 import { hasArcade3d } from "../src/arcade/scene3d";
+import { STORM_STREAKS, stormShout } from "../src/arcade/screen";
 import { hasBoard3d } from "../src/board/board3d";
 import { wants3d } from "../src/display";
 import { GAME_LIST } from "../src/GamePicker";
@@ -35,6 +36,21 @@ describe("the parlor's words for Shitstorm", () => {
   it("leaves the other games as their engines have them", () => {
     expect(arcadeSays("bulwark", "Bombs")).toBe("Bombs");
     expect(arcadeBlurb("bulwark", "as given")).toBe("as given");
+  });
+});
+
+describe("what Shitstorm shouts", () => {
+  it("shouts when a run reaches a length worth it, once, and not in between", () => {
+    expect(stormShout(3)).toBeUndefined();
+    expect(stormShout(4)).toBe("Splat!");
+    expect(stormShout(5)).toBeUndefined();
+    expect(stormShout(8)).toBe("Holy crap!");
+  });
+  it("asks for more each time", () => {
+    const lengths = STORM_STREAKS.map(([kills]) => kills);
+    expect([...lengths].sort((a, b) => a - b)).toEqual(lengths);
+    expect(new Set(lengths).size).toBe(lengths.length);
+    expect(new Set(STORM_STREAKS.map(([, words]) => words)).size).toBe(STORM_STREAKS.length);
   });
 });
 

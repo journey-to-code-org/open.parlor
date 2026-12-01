@@ -223,8 +223,10 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
       for (let i = 0; i < out.played; i++) {
         frame++;
         screen.settle();
+        gl.current?.settle();
       }
       screen.hear(out.events as Parameters<typeof screen.hear>[0], false, 0);
+      gl.current?.hear(out.events as Parameters<typeof screen.hear>[0]);
       if (serverOver && !flight!.behind && !over) {
         state = flight!.real;
         endOf(standing());
@@ -320,8 +322,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
         sinceOrder++;
         game.step(state, held());
       }
-      screen.hear(game.view(state).events, false, 0);
+      const heard = game.view(state).events;
+      screen.hear(heard, false, 0);
       screen.settle();
+      gl.current?.hear(heard);
+      gl.current?.settle();
     }
 
     function tick() {
@@ -364,6 +369,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, liv
         if (!over) fly();
         else {
           screen.settle();
+          gl.current?.settle();
           frame++;
         }
       } else if ((table || !pausedRef.current) && !over) {
