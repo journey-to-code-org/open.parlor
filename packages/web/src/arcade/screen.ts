@@ -31,6 +31,8 @@ const STAR: Shape = Array.from({ length: 16 }, (_, i) => {
   return [Math.cos((i * Math.PI) / 8) * r, Math.sin((i * Math.PI) / 8) * r];
 });
 const BOSS: Shape = [[0, 1], [0.5, 0.55], [1.25, 0.35], [1.05, -0.35], [0.5, -0.5], [0.3, -0.95], [-0.3, -0.95], [-0.5, -0.5], [-1.05, -0.35], [-1.25, 0.35], [-0.5, 0.55]];
+const DIAMOND: Shape = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+const TRI: Shape = [[0, -1], [0.87, 0.5], [-0.87, 0.5]];
 const CARRIER: Shape = [[-1.15, -0.5], [1.15, -0.5], [1.3, 0.1], [0.7, 0.75], [-0.7, 0.75], [-1.3, 0.1]];
 
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; colour: string; size: number; kind?: "bit" | "fire" | "smoke" | "flash" }
@@ -575,6 +577,22 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           case "hit":
             if (sparks.length < 700) burst(e.x, e.y, 1, "#ffffff", 40, 8);
             break;
+          case "split":
+            burst(e.x, e.y, 14, "#ff8ad8", 120, 22);
+            ring(e.x, e.y, 60, 40, 14, "#ff8ad8");
+            if (!quiet) sfx("shieldHit", 0.32, { rate: 1.15, jitter: 0.08, pan: side(e.x) });
+            break;
+          case "implode":
+            // A well going, and the bullets round it with it.
+            ring(e.x, e.y, e.amount ?? 1700, -((e.amount ?? 1700) / 22), 20, "#c9a0ff");
+            burst(e.x, e.y, 30, "#c9a0ff", 150, 30);
+            shake = Math.max(shake, 14);
+            flash = Math.max(flash, 0.25);
+            if (!quiet) {
+              sfx("emp", 0.4, { rate: 1.2, jitter: 0.03, pan: side(e.x) });
+              sfx("drain", 0.3, { rate: 0.7, jitter: 0.03 });
+            }
+            break;
           case "graze":
             burst(e.x, e.y, 2, "#ffffff", 50, 10);
             if (!quiet && e.seat === me && !sfx("dash", 0.14, { gap: 0.22, jitter: 0.12 })) blip(1900, 0.03, "square", 0.012);
@@ -900,6 +918,45 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           } else if (kind === "boss") {
             solid(BOSS, t.x, t.y, t.r, colour);
             solid(STAR, t.x, t.y, t.r * 0.38, "#ffd166", -frame / 20);
+          } else if (kind === "seeker") {
+            solid(DART, t.x, t.y, t.r, colour, t.angle === undefined ? Math.PI / 2 : (t.angle / 18000) * Math.PI);
+          } else if (kind === "weaver") {
+            // Two frames turning against each other.
+            solid(DIAMOND, t.x, t.y, t.r, colour, frame / 16);
+            solid(DIAMOND, t.x, t.y, t.r * 0.62, "#0b1020", frame / 16);
+            solid(DIAMOND, t.x, t.y, t.r * 0.4, "#ffffff", -frame / 10);
+          } else if (kind === "splitter") {
+            for (let i = 0; i < 3; i++) {
+              const a = frame / 22 + (i * Math.PI * 2) / 3;
+              solid(TRI, t.x + Math.cos(a) * t.r * 0.5, t.y + Math.sin(a) * t.r * 0.5, t.r * 0.55, colour, a);
+            }
+            solid(HEX, t.x, t.y, t.r * 0.2, "#ffffff");
+          } else if (kind === "shard") {
+            solid(TRI, t.x, t.y, t.r, colour, frame / 6 + t.id);
+          } else if (kind === "well") {
+            if (t.range !== undefined) {
+              // How far it pulls.
+              ctx.strokeStyle = colour;
+              ctx.globalAlpha = 0.22 + (frozen() ? 0 : 0.1 * Math.sin(frame / 9));
+              ctx.lineWidth = 22;
+              ctx.setLineDash([120, 120]);
+              ctx.lineDashOffset = frozen() ? 0 : frame * 6;
+              ctx.beginPath();
+              ctx.arc(t.x, t.y, t.range, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.globalAlpha = 1;
+            }
+            ctx.drawImage(stamp(colour, false), t.x - t.r * 1.7, t.y - t.r * 1.7, t.r * 3.4, t.r * 3.4);
+            ctx.fillStyle = "#05030a";
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, t.r * 0.7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = colour;
+            ctx.lineWidth = 34;
+            ctx.beginPath();
+            ctx.ellipse(t.x, t.y, t.r, t.r * 0.42, frame / 20, 0, Math.PI * 2);
+            ctx.stroke();
           } else solid(HEX, t.x, t.y, t.r, colour); // a kind this screen hasn't been taught yet
           if (t.health !== undefined && kind !== "boss" && t.health < 1000) {
             ctx.fillStyle = "rgba(255,255,255,0.18)";

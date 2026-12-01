@@ -56,6 +56,7 @@ import {
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
+  TetrahedronGeometry,
   TorusGeometry,
   Vector3,
   WebGLRenderer,
@@ -85,6 +86,17 @@ function paint(color: string, rough = 0.8, metal = 0, glow = 0): MeshStandardMat
   const key = `${color}/${rough}/${metal}/${glow}`;
   let m = paints.get(key);
   if (!m) paints.set(key, (m = new MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive: glow ? color : "#000000", emissiveIntensity: glow })));
+  return m;
+}
+const neons = new Map<string, MeshBasicMaterial>();
+/**
+ * A light with a shape: brighter than its colour by `much`, so where the picture is finished it
+ * glows, and where it isn't it is simply bright. What the newer foes are made of.
+ */
+function neon(color: string, much = 1.7): MeshBasicMaterial {
+  const key = `${color}/${much}`;
+  let m = neons.get(key);
+  if (!m) neons.set(key, (m = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(much), toneMapped: false })));
   return m;
 }
 const lights = new Map<string, MeshBasicMaterial>();
@@ -1184,6 +1196,58 @@ function foeModel(kind: string, colour: string): Foe {
       const a = n() * Math.PI * 2;
       put(g, ball(0.07 + n() * 0.06, muck, 1, 0.5, 1), Math.cos(a) * 1.0, 0.1, Math.sin(a) * 1.0);
     }
+  } else if (kind === "seeker") {
+    // An arrowhead of light, pointing the way it is going.
+    const head = put(g, solid(new ConeGeometry(0.62, 1.7, 4), neon(colour)), 0, 0, 0.15);
+    head.rotation.x = Math.PI / 2;
+    head.scale.set(1, 1, 0.34);
+    const heart = put(g, solid(new ConeGeometry(0.2, 0.7, 4), dark), 0, 0.14, 0);
+    heart.rotation.x = Math.PI / 2;
+    heart.scale.set(1, 1, 0.3);
+    for (const side of [-1, 1]) put(g, box(0.5, 0.05, 0.12, neon(colour, 1.2)), side * 0.5, 0, -0.75).rotation.y = side * 0.7;
+  } else if (kind === "weaver") {
+    // Two square frames, one inside the other, turning against each other: it is never quite where it was.
+    const outer = new Group();
+    put(outer, solid(new TorusGeometry(0.92, 0.085, 6, 4).rotateX(Math.PI / 2), neon(colour)));
+    const inner = new Group();
+    put(inner, solid(new TorusGeometry(0.5, 0.07, 6, 4).rotateX(Math.PI / 2), neon("#ffffff", 1.3)));
+    inner.userData.back = true;
+    put(g, outer, 0, 0, 0);
+    put(g, inner, 0, 0.05, 0);
+    spin.push(outer, inner);
+    put(g, ball(0.16, neon(colour, 2.4)), 0, 0.05, 0);
+  } else if (kind === "splitter") {
+    // Three pieces flying as one, round a bright middle: shoot it and they come apart.
+    const turn = new Group();
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3;
+      const piece = put(turn, solid(new TetrahedronGeometry(0.62, 0), neon(colour)), Math.cos(a) * 0.52, 0, Math.sin(a) * 0.52);
+      piece.rotation.set(0.6, a, 0.3);
+    }
+    put(g, turn);
+    spin.push(turn);
+    put(g, ball(0.2, neon("#ffffff", 2.2)), 0, 0.05, 0);
+  } else if (kind === "shard") {
+    // One of the three, on its own and tumbling.
+    const piece = put(g, solid(new TetrahedronGeometry(1.05, 0), neon(colour)));
+    piece.userData.tumble = true;
+    spin.push(piece);
+  } else if (kind === "well") {
+    // A hole in the sky with light going round it, and a ring on the air to show how far it reaches.
+    put(g, ball(0.6, lit("#05030a")));
+    for (const [tilt, wide, speedy] of [[0.5, 0.92, false], [-0.9, 0.74, true]] as const) {
+      const ring = new Group();
+      put(ring, solid(new TorusGeometry(wide, 0.06, 6, 40).rotateX(Math.PI / 2), neon(speedy ? "#ffffff" : colour, speedy ? 1.3 : 2)));
+      const holder = new Group();
+      holder.rotation.z = tilt;
+      holder.add(ring);
+      put(g, holder);
+      if (speedy) ring.userData.back = true;
+      spin.push(ring);
+    }
+    const reach = put(g, new Mesh(new RingGeometry(0.985, 1, 96).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.3, blending: AdditiveBlending, depthWrite: false, side: DoubleSide })), 0, -0.1, 0);
+    reach.name = "reach";
+    reach.visible = false;
   } else put(g, solid(new IcosahedronGeometry(0.9, 0), tone));
   return { group: g, kind, spin, flap };
 }
@@ -1242,6 +1306,12 @@ function dropModel(kind: string, colour: string): Group {
 
 /** What a foe is made of, for what flies off it when it goes: [colour, how many, width, height, depth, how hard it falls, what slows it]. */
 const SCRAPS: Record<string, [colour: string, n: number, w: number, h: number, d: number, fall: number, drag: number][]> = {
+  // The ones made of light break like glass.
+  seeker: [["tone", 9, 0.13, 0.015, 0.05, 0.003, 0.96]],
+  weaver: [["tone", 8, 0.16, 0.02, 0.03, 0.003, 0.96], ["#f3f1ea", 4, 0.09, 0.02, 0.03, 0.003, 0.96]],
+  splitter: [["tone", 12, 0.12, 0.08, 0.05, 0.0035, 0.965]],
+  shard: [["tone", 5, 0.09, 0.05, 0.04, 0.0035, 0.965]],
+  well: [["tone", 26, 0.16, 0.015, 0.04, 0.002, 0.95], ["#1d2028", 12, 0.12, 0.1, 0.1, 0.004, 0.97]],
   // Feathers: they hang about.
   drone: [["#8791a6", 9, 0.11, 0.006, 0.04, 0.0009, 0.92], ["#f3f1ea", 4, 0.08, 0.006, 0.03, 0.0009, 0.92]],
   dart: [["#f3f1ea", 10, 0.12, 0.006, 0.04, 0.0009, 0.92]],
@@ -1603,7 +1673,7 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
       // The fan doesn't go at once: it shakes itself to bits first.
       fuse: boss ? 64 : 0,
       age: 0,
-      burns: f.kind !== "drone" && f.kind !== "dart",
+      burns: !["drone", "dart", "seeker", "weaver", "shard", "splitter"].includes(f.kind),
     });
   }
 
@@ -1729,6 +1799,26 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
             fx.shower(x, 0.35, z, 60, "#ffd166", 0.12, 40, 0.03, 0.001, 6);
             fx.ring(x, 0.3, z, 0.1, 0.06, 24, "#ffd166");
             break;
+          case "split":
+            // One thing becomes three, in a flash of its own colour.
+            fx.shower(x, 0.25, z, 36, "#ff8ad8", 0.13, 26, 0.03, 0.001, 7);
+            fx.ring(x, 0.25, z, 0.08, 0.05, 16, "#ff8ad8");
+            break;
+          case "implode": {
+            // A well going: everything round it is drawn into where it was, and then there is nothing.
+            const far = (e.amount ?? 1700) * K;
+            for (let i = 0; i < 150; i++) {
+              const a = Math.random() * Math.PI * 2;
+              const from = far * (0.4 + Math.random() * 0.6);
+              fx.spark(x + Math.cos(a) * from, 0.25, z + Math.sin(a) * from, -Math.cos(a) * from * 0.05, 0, -Math.sin(a) * from * 0.05, i % 3 ? "#c9a0ff" : "#ffffff", 19, 0.03, 0, 8);
+            }
+            fx.wave(x, 0.25, z, far * 1.6, 1.5, 34);
+            fx.glow(x, 0.8, z, "#b98cff", 80, 26, 10);
+            fx.ring(x, 0.25, z, 0.1, 0.09, 24, "#c9a0ff");
+            shaking = Math.max(shaking, 0.09);
+            punch = Math.max(punch, 0.25);
+            break;
+          }
           case "boss":
             // It is about to hit the fan: the sky says so.
             bolt(-0.8, FH * 0.25);
@@ -1906,16 +1996,34 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
           foe.pop *= 0.8;
           foe.lean += (Math.max(-1, Math.min(1, foe.vx * 28)) - foe.lean) * 0.2;
           foe.group.position.set(x, (big ? 0.1 : 0.25) + (calm ? 0 : Math.sin(frame / 17 + t.id * 2.3) * 0.045), z);
-          foe.group.scale.setScalar(t.r * K * (kind === "boss" ? 1 : kind === "carrier" ? 0.95 : 1.05) * (1 + foe.pop * 0.14));
+          // (The ones made of light are drawn a little over their size: a thin bright shape reads smaller than it is.)
+          foe.group.scale.setScalar(t.r * K * (kind === "boss" ? 1 : kind === "carrier" ? 0.95 : kind === "seeker" || kind === "weaver" || kind === "shard" ? 1.35 : 1.05) * (1 + foe.pop * 0.14));
           // A gull points where it dives; the rest face down the screen.
-          foe.group.rotation.y = kind === "dart" && t.angle !== undefined ? Math.PI / 2 - (t.angle / 18000) * Math.PI : 0;
+          foe.group.rotation.y = (kind === "dart" || kind === "seeker") && t.angle !== undefined ? Math.PI / 2 - (t.angle / 18000) * Math.PI : 0;
+          const reach = kind === "well" ? foe.group.getObjectByName("reach") : undefined;
+          if (reach) {
+            // How far it pulls, shown while it is pulling, with light being drawn in from the edge of it.
+            reach.visible = t.range !== undefined;
+            if (t.range !== undefined) {
+              reach.scale.setScalar(t.range / (t.r * 1.05 * (1 + foe.pop * 0.14)));
+              if (!calm && dt > 0)
+                for (let i = 0; i < 2; i++) {
+                  const a = Math.random() * Math.PI * 2;
+                  const far = t.range * K * (0.5 + Math.random() * 0.5);
+                  fx.spark(x + Math.cos(a) * far, 0.2, z + Math.sin(a) * far, -Math.cos(a) * far * 0.045, 0, -Math.sin(a) * far * 0.045, foe.tone, 20, 0.02, 0, 6);
+                }
+            }
+          }
           if (!calm) {
-            const rate = kind === "boss" ? 0.5 + (1 - (t.health ?? 1000) / 1000) * 0.5 : kind === "spinner" ? 0.07 : 0.9;
-            for (const s of foe.spin) s.rotation.y = frame * rate + t.id;
+            const rate = kind === "boss" ? 0.5 + (1 - (t.health ?? 1000) / 1000) * 0.5 : kind === "spinner" ? 0.07 : kind === "weaver" ? 0.07 : kind === "splitter" ? 0.045 : kind === "well" ? 0.11 : kind === "shard" ? 0.16 : 0.9;
+            for (const s of foe.spin) {
+              s.rotation.y = (s.userData.back ? -1.6 : 1) * frame * rate + t.id;
+              if (s.userData.tumble) s.rotation.x = frame * rate * 0.7 + t.id;
+            }
             const beat = Math.sin(frame / (kind === "dart" ? 3 : 2.2) + t.id);
             for (const w of foe.flap) w.rotation.z = (w.userData.side as number) * beat * (kind === "dart" ? 0.25 : 0.7);
             // It banks the way it is going, and rocks when it is hit.
-            foe.group.rotation.z = (kind === "gunship" || kind === "carrier" ? Math.sin(frame / 22 + t.id) * 0.08 : 0) - (kind === "boss" || kind === "dart" ? 0 : foe.lean * 0.5) + foe.pop * 0.22 * Math.sin(frame * 1.9);
+            foe.group.rotation.z = (kind === "gunship" || kind === "carrier" ? Math.sin(frame / 22 + t.id) * 0.08 : 0) - (kind === "boss" || kind === "dart" || kind === "seeker" || kind === "well" ? 0 : foe.lean * 0.5) + foe.pop * 0.22 * Math.sin(frame * 1.9);
             foe.group.rotation.x = kind === "boss" ? Math.sin(frame / 31) * 0.1 + foe.pop * 0.1 : 0;
             // Something badly hurt smokes, and then burns.
             const health = t.health ?? 1000;
