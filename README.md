@@ -797,7 +797,9 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   in `arcade/sounds.ts`; until one has arrived the synthesised sound is made as before). The
   blaster, heard more than anything, is never quite the same twice (its pitch walks a pattern,
   each shot is cut short, at most nine a second); with more power the spread volley joins it and
-  at full power the railgun; and their bullets are heard being fired. And it
+  at full power the railgun; and their bullets are heard being fired. Four of its foes are
+  made of light and come at you (open.games 0.1.44 has them: seekers, weavers, splitters that
+  break into shards, and a well that pulls you in and shows how far it reaches). And it
   has music (`storm/music.ts`): one song over the canyon, one over the town, and one for the fan,
   faded from one to the next, under the table's sound switch. The songs are an offline pack of
   their own, kept only on devices that choose it.
