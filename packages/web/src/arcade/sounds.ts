@@ -84,12 +84,30 @@ export function loadSamples(urls: Readonly<Record<string, string>>) {
   }
 }
 
+export interface SampleHow {
+  /** How much its pitch may wander, and its speed. */
+  jitter?: number;
+  rate?: number;
+  /** The least time in seconds since it was last played (a sound asked for forty times a second is a buzz). */
+  gap?: number;
+  /** Where it is, from -1 (left) to 1 (right). */
+  pan?: number;
+  /** Take the top off: nothing much above this many hertz. */
+  cut?: number;
+  /** Let it sound for this many seconds and then fade it out quickly, so one doesn't smear into the next. */
+  hold?: number;
+  /** How many may be sounding at once; one more than that isn't played. */
+  voices?: number;
+  /** What `gap` and `voices` count it as, for one recording used as two different sounds. */
+  as?: string;
+}
+const sounding = new Map<string, number>();
+
 /**
- * Play a recorded sound: `jitter` is how much its pitch may wander, `rate` its speed, `gap` the
- * least time in seconds since it was last played (a sound asked for forty times a second is a buzz).
- * False when it wasn't played because it isn't ready; true otherwise, sound switched off included.
+ * Play a recorded sound. False when it wasn't played because it isn't ready; true otherwise, sound
+ * switched off included.
  */
-export function sample(name: string, vol = 0.5, { jitter = 0.05, rate = 1, gap = 0 }: { jitter?: number; rate?: number; gap?: number } = {}): boolean {
+export function sample(name: string, vol = 0.5, { jitter = 0.05, rate = 1, gap = 0, pan = 0, cut = 0, hold = 0, voices = 8, as = name }: SampleHow = {}): boolean {
   if (!on) return true;
   if (!ctx || ctx.state !== "running") return false;
   const buffer = ready.get(name);
@@ -107,8 +125,11 @@ export function sample(name: string, vol = 0.5, { jitter = 0.05, rate = 1, gap =
     return false;
   }
   const t = ctx.currentTime;
-  if (gap && t - (lastAt.get(name) ?? -9) < gap) return true;
-  lastAt.set(name, t);
+  if (gap && t - (lastAt.get(as) ?? -9) < gap) return true;
+  const going = sounding.get(as) ?? 0;
+  if (going >= voices) return true;
+  lastAt.set(as, t);
+  sounding.set(as, going + 1);
   if (!out) {
     // Everything recorded goes through one limiter, so a screenful of bangs doesn't clip.
     const limiter = ctx.createDynamicsCompressor();
@@ -120,9 +141,28 @@ export function sample(name: string, vol = 0.5, { jitter = 0.05, rate = 1, gap =
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   src.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * jitter);
+  src.onended = () => sounding.set(as, Math.max(0, (sounding.get(as) ?? 1) - 1));
   const g = ctx.createGain();
   g.gain.value = vol;
-  src.connect(g).connect(out);
+  let last: AudioNode = src.connect(g);
+  if (hold > 0) {
+    g.gain.setValueAtTime(vol, t + hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + hold + 0.07);
+  }
+  if (cut > 0) {
+    const soft = ctx.createBiquadFilter();
+    soft.type = "lowpass";
+    soft.frequency.value = cut;
+    last = last.connect(soft);
+  }
+  if (pan && typeof ctx.createStereoPanner === "function") {
+    const where = ctx.createStereoPanner();
+    where.pan.value = Math.max(-1, Math.min(1, pan));
+    last = last.connect(where);
+  }
+  last.connect(out);
+
   src.start(t);
+  if (hold > 0) src.stop(t + hold + 0.08);
   return true;
 }
