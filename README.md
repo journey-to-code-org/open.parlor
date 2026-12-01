@@ -794,7 +794,10 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   horizon under a sunset, and then the town. The canyon's two pictures and the way it is drawn are
   Mikey's: `storm/backdrop.ts` is his renderer for the flat drawing, and the 3D scene does the
   same sums in a shader. Its sounds are recordings now (`storm/sfx/`, his kit, played by `sample`
-  in `arcade/sounds.ts`; until one has arrived the synthesised sound is made as before), and it
+  in `arcade/sounds.ts`; until one has arrived the synthesised sound is made as before). The
+  blaster, heard more than anything, is never quite the same twice (its pitch walks a pattern,
+  each shot is cut short, at most nine a second); with more power the spread volley joins it and
+  at full power the railgun; and their bullets are heard being fired. And it
   has music (`storm/music.ts`): one song over the canyon, one over the town, and one for the fan,
   faded from one to the next, under the table's sound switch. The songs are an offline pack of
   their own, kept only on devices that choose it.
