@@ -779,6 +779,16 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   wagon throwing what you'd expect, and the fan for a boss; you fly a plunger and a bomb is a
   flush. The engine still calls these things by their plain names: the parlor's words for them are
   in `arcade/flavour.ts`.
+  The storm's picture is finished the way Over the Hill's is (`arcade/finish3d.ts`): fire is
+  brighter than white and glows, a ring of bent air goes out from every blast, and a blast lights
+  the clouds and whatever is flying near it. What is shot down is thrown clear in the pieces it
+  was made of (feathers, planks, paper, a tanker's load) and falls, burning, onto the town, which
+  is buildings now and goes by underneath; the fan comes apart bang by bang and then all at once.
+  The camera leans the way you fly and steps in at a blast, a flush goes round like one, and
+  lightning comes down beside the field. Runs of kills are shouted about ("Splat!" at four, up to
+  "Royal flush!"), and what gets you ends up on the glass until it runs off or you flush. The flat
+  drawing has the same blasts, shouts and splats. A machine that can't keep up is given fewer
+  pixels and then the unfinished picture; `?lush` in the address keeps all of it, for looking at.
   Chip Stack is the one big chip on a card table, with the winnings stacked round it.
 - **The boards** (`board/board3d*.ts`): Chess, Checkers, Reversi, Go (up to 13×13), Tic-Tac-Toe
   and Drop Four share one scene, each with its own board and set: a turned chess set on walnut,

@@ -43,6 +43,7 @@ import {
   PCFSoftShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
+  PointLight,
   Quaternion,
   RepeatWrapping,
   RingGeometry,
@@ -60,11 +61,13 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { ArcadeBuild, ArcadeEvent, ArcadeGameId, ArcadeThing, ArcadeView } from "@journey-to-code/games";
 import type { Arcade3d, ArcadeFrame3d } from "./scene3d";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
+import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
 import { paintRoad } from "./road";
 import { toneOf } from "./screen";
 
 const K = 0.001;
 const UP = new Vector3(0, 1, 0);
+const NO_FLASH = [0, 0, 0, 0] as const;
 const SEAT_TONES = ["blue", "red", "green", "gold"];
 const seatColour = (seat: number | undefined) => toneOf(SEAT_TONES[(seat ?? 0) % SEAT_TONES.length]);
 
@@ -134,14 +137,27 @@ function scrap(o: Object3D) {
 }
 
 // ---- What flies apart: sparks, rings, beams, and the fire of a blast --------------------------------
-interface Spark { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; colour: Color; fall: number }
+interface Spark { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; colour: Color; fall: number; streak?: number; floor?: boolean }
+/** A solid scrap of something, tumbling: a plank, a feather, a sheet of paper. It is lit like anything else. */
+interface Chunk { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; w: number; h: number; d: number; colour: Color; fall: number; axis: Vector3; turn: number; spin: number; drag: number }
+interface Glow { light: PointLight; strength: number; life: number; max: number }
 interface Ring { mesh: Mesh; r: number; grow: number; life: number; max: number }
 interface Beam { mesh: Mesh; from: Vector3; to: Vector3; life: number; max: number; kind: "line" | "bolt" | "lob"; wide: number }
 interface Puff { sprite: Sprite; vx: number; vy: number; vz: number; life: number; max: number; size: number; grow: number; kind: "fire" | "smoke" | "flash" }
 
-function effects(scene: Scene) {
-  const MAX = 700;
-  const sparkMesh = new InstancedMesh(new IcosahedronGeometry(1, 0), new MeshBasicMaterial({ color: "#ffffff", toneMapped: false }), MAX);
+/**
+ * What a scene can ask for beyond the sparks every game has: more of them, `hot` (how much brighter
+ * than white fire is, where the picture is finished by finish3d and glows), lights that a blast
+ * throws on what is round it, solid scraps, and rings of bent air.
+ */
+interface EffectsWanted { sparks?: number; hot?: number; lights?: number; chunks?: number; waves?: boolean; floor?: boolean }
+
+function effects(scene: Scene, wanted: EffectsWanted = {}) {
+  const MAX = wanted.sparks ?? 700;
+  const HOT = wanted.hot ?? 1;
+  /** Whether what falls stops at the ground (a table) or keeps falling (the sky). */
+  const FLOOR = wanted.floor ?? true;
+  const sparkMesh = new InstancedMesh(new IcosahedronGeometry(1, 0), new MeshBasicMaterial({ color: new Color(HOT, HOT, HOT), toneMapped: false }), MAX);
   sparkMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   sparkMesh.frustumCulled = false;
   sparkMesh.count = 0;
@@ -168,12 +184,31 @@ function effects(scene: Scene) {
   });
   let puffs: Puff[] = [];
   const spare: Sprite[] = [];
+  // Lights for what burns: a few, lent to whichever blast is brightest and taken back as it fades.
+  const glows: Glow[] = Array.from({ length: wanted.lights ?? 0 }, () => {
+    const light = new PointLight(0xffffff, 0, 6, 1.6);
+    scene.add(light);
+    return { light, strength: 0, life: 0, max: 1 };
+  });
+  const waves: Wave3d[] = [];
+  const MAXC = wanted.chunks ?? 0;
+  const chunkMesh = MAXC ? new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ color: "#ffffff", roughness: 0.75 }), MAXC) : null;
+  if (chunkMesh) {
+    chunkMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    chunkMesh.frustumCulled = false;
+    chunkMesh.count = 0;
+    scene.add(chunkMesh);
+  }
+  let chunks: Chunk[] = [];
+  const FORWARD = new Vector3(0, 0, 1);
+  const way = new Vector3();
   /** A soft blob: fire and a flash add their light, smoke sits over the picture. Sprites are kept and used again. */
   function puff(x: number, y: number, z: number, kind: Puff["kind"], colour: string, size0: number, life: number, vx: number, vy: number, vz: number, grow: number) {
     if (puffs.length > 480) return;
     const sprite = spare.pop() ?? new Sprite(new SpriteMaterial({ map: soft, transparent: true, depthWrite: false, toneMapped: false }));
     const material = sprite.material as SpriteMaterial;
     material.color.set(colour);
+    if (kind !== "smoke") material.color.multiplyScalar(HOT);
     material.opacity = 0.85;
     material.blending = kind === "smoke" ? NormalBlending : AdditiveBlending;
     material.depthWrite = false;
@@ -191,14 +226,69 @@ function effects(scene: Scene) {
   };
 
   return {
+    waves,
+    puff,
     /** A burst of bits from a spot: `speed` is scene units a tick, `fall` how hard they are pulled down. */
     burst(x: number, y: number, z: number, n: number, colour: string, speed: number, life: number, size0 = 0.05, fall = 0.004) {
       for (let i = 0; i < n && sparks.length < MAX; i++) {
         const a = Math.random() * Math.PI * 2;
         const up = Math.random();
         const v = speed * (0.35 + Math.random() * 0.65);
-        sparks.push({ x, y, z, vx: Math.cos(a) * v, vy: up * v * 1.1, vz: Math.sin(a) * v, life, max: life, size: size0 * (0.6 + Math.random() * 0.8), colour: colourOf(colour), fall });
+        sparks.push({ x, y, z, vx: Math.cos(a) * v, vy: up * v * 1.1, vz: Math.sin(a) * v, life, max: life, size: size0 * (0.6 + Math.random() * 0.8), colour: colourOf(colour), fall, floor: FLOOR });
       }
+    },
+    /** Sparks drawn out along the way they are going, thrown every way at once (up and down too): what a blast in the air throws. */
+    shower(x: number, y: number, z: number, n: number, colour: string, speed: number, life: number, size0 = 0.03, fall = 0.002, streak = 5) {
+      for (let i = 0; i < n && sparks.length < MAX; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const lift = Math.random() * 1.6 - 0.6;
+        const flat = Math.sqrt(Math.max(0.05, 1 - Math.min(1, lift * lift)));
+        const v = speed * (0.3 + Math.random() * 0.7);
+        const long = life * (0.6 + Math.random() * 0.4);
+        sparks.push({ x, y, z, vx: Math.cos(a) * v * flat, vy: lift * v, vz: Math.sin(a) * v * flat, life: long, max: long, size: size0 * (0.6 + Math.random() * 0.8), colour: colourOf(colour), fall, streak });
+      }
+    },
+    /** One spark, sent where it is told. */
+    spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, colour: string, life: number, size0: number, fall = 0, streak = 0) {
+      if (sparks.length < MAX) sparks.push({ x, y, z, vx, vy, vz, life, max: life, size: size0, colour: colourOf(colour), fall, streak });
+    },
+    /** Bits going round a spot and out from it, as water goes round a bowl. */
+    swirl(x: number, y: number, z: number, n: number, colour: string, speed: number, life: number, size0 = 0.035) {
+      for (let i = 0; i < n && sparks.length < MAX; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const far = 0.1 + Math.random() * 0.5;
+        const v = speed * (0.5 + Math.random() * 0.5);
+        const long = life * (0.6 + Math.random() * 0.4);
+        // Mostly round, a little outward.
+        sparks.push({ x: x + Math.cos(a) * far, y: y + Math.random() * 0.2, z: z + Math.sin(a) * far, vx: (-Math.sin(a) * 0.9 + Math.cos(a) * 0.45) * v, vy: Math.random() * v * 0.25, vz: (Math.cos(a) * 0.9 + Math.sin(a) * 0.45) * v, life: long, max: long, size: size0 * (0.6 + Math.random() * 0.8), colour: colourOf(colour), fall: 0.0006, streak: 4 });
+      }
+    },
+    /** Solid scraps thrown out, tumbling: `w`, `h` and `d` are a scrap's size, give or take. Needs `chunks`. */
+    scraps(x: number, y: number, z: number, n: number, colour: string, speed: number, life: number, w: number, h: number, d: number, fall = 0.004, drag = 0.97) {
+      for (let i = 0; i < n && chunks.length < MAXC; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const v = speed * (0.3 + Math.random() * 0.7);
+        const k = 0.6 + Math.random() * 0.8;
+        const long = life * (0.7 + Math.random() * 0.3);
+        chunks.push({ x, y, z, vx: Math.cos(a) * v, vy: (Math.random() * 1.5 - 0.3) * v, vz: Math.sin(a) * v, life: long, max: long, w: w * k, h: h * k, d: d * k, colour: colourOf(colour), fall, axis: new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), turn: Math.random() * 6, spin: (Math.random() - 0.5) * 0.7, drag });
+      }
+    },
+    /** Light thrown on what is round a spot, fading. Needs `lights`; takes the dimmest one going. */
+    glow(x: number, y: number, z: number, colour: string, strength: number, life: number, reach = 6) {
+      let pick: Glow | undefined;
+      for (const g of glows) if (!pick || g.strength * (g.life / g.max) < pick.strength * (pick.life / pick.max)) pick = g;
+      if (!pick || pick.strength * (pick.life / pick.max) > strength) return;
+      pick.light.color.set(colour);
+      pick.light.position.set(x, y, z);
+      pick.light.distance = reach;
+      pick.strength = strength;
+      pick.life = pick.max = life;
+    },
+    /** A ring of bent air going out along the ground. Shown only where the picture is finished by finish3d. */
+    wave(x: number, y: number, z: number, r: number, power: number, life: number) {
+      if (!wanted.waves || lookMotion() === 0) return;
+      waves.push({ x, y, z, r, power, age: 0, life });
+      if (waves.length > 8) waves.shift();
     },
     ring(x: number, y: number, z: number, r: number, grow: number, life: number, colour: string) {
       if (rings.length > 50) return;
@@ -209,7 +299,7 @@ function effects(scene: Scene) {
     },
     beam(from: Vector3, to: Vector3, colour: string, kind: Beam["kind"], life: number, wide = 0.02) {
       if (beams.length > 80) return;
-      const mesh = kind === "lob" ? new Mesh(shell, lit("#2a2622")) : new Mesh(rod, new MeshBasicMaterial({ color: colour, transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false }));
+      const mesh = kind === "lob" ? new Mesh(shell, lit("#2a2622")) : new Mesh(rod, new MeshBasicMaterial({ color: new Color(colour).multiplyScalar(HOT), transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false }));
       scene.add(mesh);
       beams.push({ mesh, from: from.clone(), to: to.clone(), life, max: life, kind, wide });
     },
@@ -239,8 +329,10 @@ function effects(scene: Scene) {
       for (let i = 0; i < hanging; i++) puff(x + (Math.random() - 0.5) * 0.22 * scale, y + 0.04, z + (Math.random() - 0.5) * 0.22 * scale, "smoke", Math.random() < 0.5 ? "#4a4540" : "#6b645c", (0.14 + Math.random() * 0.1) * scale, 48 + Math.random() * 36, (Math.random() - 0.5) * 0.004, 0.004 + Math.random() * 0.005, (Math.random() - 0.5) * 0.004, 0.005);
       this.burst(x, y, z, Math.round(8 * scale), "#ffd27a", 0.035 * scale, 20, 0.028, 0.003);
       this.burst(x, y, z, Math.round(6 * scale), "#5b4a33", 0.028 * scale, 26, 0.04, 0.006);
-      this.ring(x, 0.04, z, 0.08 * scale, 0.04 * scale, 14, "#fff1c9");
-      this.ring(x, 0.03, z, 0.05 * scale, 0.065 * scale, 16, "#ffb347");
+      this.ring(x, FLOOR ? 0.04 : y, z, 0.08 * scale, 0.04 * scale, 14, "#fff1c9");
+      this.ring(x, FLOOR ? 0.03 : y - 0.01, z, 0.05 * scale, 0.065 * scale, 16, "#ffb347");
+      this.glow(x, y + 0.5, z, "#ffb46a", 26 * scale, 20 + 6 * scale, 5 + 3 * scale);
+      this.wave(x, y, z, 0.9 + 0.9 * scale, Math.min(1.2, 0.35 + 0.3 * scale), 22 + 4 * scale);
     },
     /** A tick: everything moves on, and what is spent goes. */
     settle() {
@@ -251,12 +343,24 @@ function effects(scene: Scene) {
         p.vx *= 0.94;
         p.vz *= 0.94;
         p.vy = p.vy * 0.94 - p.fall;
-        if (p.y < 0.02 && p.fall > 0) {
+        if (p.floor && p.y < 0.02 && p.fall > 0) {
           p.y = 0.02;
           p.vy = 0;
         }
         return --p.life > 0;
       });
+      chunks = chunks.filter((c) => {
+        c.x += c.vx;
+        c.y += c.vy;
+        c.z += c.vz;
+        c.vx *= c.drag;
+        c.vz *= c.drag;
+        c.vy = c.vy * c.drag - c.fall;
+        c.turn += c.spin;
+        return --c.life > 0;
+      });
+      for (const g of glows) if (g.life > 0) g.life--;
+      for (let i = waves.length - 1; i >= 0; i--) if (++waves[i]!.age >= waves[i]!.life) waves.splice(i, 1);
       rings = rings.filter((r) => {
         r.r += r.grow;
         if (--r.life > 0) return true;
@@ -288,12 +392,33 @@ function effects(scene: Scene) {
       sparkMesh.count = sparks.length;
       sparks.forEach((p, i) => {
         const s = p.size * Math.min(1, (p.life / p.max) * 1.6);
-        m4.compose(here.set(p.x, p.y, p.z), q.identity(), size.set(s, s, s));
+        if (p.streak) {
+          // Drawn out along the way it is going, and longer the faster it goes.
+          const fast = Math.hypot(p.vx, p.vy, p.vz);
+          q.setFromUnitVectors(FORWARD, way.set(p.vx, p.vy, p.vz).divideScalar(fast || 1));
+          m4.compose(here.set(p.x, p.y, p.z), q, size.set(s * 0.55, s * 0.55, s * (1 + Math.min(p.streak, fast * 90))));
+        } else m4.compose(here.set(p.x, p.y, p.z), q.identity(), size.set(s, s, s));
         sparkMesh.setMatrixAt(i, m4);
         sparkMesh.setColorAt(i, p.colour);
       });
       sparkMesh.instanceMatrix.needsUpdate = true;
       if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
+      if (chunkMesh) {
+        chunkMesh.count = chunks.length;
+        chunks.forEach((c, i) => {
+          // It shrinks away at the very end, so nothing is seen to vanish.
+          const k = Math.min(1, (c.life / c.max) * 5);
+          m4.compose(here.set(c.x, c.y, c.z), q.setFromAxisAngle(c.axis, c.turn), size.set(c.w * k, c.h * k, c.d * k));
+          chunkMesh.setMatrixAt(i, m4);
+          chunkMesh.setColorAt(i, c.colour);
+        });
+        chunkMesh.instanceMatrix.needsUpdate = true;
+        if (chunkMesh.instanceColor) chunkMesh.instanceColor.needsUpdate = true;
+      }
+      for (const g of glows) {
+        const left = g.life / g.max;
+        g.light.intensity = g.life > 0 ? g.strength * left * left : 0;
+      }
       for (const r of rings) {
         r.mesh.scale.set(r.r, 1, r.r);
         (r.mesh.material as MeshBasicMaterial).opacity = (r.life / r.max) * 0.9;
@@ -321,7 +446,7 @@ function effects(scene: Scene) {
         const left = p.life / p.max;
         const age = 1 - left;
         if (p.kind === "fire") {
-          mat.color.set(age < 0.15 ? "#fff6dc" : age < 0.4 ? "#ffb347" : age < 0.65 ? "#ff6a1a" : "#c43212");
+          mat.color.set(age < 0.15 ? "#fff6dc" : age < 0.4 ? "#ffb347" : age < 0.65 ? "#ff6a1a" : "#c43212").multiplyScalar(HOT);
           mat.opacity = age < 0.5 ? 0.8 : Math.max(0, 0.8 * (1 - (age - 0.5) / 0.28));
         } else if (p.kind === "smoke") mat.opacity = 0.5 * Math.pow(left, 1.4);
         else mat.opacity = left * 0.9;
@@ -342,7 +467,14 @@ function effects(scene: Scene) {
       rings = [];
       beams = [];
       puffs = [];
+      chunks = [];
+      waves.length = 0;
+      for (const g of glows) {
+        g.life = 0;
+        g.light.intensity = 0;
+      }
       sparkMesh.count = 0;
+      if (chunkMesh) chunkMesh.count = 0;
     },
     /** Give the sprites back to the graphics card. The scene is going away. */
     release() {
@@ -352,6 +484,8 @@ function effects(scene: Scene) {
       soft.dispose();
       sparkMesh.geometry.dispose();
       (sparkMesh.material as Material).dispose();
+      chunkMesh?.geometry.dispose();
+      (chunkMesh?.material as Material | undefined)?.dispose();
     },
   };
 }
@@ -367,6 +501,13 @@ interface World {
   reset(): void;
   /** How hard the picture is shaking just now, in scene units. */
   shake(): number;
+  /** The whole picture gone a colour for a moment (a flash of lightning, a blast): red, green, blue, and how much. */
+  flash?(): readonly [number, number, number, number];
+  /**
+   * Stand the camera somewhere other than where the whole field is squarely in the picture: it is
+   * handed over at that spot, looking at `aim`, and may lean, roll or step in a little.
+   */
+  pose?(camera: PerspectiveCamera, aim: Vector3, frame: ArcadeFrame3d): void;
 }
 
 // ====================================================================================================
@@ -1098,16 +1239,39 @@ function dropModel(kind: string, colour: string): Group {
   return g;
 }
 
-function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World {
-  scene.background = new Color("#10131d");
-  scene.fog = new Fog("#10131d", 13, 30);
-  const sky = new HemisphereLight(0xaab8dc, 0x2a2118, 1.35);
-  const key = new DirectionalLight(0xfff2dc, 1.9);
+/** What a foe is made of, for what flies off it when it goes: [colour, how many, width, height, depth, how hard it falls, what slows it]. */
+const SCRAPS: Record<string, [colour: string, n: number, w: number, h: number, d: number, fall: number, drag: number][]> = {
+  // Feathers: they hang about.
+  drone: [["#8791a6", 9, 0.11, 0.006, 0.04, 0.0009, 0.92], ["#f3f1ea", 4, 0.08, 0.006, 0.03, 0.0009, 0.92]],
+  dart: [["#f3f1ea", 10, 0.12, 0.006, 0.04, 0.0009, 0.92]],
+  // Planks, and what was inside.
+  gunship: [["tone", 12, 0.2, 0.025, 0.06, 0.004, 0.97], ["#f3f1ea", 8, 0.09, 0.004, 0.09, 0.0012, 0.93], ["#6b4423", 8, 0.06, 0.05, 0.06, 0.005, 0.97]],
+  // Paper, everywhere.
+  spinner: [["#f3f1ea", 22, 0.11, 0.004, 0.11, 0.001, 0.92], ["#a98a5c", 3, 0.07, 0.07, 0.07, 0.004, 0.97]],
+  // A tanker of it.
+  carrier: [["#9aa3b2", 14, 0.2, 0.02, 0.14, 0.004, 0.97], ["#6b4423", 46, 0.08, 0.06, 0.08, 0.0045, 0.965], ["#c9a437", 5, 0.12, 0.1, 0.1, 0.004, 0.97]],
+  boss: [["#9aa3b2", 40, 0.26, 0.02, 0.05, 0.004, 0.975], ["tone", 14, 0.34, 0.02, 0.18, 0.0035, 0.975], ["#6b4423", 60, 0.09, 0.07, 0.09, 0.0045, 0.965]],
+};
+
+interface StormFoe extends Foe { tone: string; x: number; z: number; r: number; vx: number; vz: number; lean: number; pop: number; doom: number; doomed: number }
+interface Wreck { group: Group; kind: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; axis: Vector3; spin: number; r: number; fuse: number; age: number; burns: boolean }
+
+function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing: boolean): World {
+  const NIGHT = "#0c101b";
+  scene.background = new Color(NIGHT);
+  scene.fog = new Fog(NIGHT, 15, 39);
+  const sky = new HemisphereLight(0xaab8dc, 0x2a2118, 1.2);
+  const key = new DirectionalLight(0xfff2dc, 1.7);
   key.position.set(FW / 2 - 3, 10, FH / 2 + 5);
   key.target.position.set(FW / 2, 0, FH / 2);
-  scene.add(sky, key, key.target);
+  // The moon, from ahead and to one side: it picks out an edge on everything, which is most of what makes a thing look solid.
+  const moon = new DirectionalLight(0x86a8ff, 1.3);
+  moon.position.set(FW / 2 + 7, 4, -9);
+  moon.target.position.set(FW / 2, 0, FH / 2);
+  scene.add(sky, key, key.target, moon, moon.target);
 
-  // The town, a long way down: blocks, streets, and a few lit windows, going by underneath.
+  // The town, a long way down: streets and lit windows on the ground, and the buildings standing up out of it.
+  const DEEP = -9;
   const town = canvasTexture(512, 512, (g, n) => {
     g.fillStyle = "#0c1018";
     g.fillRect(0, 0, 512, 512);
@@ -1136,20 +1300,49 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     g.fillStyle = "#ffb65c";
     for (let i = 0; i < 8; i++)
       for (let k = 0; k < 8; k++) {
-        g.globalAlpha = 0.5;
+        g.globalAlpha = 0.7;
         g.fillRect(i * 64 + 1, k * 64 + 30, 2, 2);
         g.fillRect(k * 64 + 30, i * 64 + 1, 2, 2);
       }
     g.globalAlpha = 1;
   }, 5);
   town.wrapS = town.wrapT = RepeatWrapping;
-  town.repeat.set(5, 7);
-  const ground = new Mesh(new PlaneGeometry(50, 70).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: town }));
-  put(scene, ground, FW / 2, -9, FH / 2 - 8);
+  const GROUND_DEEP = 100;
+  const TILES = 10;
+  town.repeat.set(7, TILES);
+  const ground = new Mesh(new PlaneGeometry(70, GROUND_DEEP).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: town, color: "#8f96b0" }));
+  put(scene, ground, FW / 2, DEEP, FH / 2 - 22);
+
+  const n = rng(77);
+  // The buildings: one box drawn many times, each its own size, with its windows lit from inside.
+  const windows = canvasTexture(64, 128, (g, r) => {
+    g.fillStyle = "#121827";
+    g.fillRect(0, 0, 64, 128);
+    for (let row = 0; row < 14; row++)
+      for (let col = 0; col < 6; col++) {
+        if (r() > 0.42) continue;
+        g.fillStyle = r() < 0.75 ? "#ffd98a" : "#a9dcff";
+        g.globalAlpha = 0.55 + r() * 0.45;
+        g.fillRect(5 + col * 10, 5 + row * 9, 5, 5);
+      }
+    g.globalAlpha = 1;
+  }, 31);
+  const wall = new MeshStandardMaterial({ map: windows, emissive: "#ffffff", emissiveMap: windows, emissiveIntensity: glowing ? 1.05 : 0.8, roughness: 0.9 });
+  const roof = new MeshStandardMaterial({ color: "#10151f", roughness: 1 });
+  const BLOCKS = 230;
+  const Z0 = -62;
+  const SPAN = 84;
+  const blocks = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), [wall, wall, roof, roof, wall, wall], BLOCKS);
+  blocks.frustumCulled = false;
+  blocks.instanceMatrix.setUsage(DynamicDrawUsage);
+  scene.add(blocks);
+  const lots = Array.from({ length: BLOCKS }, () => {
+    const tall = n() < 0.14;
+    return { x: FW / 2 + (n() - 0.5) * 56, z: n() * SPAN, w: 0.8 + n() * 1.5, d: 0.8 + n() * 1.5, h: tall ? 3 + n() * 2 : 0.7 + n() * 2.1 };
+  });
 
   // The storm: clouds between you and the town, coming up the screen at you.
-  const cloudStuff = new MeshStandardMaterial({ color: "#4d5570", roughness: 1, transparent: true, opacity: 0.5, depthWrite: false, emissive: "#c8d4ff", emissiveIntensity: 0 });
-  const n = rng(77);
+  const cloudStuff = new MeshStandardMaterial({ color: "#434b64", roughness: 1, transparent: true, opacity: 0.5, depthWrite: false, emissive: "#c8d4ff", emissiveIntensity: 0 });
   const clouds: { group: Group; speed: number }[] = [];
   for (let i = 0; i < 16; i++) {
     const g = new Group();
@@ -1166,8 +1359,27 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     scene.add(g);
     clouds.push({ group: g, speed: 0.05 - deep * 0.028 });
   }
+  // And rags of it above you, going by fast and close: you are in the storm, not over it.
+  const mist = canvasTexture(64, 64, (g) => {
+    const fade = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    fade.addColorStop(0, "#ffffff");
+    fade.addColorStop(0.5, "#ffffff66");
+    fade.addColorStop(1, "#ffffff00");
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 64, 64);
+  });
+  const ragStuff = new SpriteMaterial({ map: mist, color: "#9aa6c8", transparent: true, opacity: 0.1, depthWrite: false });
+  const rags: Sprite[] = [];
+  for (let i = 0; i < 4; i++) {
+    const rag = new Sprite(ragStuff);
+    rag.scale.set(3 + n() * 2.5, 5 + n() * 4, 1);
+    rag.position.set(n() * FW, 1.6 + n() * 1.2, -6 + n() * (FH + 12));
+    rag.renderOrder = 6;
+    scene.add(rag);
+    rags.push(rag);
+  }
   // Rain, the ordinary kind, slanting through all of it.
-  const DROPS = 260;
+  const DROPS = 320;
   const drops = new Float32Array(DROPS * 6);
   const rainAt = Array.from({ length: DROPS }, () => [-3 + n() * (FW + 6), -6 + n() * 9, -4 + n() * (FH + 8)] as [number, number, number]);
   const rain = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: "#9db4dc", transparent: true, opacity: 0.32 }));
@@ -1178,9 +1390,10 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   // Bullets, by the hundred: one mesh drawn many times, and a ring of the bullet's own colour
   // under each, which is what the eye follows.
   const MAXB = 760;
-  const droppings = new InstancedMesh(droppingShape(), new MeshStandardMaterial({ color: "#7a4d27", roughness: 0.5, emissive: "#3a2210", emissiveIntensity: 0.6 }), MAXB);
-  const halos = new InstancedMesh(new RingGeometry(0.55, 1, 20).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false }), MAXB);
-  const jets = new InstancedMesh(new CylinderGeometry(0.035, 0.05, 0.42, 6).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.92 }), 400);
+  const bright = glowing ? 1.5 : 1;
+  const droppings = new InstancedMesh(droppingShape(), new MeshStandardMaterial({ color: "#8a5a2e", roughness: 0.5, emissive: "#4a2c14", emissiveIntensity: 1 }), MAXB);
+  const halos = new InstancedMesh(new RingGeometry(0.55, 1, 20).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(bright, bright, bright), transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false }), MAXB);
+  const jets = new InstancedMesh(new CylinderGeometry(0.03, 0.05, 0.5, 6).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(bright, bright, bright), transparent: true, opacity: 0.92 }), 400);
   for (const m of [droppings, halos, jets]) {
     m.instanceMatrix.setUsage(DynamicDrawUsage);
     m.frustumCulled = false;
@@ -1189,103 +1402,248 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   }
   halos.renderOrder = 2;
 
-  const foes = new Map<number, Foe>();
+  const foes = new Map<number, StormFoe>();
   const ships = new Map<number, ReturnType<typeof shipModel> & { lastX: number; bank: number }>();
   const pickups = new Map<number, { group: Group; kind: string }>();
   const blasts = new Map<number, Mesh>();
+  let wrecks: Wreck[] = [];
   const live = new Group();
   scene.add(live);
   let shaking = 0;
   let strike = 0;
   let nextStrike = 200;
+  /** The camera: stepped in towards a blast, rolled by a big one, and leaning the way you fly. */
+  let punch = 0;
+  let roll = 0;
+  let lean = 0;
+  /** How hard it is blowing: the fan is on. */
+  let wind = 0;
+  let run = 0;
+  let lastFrame = 0;
+  let placed = false;
 
   const m4 = new Matrix4();
   const q = new Quaternion();
   const pos = new Vector3();
   const size = new Vector3();
+  const from = new Vector3();
+  const to = new Vector3();
   const colours = new Map<string, Color>();
   const colourOf = (c: string) => colours.get(c) ?? (colours.set(c, new Color(c)), colours.get(c)!);
-  const MUCK = "#8a5a2e";
+  const still = () => lookMotion() === 0;
+
+  /** The foe at a spot, near enough: an event says where something happened, not to what. */
+  function foeAt(x: number, z: number, slack: number): StormFoe | undefined {
+    let best: StormFoe | undefined;
+    let nearest = Infinity;
+    for (const f of foes.values()) {
+      const far = Math.hypot(f.x - x, f.z - z) - f.r;
+      if (far < slack && far < nearest) {
+        nearest = far;
+        best = f;
+      }
+    }
+    return best;
+  }
+  /** What a foe is made of, thrown out from where it was. */
+  function debris(kind: string, tone: string, x: number, z: number, much: number) {
+    if (still()) return;
+    for (const [colour, count, w, h, d, fall, drag] of SCRAPS[kind] ?? []) fx.scraps(x, 0.25, z, Math.round(count * much), colour === "tone" ? tone : colour, 0.05 + 0.03 * much, 70, w, h, d, fall, drag);
+  }
+  /** Lightning: a crooked line from the cloud to the town, and everything lit by it for a moment. */
+  function bolt(x: number, z: number) {
+    strike = 1;
+    if (still()) return;
+    from.set(x, 1.2, z);
+    for (let i = 1; i <= 7; i++) {
+      to.set(x + (Math.random() - 0.5) * 1.6, 1.2 + ((DEEP - 1.2) * i) / 7, z + (Math.random() - 0.5) * 1.6);
+      fx.beam(from, to, "#dfe8ff", "bolt", 7 + Math.floor(Math.random() * 4), 0.05);
+      from.copy(to);
+    }
+    fx.glow(x, -1, z, "#bcd0ff", 60, 10, 16);
+  }
+  /** A foe that has gone, shot down: it is thrown clear, turning over, and falls to the town. */
+  function fall(f: StormFoe, id: number) {
+    const boss = f.kind === "boss";
+    if (still() || wrecks.length >= 26) return scrap(f.group);
+    wrecks.push({
+      group: f.group,
+      kind: f.kind,
+      x: f.group.position.x,
+      y: f.group.position.y,
+      z: f.group.position.z,
+      vx: f.vx * 0.6 + (Math.random() - 0.5) * 0.02,
+      vy: boss ? 0 : 0.03 + Math.random() * 0.03,
+      vz: f.vz * 0.6 + 0.012,
+      axis: new Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 0.4, Math.random() - 0.5).normalize(),
+      spin: (0.1 + Math.random() * 0.16) * (id % 2 ? 1 : -1),
+      r: f.r,
+      // The fan doesn't go at once: it shakes itself to bits first.
+      fuse: boss ? 64 : 0,
+      age: 0,
+      burns: f.kind !== "drone" && f.kind !== "dart",
+    });
+  }
 
   return {
-    tilt: 0.5,
-    headroom: 0.3,
+    tilt: 0.6,
+    headroom: 0.35,
     shake: () => shaking,
+    flash: () => [0.72, 0.8, 1, strike * 0.09],
+    pose(camera, aim) {
+      // Leaning the way you fly, so what is near slides over what is far; in towards a blast; rolled by a big one.
+      camera.position.x += lean * 0.45;
+      camera.position.addScaledVector(pos.copy(aim).sub(camera.position).normalize(), punch);
+      camera.lookAt(to.set(aim.x + lean * 0.13, aim.y, aim.z));
+      camera.rotateZ(roll - lean * 0.014);
+    },
     reset() {
       for (const f of foes.values()) scrap(f.group);
       for (const s of ships.values()) scrap(s.group);
       for (const p of pickups.values()) scrap(p.group);
       for (const b of blasts.values()) scrap(b);
+      for (const w of wrecks) scrap(w.group);
       foes.clear();
       ships.clear();
       pickups.clear();
       blasts.clear();
-      shaking = 0;
+      wrecks = [];
+      shaking = punch = roll = wind = 0;
     },
     hear(events) {
       shaking *= 0.86;
+      punch *= 0.86;
+      roll *= 0.9;
       for (const e of events) {
         const x = e.x * K;
         const z = e.y * K;
         switch (e.kind) {
-          case "boom":
+          case "boom": {
             // Feathers, and the rest.
-            fx.burst(x, 0.2, z, 7, "#f3f1ea", 0.07, 22, 0.05, 0.001);
-            fx.burst(x, 0.2, z, 5, MUCK, 0.06, 20, 0.06, 0.002);
-            fx.ring(x, 0.1, z, 0.08, 0.026, 12, "#ffd9a0");
+            const f = foeAt(x, z, 0.5);
+            if (f) (f.doom = 1), (f.doomed = 0);
+            fx.blast(x, 0.25, z, 1.15, 2);
+            fx.shower(x, 0.25, z, 16, "#ffd27a", 0.09, 22, 0.028, 0.002, 6);
+            debris(f?.kind ?? "drone", f?.tone ?? "#f3f1ea", x, z, 1);
+            shaking = Math.max(shaking, 0.022);
+            punch = Math.max(punch, 0.05);
             break;
-          case "big-boom":
-            fx.burst(x, 0.2, z, 18, "#ff8a3d", 0.11, 34, 0.07, 0.001);
-            fx.burst(x, 0.2, z, 14, MUCK, 0.09, 36, 0.08, 0.002);
-            fx.ring(x, 0.1, z, 0.12, 0.046, 18, "#fff0c8");
-            shaking = Math.max(shaking, 0.04);
+          }
+          case "big-boom": {
+            const f = foeAt(x, z, 0.6);
+            if (f) (f.doom = 2), (f.doomed = 0);
+            fx.blast(x, 0.25, z, 2.3, 5);
+            fx.shower(x, 0.25, z, 60, "#ffb347", 0.14, 34, 0.035, 0.002, 7);
+            fx.shower(x, 0.25, z, 24, "#fff6dc", 0.19, 22, 0.025, 0.001, 9);
+            debris(f?.kind ?? "gunship", f?.tone ?? "#ff9f43", x, z, 1);
+            shaking = Math.max(shaking, 0.075);
+            punch = Math.max(punch, 0.2);
             break;
-          case "boss-down":
-            fx.burst(x, 0.3, z, 80, "#ffd166", 0.17, 60, 0.08, 0.001);
-            fx.burst(x, 0.3, z, 80, MUCK, 0.14, 70, 0.1, 0.002);
-            fx.burst(x, 0.3, z, 30, "#9aa3b2", 0.12, 70, 0.09, 0.002);
-            fx.ring(x, 0.1, z, 0.2, 0.09, 40, "#ffffff");
-            shaking = 0.16;
+          }
+          case "boss-down": {
+            // It has hit the fan for the last time. This is only the first of it: see the wreck.
+            const f = foeAt(x, z, 1.2);
+            if (f) (f.doom = 3), (f.doomed = 0);
+            fx.blast(x, 0.3, z, 3.2, 8);
+            fx.shower(x, 0.3, z, 160, "#ffd166", 0.2, 60, 0.04, 0.002, 8);
+            fx.shower(x, 0.3, z, 80, "#fff6dc", 0.27, 36, 0.03, 0.001, 10);
+            fx.ring(x, 0.25, z, 0.2, 0.09, 40, "#ffffff");
+            debris("boss", f?.tone ?? "#ff3355", x, z, 0.5);
+            fx.wave(x, 0.25, z, 6, 1.5, 40);
+            shaking = 0.18;
+            punch = 0.5;
+            roll = (Math.random() < 0.5 ? -1 : 1) * 0.035;
+            wind = 0;
             break;
+          }
           case "down":
-            fx.burst(x, 0.2, z, 36, "#9fe3ff", 0.12, 40, 0.07, 0.001);
-            fx.ring(x, 0.1, z, 0.1, 0.06, 22, "#9fe3ff");
-            shaking = 0.09;
+            // A plunger lost: water everywhere.
+            fx.blast(x, 0.3, z, 2.2, 4);
+            fx.shower(x, 0.3, z, 90, "#9fe3ff", 0.16, 40, 0.035, 0.0015, 7);
+            fx.ring(x, 0.25, z, 0.1, 0.06, 22, "#9fe3ff");
+            fx.scraps(x, 0.3, z, 14, "#e9edf5", 0.07, 70, 0.16, 0.02, 0.07, 0.004);
+            fx.scraps(x, 0.3, z, 3, "#c8372d", 0.06, 70, 0.1, 0.1, 0.1, 0.004);
+            shaking = 0.13;
+            punch = Math.max(punch, 0.3);
+            roll = (Math.random() < 0.5 ? -1 : 1) * 0.02;
             break;
           case "bomb":
-            // The flush.
-            fx.ring(x, 0.1, z, 0.2, 0.17, 50, "#9fe3ff");
-            fx.ring(x, 0.1, z, 0.1, 0.12, 50, "#ffffff");
-            fx.burst(x, 0.2, z, 40, "#9fe3ff", 0.16, 40, 0.06, 0);
-            shaking = 0.06;
+            // The flush: it all goes round and away.
+            fx.ring(x, 0.25, z, 0.2, 0.17, 50, "#9fe3ff");
+            fx.ring(x, 0.25, z, 0.1, 0.12, 50, "#ffffff");
+            fx.ring(x, 0.25, z, 0.05, 0.07, 50, "#4cc9ff");
+            fx.swirl(x, 0.25, z, 260, "#9fe3ff", 0.16, 60, 0.04);
+            fx.swirl(x, 0.25, z, 90, "#ffffff", 0.22, 40, 0.03);
+            fx.puff(x, 0.3, z, "flash", "#bfe9ff", 1.1, 9, 0, 0, 0, 0.12);
+            fx.glow(x, 0.9, z, "#8fdcff", 70, 34, 12);
+            fx.wave(x, 0.25, z, 7.5, 1.6, 46);
+            shaking = 0.09;
+            punch = Math.max(punch, 0.28);
             break;
           case "fizz":
-            fx.burst(x, 0.2, z, 1, "#bfe9ff", 0.02, 12, 0.05, 0);
+            fx.shower(x, 0.25, z, 3, "#bfe9ff", 0.045, 14, 0.022, 0, 3);
             break;
-          case "hit":
-            fx.burst(x, 0.25, z, 2, "#9fe3ff", 0.04, 8, 0.035, 0);
+          case "hit": {
+            const f = foeAt(x, z, 0.3);
+            if (f) f.pop = 1;
+            fx.shower(x, 0.28, z, 3, "#bfe9ff", 0.06, 9, 0.02, 0.001, 4);
             break;
+          }
           case "graze":
-            fx.burst(x, 0.3, z, 2, "#ffffff", 0.05, 10, 0.03, 0);
+            fx.shower(x, 0.3, z, 5, "#ffffff", 0.08, 10, 0.02, 0, 6);
+            break;
+          case "shoot":
+            // Spray off the nose.
+            for (let i = 0; i < 2; i++) fx.spark(x + (Math.random() - 0.5) * 0.1, 0.3, z - 0.25, (Math.random() - 0.5) * 0.03, Math.random() * 0.01, -0.03 - Math.random() * 0.03, "#bfe9ff", 7, 0.018, 0, 4);
+            break;
+          case "medal":
+          case "power":
+          case "bomb-up":
+            fx.shower(x, 0.35, z, e.kind === "medal" ? 8 : 22, e.kind === "medal" ? "#ffd166" : "#9fe3ff", 0.06, 18, 0.022, 0.001, 4);
+            if (e.kind !== "medal") fx.ring(x, 0.3, z, 0.06, 0.03, 14, "#ffffff");
+            break;
+          case "extend":
+          case "perfect":
+            fx.shower(x, 0.35, z, 60, "#ffd166", 0.12, 40, 0.03, 0.001, 6);
+            fx.ring(x, 0.3, z, 0.1, 0.06, 24, "#ffd166");
             break;
           case "boss":
-            strike = 1;
+            // It is about to hit the fan: the sky says so.
+            bolt(-0.8, FH * 0.25);
+            bolt(FW + 0.8, FH * 0.4);
+            bolt(FW * 0.5, -1.5);
+            shaking = Math.max(shaking, 0.07);
+            wind = 1;
             break;
         }
       }
     },
-    show({ view, frame, still }) {
-      // The storm goes by.
-      if (!still) {
-        town.offset.y = (frame * 0.0012) % 1;
+    show({ view, frame, still: calm }) {
+      const dt = Math.max(0, Math.min(3, frame - lastFrame));
+      lastFrame = frame;
+      if (!view.boss) wind *= 0.97;
+      else wind = Math.min(1, wind + 0.02);
+      // The storm goes by, and faster with the fan on.
+      if (!calm) {
+        run += dt * (0.034 + wind * 0.03);
+        town.offset.y = (run / (GROUND_DEEP / TILES)) % 1;
+        lots.forEach((lot, i) => {
+          m4.compose(pos.set(lot.x, DEEP, Z0 + ((lot.z + run) % SPAN)), q.identity(), size.set(lot.w, lot.h, lot.d));
+          blocks.setMatrixAt(i, m4);
+        });
+        blocks.instanceMatrix.needsUpdate = true;
         for (const c of clouds) {
-          c.group.position.z += c.speed;
+          c.group.position.z += c.speed * (1 + wind);
           if (c.group.position.z > FH + 7) c.group.position.z = -9;
+        }
+        for (const rag of rags) {
+          rag.position.z += 0.2 + wind * 0.14;
+          if (rag.position.z > FH + 8) rag.position.set(Math.random() * FW, 1.5 + Math.random() * 1.3, -8);
         }
         let k = 0;
         for (const d of rainAt) {
           d[1] -= 0.34;
-          d[2] += 0.1;
+          d[2] += 0.1 + wind * 0.22;
           if (d[1] < -6) {
             d[1] = 3;
             d[2] = -4 + Math.random() * (FH + 8);
@@ -1295,21 +1653,31 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           drops[k++] = d[2];
           drops[k++] = d[0];
           drops[k++] = d[1] + 0.42;
-          drops[k++] = d[2] - 0.12;
+          drops[k++] = d[2] - 0.12 - wind * 0.26;
         }
         rain.geometry.getAttribute("position").needsUpdate = true;
-        // Lightning, now and then: the clouds light up from inside for a moment.
+        // Lightning, now and then: a bolt somewhere off to the side, and the clouds lit from inside for a moment.
         if (frame > nextStrike) {
-          strike = 1;
-          nextStrike = frame + 240 + Math.random() * 520;
+          bolt(Math.random() < 0.5 ? -1 - Math.random() * 3 : FW + 1 + Math.random() * 3, Math.random() * FH * 0.7);
+          nextStrike = frame + (view.boss ? 90 : 220) + Math.random() * (view.boss ? 160 : 480);
         }
         strike *= 0.86;
         cloudStuff.emissiveIntensity = strike * (0.6 + Math.random() * 0.4);
-        sky.intensity = 1.35 + strike * 1.6;
+        sky.intensity = 1.2 + strike * 1.6;
+      } else if (!placed) {
+        // Standing still: the town is put where it is, once.
+        lots.forEach((lot, i) => {
+          m4.compose(pos.set(lot.x, DEEP, Z0 + (lot.z % SPAN)), q.identity(), size.set(lot.w, lot.h, lot.d));
+          blocks.setMatrixAt(i, m4);
+        });
+        blocks.instanceMatrix.needsUpdate = true;
       }
+      placed = true;
 
       let bullets = 0;
       let shots = 0;
+      let flown = 0;
+      let leaning = 0;
       const seen = new Set<number>();
       for (const t of view.things) {
         const x = t.x * K;
@@ -1317,7 +1685,7 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         if (t.kind === "bullet") {
           if (bullets >= MAXB) continue;
           const r = t.r * K * 1.15;
-          q.setFromAxisAngle(UP, t.id * 1.7 + (still ? 0 : frame * 0.05));
+          q.setFromAxisAngle(UP, t.id * 1.7 + (calm ? 0 : frame * 0.05));
           m4.compose(pos.set(x, 0.22, z), q, size.set(r, r, r));
           droppings.setMatrixAt(bullets, m4);
           const h = t.r * K * 2.1;
@@ -1343,24 +1711,40 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           // It banks into a turn.
           ship.bank += (Math.max(-1, Math.min(1, (t.x - ship.lastX) / 70)) - ship.bank) * 0.25;
           ship.lastX = t.x;
-          ship.group.position.set(x, 0.3, z);
-          ship.group.rotation.z = -ship.bank * 0.6;
+          ship.group.position.set(x, 0.3 + (calm ? 0 : Math.sin(frame / 14 + t.id) * 0.02), z);
+          ship.group.rotation.z = -ship.bank * 0.75;
+          ship.group.rotation.x = calm ? 0 : Math.sin(frame / 19 + t.id) * 0.04;
           ship.group.visible = !(t.ghost && frame % 6 < 3);
           ship.flame.scale.set(1, 1, 0.7 + (frame % 5) * 0.14);
           const core = ((t.core ?? 40) / t.r) * (1.5 + 0.25 * Math.sin(frame / 5));
           ship.core.scale.setScalar(core);
+          flown++;
+          leaning += (t.x / (FW / K)) * 2 - 1;
+          if (!calm && dt > 0 && ship.group.visible) {
+            const reach = t.r * K * 1.3;
+            // What it leaves behind it: fire from the tail, and in a hard turn the wet air off its wingtips.
+            fx.spark(x + (Math.random() - 0.5) * 0.04, 0.3, z + reach * 1.15, (Math.random() - 0.5) * 0.008, 0, 0.05 + Math.random() * 0.03, "#ffb347", 9, 0.02, 0, 3);
+            if (Math.abs(ship.bank) > 0.45) for (const side of [-1, 1]) fx.spark(x + side * reach * 0.95, 0.3 - side * ship.bank * 0.06, z + reach * 0.25, 0, 0, 0.07, "#cfe6ff", 12, 0.012, 0, 6);
+          }
         } else if (t.kind === "blast") {
           seen.add(t.id);
           let ring = blasts.get(t.id);
           if (!ring) {
-            ring = new Mesh(new TorusGeometry(1, 0.035, 8, 64).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: "#bfe9ff", transparent: true, blending: AdditiveBlending, depthWrite: false }));
+            ring = new Mesh(new TorusGeometry(1, 0.035, 8, 64).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color("#bfe9ff").multiplyScalar(bright), transparent: true, blending: AdditiveBlending, depthWrite: false }));
             blasts.set(t.id, ring);
             live.add(ring);
           }
+          const r = t.r * K;
           ring.position.set(x, 0.25, z);
-          ring.scale.set(t.r * K, 3, t.r * K);
+          ring.scale.set(r, 3, r);
           ring.rotation.y = frame * 0.4;
           (ring.material as MeshBasicMaterial).opacity = Math.max(0, 0.9 - t.r / 12000);
+          // Water going round with it as it goes out.
+          if (!calm && dt > 0)
+            for (let i = 0; i < 8; i++) {
+              const a = Math.random() * Math.PI * 2;
+              fx.spark(x + Math.cos(a) * r, 0.25, z + Math.sin(a) * r, -Math.sin(a) * 0.07, 0.01, Math.cos(a) * 0.07, "#9fe3ff", 12, 0.03, 0.0005, 5);
+            }
         } else if (t.kind.startsWith("drop:")) {
           seen.add(t.id);
           const kind = t.kind.slice(5);
@@ -1370,29 +1754,52 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             pickups.set(t.id, drop);
             live.add(drop.group);
           }
-          drop.group.position.set(x, 0.35 + (still ? 0 : Math.sin(frame / 8 + t.id) * 0.04), z);
+          drop.group.position.set(x, 0.35 + (calm ? 0 : Math.sin(frame / 8 + t.id) * 0.04), z);
           const turn = drop.group.getObjectByName("turn");
-          if (turn && !still) turn.rotation.y = frame / 12 + t.id;
+          if (turn && !calm) turn.rotation.y = frame / 12 + t.id;
         } else if (t.kind.startsWith("foe:")) {
           seen.add(t.id);
           const kind = t.kind.slice(4);
           let foe = foes.get(t.id);
           if (!foe || foe.kind !== kind) {
             if (foe) scrap(foe.group);
-            foe = foeModel(kind, toneOf(t.tone));
+            foe = { ...foeModel(kind, toneOf(t.tone)), tone: toneOf(t.tone), x, z, r: t.r * K, vx: 0, vz: 0, lean: 0, pop: 0, doom: 0, doomed: 0 };
             foes.set(t.id, foe);
             live.add(foe.group);
           }
-          foe.group.position.set(x, kind === "boss" || kind === "carrier" ? 0.1 : 0.25, z);
-          foe.group.scale.setScalar(t.r * K * (kind === "boss" ? 1 : kind === "carrier" ? 0.95 : 1.05));
+          if (dt > 0) {
+            foe.vx += ((x - foe.x) / dt - foe.vx) * 0.3;
+            foe.vz += ((z - foe.z) / dt - foe.vz) * 0.3;
+          }
+          foe.x = x;
+          foe.z = z;
+          foe.r = t.r * K;
+          const big = kind === "boss" || kind === "carrier";
+          // Each rides the air a little differently, and jumps when it is hit.
+          foe.pop *= 0.8;
+          foe.lean += (Math.max(-1, Math.min(1, foe.vx * 28)) - foe.lean) * 0.2;
+          foe.group.position.set(x, (big ? 0.1 : 0.25) + (calm ? 0 : Math.sin(frame / 17 + t.id * 2.3) * 0.045), z);
+          foe.group.scale.setScalar(t.r * K * (kind === "boss" ? 1 : kind === "carrier" ? 0.95 : 1.05) * (1 + foe.pop * 0.14));
           // A gull points where it dives; the rest face down the screen.
           foe.group.rotation.y = kind === "dart" && t.angle !== undefined ? Math.PI / 2 - (t.angle / 18000) * Math.PI : 0;
-          if (!still) {
-            const rate = kind === "boss" ? 0.5 : kind === "spinner" ? 0.07 : 0.9;
+          if (!calm) {
+            const rate = kind === "boss" ? 0.5 + (1 - (t.health ?? 1000) / 1000) * 0.5 : kind === "spinner" ? 0.07 : 0.9;
             for (const s of foe.spin) s.rotation.y = frame * rate + t.id;
             const beat = Math.sin(frame / (kind === "dart" ? 3 : 2.2) + t.id);
             for (const w of foe.flap) w.rotation.z = (w.userData.side as number) * beat * (kind === "dart" ? 0.25 : 0.7);
-            if (kind === "gunship" || kind === "carrier") foe.group.rotation.z = Math.sin(frame / 22 + t.id) * 0.08;
+            // It banks the way it is going, and rocks when it is hit.
+            foe.group.rotation.z = (kind === "gunship" || kind === "carrier" ? Math.sin(frame / 22 + t.id) * 0.08 : 0) - (kind === "boss" || kind === "dart" ? 0 : foe.lean * 0.5) + foe.pop * 0.22 * Math.sin(frame * 1.9);
+            foe.group.rotation.x = kind === "boss" ? Math.sin(frame / 31) * 0.1 + foe.pop * 0.1 : 0;
+            // Something badly hurt smokes, and then burns.
+            const health = t.health ?? 1000;
+            if (dt > 0 && health < 500 && frame % (health < 250 ? 3 : 6) === 0) {
+              const a = Math.random() * Math.PI * 2;
+              const far = Math.random() * foe.r * 0.7;
+              const sx = x + Math.cos(a) * far;
+              const sz = z + Math.sin(a) * far;
+              fx.puff(sx, 0.4, sz, "smoke", "#3d3a37", 0.16 + foe.r * 0.25, 34, 0, 0.012, 0.02, 0.006);
+              if (health < 250) fx.puff(sx, 0.38, sz, "fire", "#ffb347", 0.12 + foe.r * 0.14, 14, 0, 0.012, 0.012, 0.002);
+            }
           }
         }
       }
@@ -1402,7 +1809,15 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         m.instanceMatrix.needsUpdate = true;
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
       }
-      for (const [id, f] of foes) if (!seen.has(id)) (scrap(f.group), foes.delete(id));
+      lean += ((flown && !calm ? leaning / flown : 0) - lean) * 0.05;
+      for (const [id, f] of foes) {
+        if (f.doom && ++f.doomed > 12) f.doom = 0;
+        if (seen.has(id)) continue;
+        // Shot down, it falls; flown off the field, it is only gone.
+        if (f.doom) fall(f, id);
+        else scrap(f.group);
+        foes.delete(id);
+      }
       for (const [id, s] of ships) if (!seen.has(id)) (scrap(s.group), ships.delete(id));
       for (const [id, p] of pickups) if (!seen.has(id)) (scrap(p.group), pickups.delete(id));
       for (const [id, b] of blasts)
@@ -1411,6 +1826,60 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           scrap(b);
           blasts.delete(id);
         }
+
+      // What has been shot down, on its way to the town.
+      for (let step = 0; step < dt; step++)
+        wrecks = wrecks.filter((w) => {
+          w.age++;
+          if (w.fuse > 0) {
+            // The fan, coming apart where it is: a bang somewhere on it every few ticks, and it shakes.
+            w.fuse--;
+            w.group.position.set(w.x + (Math.random() - 0.5) * 0.08, w.y, w.z + (Math.random() - 0.5) * 0.08);
+            w.group.rotation.z += (Math.random() - 0.5) * 0.12;
+            if (w.fuse % 7 === 0) {
+              const a = Math.random() * Math.PI * 2;
+              const far = Math.random() * w.r * 0.9;
+              fx.blast(w.x + Math.cos(a) * far, 0.3, w.z + Math.sin(a) * far, 1.5 + Math.random() * 1.0, 3);
+              fx.shower(w.x + Math.cos(a) * far, 0.3, w.z + Math.sin(a) * far, 26, "#ffd27a", 0.14, 28, 0.03, 0.002, 7);
+              debris("boss", "#9aa3b2", w.x + Math.cos(a) * far, w.z + Math.sin(a) * far, 0.12);
+              shaking = Math.max(shaking, 0.08);
+              punch = Math.max(punch, 0.12);
+            }
+            if (w.fuse === 0) {
+              // And then all of it at once.
+              fx.blast(w.x, 0.3, w.z, 3.8, 10);
+              fx.shower(w.x, 0.3, w.z, 240, "#ffd166", 0.24, 70, 0.045, 0.002, 9);
+              fx.shower(w.x, 0.3, w.z, 120, "#ffffff", 0.32, 40, 0.03, 0.001, 12);
+              debris("boss", "#ff3355", w.x, w.z, 1);
+              fx.wave(w.x, 0.25, w.z, 9, 1.8, 50);
+              fx.glow(w.x, 1, w.z, "#ffd9a0", 110, 40, 14);
+              shaking = 0.22;
+              punch = 0.6;
+              roll = -roll || 0.04;
+              w.vy = 0.05;
+              w.spin *= 2.2;
+            }
+            return true;
+          }
+          w.vy -= 0.0042;
+          w.x += w.vx;
+          w.y += w.vy;
+          w.z += w.vz;
+          w.vx *= 0.985;
+          w.group.position.set(w.x, w.y, w.z);
+          w.group.rotateOnAxis(w.axis, w.spin);
+          if (w.burns && w.age % 2 === 0) fx.puff(w.x, w.y, w.z, "fire", "#ffb347", 0.1 + w.r * 0.35, 12, 0, 0.01, -0.01, 0.004);
+          if (w.age % (w.burns ? 3 : 5) === 0) fx.puff(w.x, w.y + 0.05, w.z, "smoke", w.burns ? "#3d3a37" : "#8791a6", 0.1 + w.r * (w.burns ? 0.4 : 0.2), w.burns ? 40 : 22, 0, 0.006, 0, 0.007);
+          if (w.y > DEEP + 0.6 && w.age < 260) return true;
+          // It comes down on somebody's roof.
+          if (w.burns) {
+            fx.puff(w.x, DEEP + 0.8, w.z, "flash", "#ffd9a0", 1.2 + w.r * 2, 9, 0, 0, 0.03, 0.1);
+            fx.glow(w.x, DEEP + 1.5, w.z, "#ffb46a", 50 + w.r * 60, 22, 9);
+            fx.shower(w.x, DEEP + 0.6, w.z, 18, "#ffb347", 0.1, 26, 0.05, 0.003, 5);
+          }
+          scrap(w.group);
+          return false;
+        });
     },
   };
 }
@@ -1640,7 +2109,16 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
   const FH = field.height * K;
   const scene = new Scene();
   const camera = new PerspectiveCamera(30, FW / FH, 0.5, 120);
-  const fx = effects(scene);
+  // Shitstorm's picture is finished the way Over the Hill's is (finish3d.ts), so its fire is brighter than white and glows.
+  let finish: Finish3d | null = null;
+  if (game === "skyfire") {
+    try {
+      finish = finish3d(renderer);
+    } catch {
+      finish = null;
+    }
+  }
+  const fx = game === "skyfire" ? effects(scene, { sparks: 2600, hot: finish ? 2.4 : 1, lights: 4, chunks: 520, waves: !!finish, floor: false }) : effects(scene);
   let world: World;
   if (game === "bulwark") {
     renderer.toneMapping = ACESFilmicToneMapping;
@@ -1648,7 +2126,7 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFSoftShadowMap;
     world = bulwarkWorld(scene, fx, FW, FH);
-  } else if (game === "skyfire") world = skyfireWorld(scene, fx, FW, FH);
+  } else if (game === "skyfire") world = skyfireWorld(scene, fx, FW, FH, !!finish);
   else if (game === "chipstack") {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
@@ -1689,8 +2167,10 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
     }
   }
 
-  /** Where the camera stands when nothing is shaking it. */
+  /** Where the camera stands when the whole field is squarely in the picture, and where it stands just now (a world may lean it). */
   const home = new Vector3();
+  const stand = new Vector3();
+  const face = new Quaternion();
   const aim = new Vector3();
   const v = new Vector3();
   let fitted = "";
@@ -1721,18 +2201,41 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
       cz -= (((top + bottom) / 2) * far * Math.tan((camera.fov * Math.PI) / 360)) / Math.cos(world.tilt) * 0.6;
     }
     home.copy(camera.position);
+    stand.copy(home);
+    face.copy(camera.quaternion);
   }
 
   let size = "";
+  // A machine that can't keep up is asked for less: first fewer pixels, then the picture as it is
+  // drawn, unfinished. `?lush` in the address keeps all of it whatever the pace, for looking at it.
+  let thrift = 0;
+  const lush = /[?&]lush\b/.test(location.search);
+  let lastAt = 0;
+  let counted = 0;
+  let late = 0;
   const api: Arcade3d = {
     render(frame) {
       if (lost) return false;
       const { width, height, dpr } = frame;
       if (!width || !height) return false;
-      const next = `${width}|${height}|${dpr}`;
+      if (finish && !lush && thrift < 2) {
+        const now = performance.now();
+        const gap = now - lastAt;
+        lastAt = now;
+        // A frame that took longer than 26ms is late; a gap of more than a tenth of a second is the page having been away.
+        if (gap < 120) {
+          counted++;
+          if (gap > 26) late++;
+          if (counted >= 150) {
+            if (late > 90) thrift++;
+            counted = late = 0;
+          }
+        }
+      }
+      const next = `${width}|${height}|${dpr}|${thrift}`;
       if (next !== size) {
         size = next;
-        renderer.setPixelRatio(dpr);
+        renderer.setPixelRatio(thrift ? Math.max(1, dpr * 0.7) : dpr);
         renderer.setSize(width, height, false);
       }
       const aspect = width / height;
@@ -1746,9 +2249,14 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
         const sway = frame.still ? 0 : lookMotion();
         const shake = sway === 0 ? 0 : world.shake() * sway;
         camera.position.copy(home);
+        camera.lookAt(aim);
+        if (sway > 0) world.pose?.(camera, aim, frame);
+        stand.copy(camera.position);
+        face.copy(camera.quaternion);
         if (shake > 0.002) camera.position.add(v.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
         camera.updateMatrixWorld();
-        renderer.render(scene, camera);
+        if (finish && thrift < 2) finish.render(scene, camera, fx.waves, world.flash?.() ?? NO_FLASH, sway === 0);
+        else renderer.render(scene, camera);
         if (!proved) {
           proved = true;
           if (!drew()) {
@@ -1774,16 +2282,18 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
     },
     pick(u, w) {
       // The ray through that point of the picture, met with the ground.
-      camera.position.copy(home);
+      camera.position.copy(stand);
+      camera.quaternion.copy(face);
       camera.updateMatrixWorld();
-      v.set(u * 2 - 1, 1 - w * 2, 0.5).unproject(camera).sub(home).normalize();
+      v.set(u * 2 - 1, 1 - w * 2, 0.5).unproject(camera).sub(stand).normalize();
       if (v.y > -1e-4) return null;
-      const t = -home.y / v.y;
-      return [(home.x + v.x * t) / K, (home.z + v.z * t) / K];
+      const t = -stand.y / v.y;
+      return [(stand.x + v.x * t) / K, (stand.z + v.z * t) / K];
     },
     project(x, y, lift = 0) {
       const at = camera.position.clone();
-      camera.position.copy(home);
+      camera.position.copy(stand);
+      camera.quaternion.copy(face);
       camera.updateMatrixWorld();
       v.set(x * K, lift * K, y * K).project(camera);
       camera.position.copy(at);
@@ -1792,6 +2302,7 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
     dispose() {
       world.reset();
       fx.release();
+      finish?.dispose();
       renderer.dispose();
     },
   };
