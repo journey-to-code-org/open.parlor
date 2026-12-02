@@ -11,8 +11,14 @@ import dumpsterGround from "./art/dumpster-ground.jpg";
 import dumpsterHorizon from "./art/dumpster-horizon.jpg";
 import gridlockGround from "./art/gridlock-ground.jpg";
 import gridlockHorizon from "./art/gridlock-horizon.jpg";
+import canister from "./art/hazard-canister.webp";
+import commuter from "./art/hazard-commuter.webp";
+import firewall from "./art/hazard-firewall.webp";
+import skimmer from "./art/hazard-skimmer.webp";
 import espresso from "./art/pickup-espresso.webp";
 import plunger from "./art/pickup-plunger.webp";
+import tape from "./art/pickup-tape.webp";
+import umbrella from "./art/pickup-umbrella.webp";
 import serverGround from "./art/server-ground.jpg";
 import serverHorizon from "./art/server-horizon.jpg";
 import sewageGround from "./art/sewage-ground.jpg";
@@ -59,7 +65,18 @@ export const BOSS_ART: Partial<Record<string, { src: string; shape: number; turn
   apocalypse: { src: bossEye, shape: 1, turns: true },
 };
 /** What is picked up, where there is a picture of it: a plunger of gold is a flush, a triple espresso more guns. */
-export const DROP_ART: Partial<Record<string, string>> = { bomb: plunger, power: espresso };
+export const DROP_ART: Partial<Record<string, string>> = { bomb: plunger, power: espresso, tape, shield: umbrella };
+/**
+ * What a stage throws in (open.games 0.1.46), each a picture: how wide it is for its height, and how
+ * big it is drawn for the size the game says it is. The wall of fire's picture stands on end, and is
+ * laid on its side: its pieces come in a row across the field, and make one line.
+ */
+export const HAZARD_ART: Partial<Record<string, { src: string; shape: number; size: number; onSide?: boolean; words: string }>> = {
+  commuter: { src: commuter, shape: 1, size: 3.3, words: "Traffic!" },
+  skimmer: { src: skimmer, shape: 192 / 150, size: 2.8, words: "Sludge!" },
+  canister: { src: canister, shape: 1, size: 2.7, words: "Don't shoot the cans!" },
+  firewall: { src: firewall, shape: 189 / 256, size: 2.5, onSide: true, words: "Firewall! Find the gap" },
+};
 
 /** The recorded sounds, by what they are for. */
 export const STORM_SOUNDS = { bossRoar, comboUp, emp, drain, explodeBoss, explodeSmall, gameOver, hull, alarm, overdrive, pause, pickup, plasma, shoot, railgun, spread, shieldHit, recharge, lock, dash, start, fanfare, flyby } as const;

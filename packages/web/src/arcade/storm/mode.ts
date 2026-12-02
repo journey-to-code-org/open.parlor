@@ -64,6 +64,7 @@ export function readStormMode(over: unknown): StormMode | null {
   set(tuning, "toughness", waves.toughness);
   set(tuning, "fireRate", waves.fireRate);
   set(tuning, "ramp", waves.ramp);
+  set(tuning, "hazards", waves.hazards);
   set(tuning, "bossEvery", boss.every);
   set(tuning, "bossHealth", boss.health);
   set(tuning, "bossStays", boss.stays);

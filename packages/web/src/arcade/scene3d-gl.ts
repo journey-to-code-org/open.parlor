@@ -68,7 +68,7 @@ import type { ArcadeBuild, ArcadeEvent, ArcadeGameId, ArcadeThing, ArcadeView } 
 import type { Arcade3d, ArcadeFrame3d } from "./scene3d";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
-import { BOSS_ART, DROP_ART, PLACE_ART } from "./storm/assets";
+import { BOSS_ART, DROP_ART, HAZARD_ART, PLACE_ART } from "./storm/assets";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
 import { CANYON, PLACES, stormPlace, type StormPlace } from "./storm/place";
@@ -1180,6 +1180,17 @@ function foeModel(kind: string, colour: string, art?: { src: string; shape: numb
       put(g, rotor, side * 0.8, 0.75, -0.2);
       spin.push(rotor);
     }
+  } else if (HAZARD_ART[kind]) {
+    // What a stage throws in: its picture, lying face up.
+    const { src, shape, size, onSide } = HAZARD_ART[kind]!;
+    const wide = onSide ? size : shape >= 1 ? size : size * shape;
+    const deep = onSide ? size * shape : wide / shape;
+    const plane = new PlaneGeometry(onSide ? deep : wide, onSide ? wide : deep);
+    if (onSide) plane.rotateZ(Math.PI / 2);
+    const card = new Mesh(plane.rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: picture(src), transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false, fog: false, ...(onSide ? { blending: AdditiveBlending } : {}) }));
+    card.position.y = 0.3;
+    if (!onSide) card.rotation.x = 0.3;
+    g.add(card);
   } else if (kind === "boss" && art) {
     const wide = art.shape >= 1 ? 3.3 : 3.3 * art.shape;
     const card = new Mesh(new PlaneGeometry(wide, wide / art.shape).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: picture(art.src), transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false, fog: false }));
@@ -1871,6 +1882,22 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
             fx.shower(x, 0.25, z, 36, "#ff8ad8", 0.13, 26, 0.03, 0.001, 7);
             fx.ring(x, 0.25, z, 0.08, 0.05, 16, "#ff8ad8");
             break;
+          case "burst":
+            // A canister going off, and what is near it with it.
+            fx.shower(x, 0.35, z, 40, "#ff9f43", 0.12, 24, 0.03, 0.002, 6);
+            fx.ring(x, 0.3, z, 0.1, 0.09, 16, "#ffd166");
+            fx.wave(x, 0.25, z, (e.amount ?? 900) * K * 1.4, 1.2, 22);
+            break;
+          case "shield":
+            fx.ring(x, 0.3, z, 0.5, -0.03, 14, "#7fe9ff");
+            break;
+          case "shield-down":
+            fx.shower(x, 0.35, z, 26, "#7fe9ff", 0.1, 20, 0.025, 0.001, 5);
+            fx.ring(x, 0.3, z, 0.08, 0.06, 16, "#7fe9ff");
+            break;
+          case "repair":
+            fx.shower(x, 0.35, z, 14, "#e8eef5", 0.06, 20, 0.022, 0.001, 4);
+            break;
           case "implode": {
             // A well going: everything round it is drawn into where it was, and then there is nothing.
             const far = (e.amount ?? 1700) * K;
@@ -2016,6 +2043,19 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
             fx.spark(x + (Math.random() - 0.5) * 0.04, 0.3, z + reach * 1.15, (Math.random() - 0.5) * 0.008, 0, 0.05 + Math.random() * 0.03, "#ffb347", 9, 0.02, 0, 3);
             if (Math.abs(ship.bank) > 0.45) for (const side of [-1, 1]) fx.spark(x + side * reach * 0.95, 0.3 - side * ship.bank * 0.06, z + reach * 0.25, 0, 0, 0.07, "#cfe6ff", 12, 0.012, 0, 6);
           }
+        } else if (t.kind === "shield") {
+          // An umbrella up: a dome of light over the ship that has it.
+          seen.add(t.id);
+          let dome = blasts.get(t.id);
+          if (!dome) {
+            dome = new Mesh(new SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), new MeshBasicMaterial({ color: new Color("#7fe9ff"), transparent: true, opacity: 0.22, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false }));
+            blasts.set(t.id, dome);
+            live.add(dome);
+          }
+          const r = t.r * K;
+          dome.position.set(x, 0.05, z);
+          dome.scale.set(r, r * 0.9, r);
+          (dome.material as MeshBasicMaterial).opacity = 0.2 + (calm ? 0 : 0.06 * Math.sin(frame / 7));
         } else if (t.kind === "blast") {
           seen.add(t.id);
           let ring = blasts.get(t.id);

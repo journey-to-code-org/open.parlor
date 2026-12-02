@@ -7,7 +7,7 @@ import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { paintRoad } from "./road";
 import { blip, crash, notes, loadSamples, sample } from "./sounds";
-import { BOSS_ART, DROP_ART, STORM_SOUNDS, type StormSound } from "./storm/assets";
+import { BOSS_ART, DROP_ART, HAZARD_ART, STORM_SOUNDS, type StormSound } from "./storm/assets";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook, type SoundRole } from "./storm/mode";
@@ -633,6 +633,32 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ring(e.x, e.y, 60, 40, 14, "#ff8ad8");
             if (!quiet) sfx("shieldHit", 0.32, { rate: 1.15, jitter: 0.08, pan: side(e.x) });
             break;
+          case "hazard": {
+            // What the stage throws in: the alarm, and a word for it.
+            const what = HAZARD_ART[e.text ?? ""];
+            if (!quiet) sfx("alarm", 0.3, { jitter: 0, gap: 0.6 });
+            if (what && words.length < 40) words.push({ x: FW / 2, y: FH * 0.3, text: what.words.toUpperCase(), life: 110, max: 110, big: true, colour: "#ff8a8a" });
+            break;
+          }
+          case "burst":
+            ring(e.x, e.y, 120, (e.amount ?? 900) / 14, 14, "#ffd166");
+            burst(e.x, e.y, 34, "#ff9f43", 170, 26);
+            shake = Math.max(shake, 12);
+            if (!quiet) sfx("explodeBoss", 0.3, { rate: 1.5, jitter: 0.06, pan: side(e.x) });
+            break;
+          case "shield":
+            ring(e.x, e.y, 520, -18, 14, "#7fe9ff");
+            if (!quiet) sfx("recharge", 0.35, { jitter: 0, pan: side(e.x) });
+            break;
+          case "shield-down":
+            ring(e.x, e.y, 200, 40, 16, "#7fe9ff");
+            burst(e.x, e.y, 22, "#7fe9ff", 150, 22);
+            flash = Math.max(flash, 0.2);
+            if (!quiet) sfx("shieldHit", 0.5, { rate: 0.8, jitter: 0, pan: side(e.x) });
+            break;
+          case "repair":
+            if (!quiet) sfx("comboUp", 0.35, { jitter: 0 });
+            break;
           case "implode":
             // A well going, and the bullets round it with it.
             ring(e.x, e.y, e.amount ?? 1700, -((e.amount ?? 1700) / 22), 20, "#c9a0ff");
@@ -762,7 +788,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         }
         // Someone else's refusal is theirs to read.
         if (e.kind === "nope" && e.seat !== me) continue;
-        if (e.text && words.length < 40 && e.kind !== "boom") {
+        if (e.text && words.length < 40 && e.kind !== "boom" && e.kind !== "hazard") {
           const big = e.kind === "perfect" || e.kind === "extend" || e.kind === "medal-lost";
           const colour = e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" ? "#ffd166" : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" ? "#ff8a8a" : "#ffffff";
           const slow = big || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "nope" || e.kind === "frenzy" || e.kind === "lucky" || e.kind === "cashout";
@@ -946,6 +972,18 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
           ctx.stroke();
           ctx.globalAlpha = 1;
+        } else if (t.kind === "shield") {
+          // An umbrella up.
+          ctx.globalAlpha = 0.5 + (frozen() ? 0 : 0.15 * Math.sin(frame / 7));
+          ctx.strokeStyle = "#7fe9ff";
+          ctx.lineWidth = 34;
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 0.1;
+          ctx.fillStyle = "#7fe9ff";
+          ctx.fill();
+          ctx.globalAlpha = 1;
         } else if (t.kind.startsWith("drop:")) {
           const bob = frozen() ? 0 : Math.sin(frame / 8 + t.id) * 20;
           const art = storm ? DROP_ART[t.kind.slice(5)] : undefined;
@@ -969,6 +1007,19 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             solid(CARRIER, t.x, t.y, t.r, colour);
             solid(HEX, t.x - t.r * 0.55, t.y, t.r * 0.22, "#ff9f43");
             solid(HEX, t.x + t.r * 0.55, t.y, t.r * 0.22, "#ff9f43");
+          } else if (storm && HAZARD_ART[kind] && cutout(HAZARD_ART[kind]!.src)) {
+            const { src, size, onSide } = HAZARD_ART[kind]!;
+            const image = cutout(src)!;
+            const wide = t.r * size * Math.min(1, image.naturalWidth / image.naturalHeight);
+            const tall = (wide * image.naturalHeight) / image.naturalWidth;
+            ctx.save();
+            ctx.translate(t.x, t.y);
+            if (onSide) {
+              ctx.rotate(Math.PI / 2);
+              ctx.globalCompositeOperation = "lighter";
+            }
+            ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
+            ctx.restore();
           } else if (kind === "boss" && storm && bossCutout(view)) {
             const { image, turns } = bossCutout(view)!;
             const wide = t.r * 2.9 * Math.min(1, image.naturalWidth / image.naturalHeight);
