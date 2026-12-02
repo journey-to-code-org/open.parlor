@@ -47,6 +47,7 @@ import {
   PlaneGeometry,
   PointLight,
   ShaderMaterial,
+  Texture,
   TextureLoader,
   Quaternion,
   RepeatWrapping,
@@ -67,10 +68,10 @@ import type { ArcadeBuild, ArcadeEvent, ArcadeGameId, ArcadeThing, ArcadeView } 
 import type { Arcade3d, ArcadeFrame3d } from "./scene3d";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
-import { CANYON_GROUND, CANYON_HORIZON } from "./storm/assets";
+import { BOSS_ART, DROP_ART, PLACE_ART } from "./storm/assets";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
-import { CANYON, stormPlace, type StormPlace } from "./storm/place";
+import { CANYON, PLACES, stormPlace, type StormPlace } from "./storm/place";
 import { paintRoad } from "./road";
 import { toneOf } from "./screen";
 
@@ -1069,7 +1070,20 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
 
 interface Foe { group: Group; kind: string; spin: Object3D[]; flap: Object3D[] }
 
-function foeModel(kind: string, colour: string): Foe {
+/** A picture of the storm's, as a texture: fetched once, however many things wear it. */
+const pictures = new Map<string, Texture>();
+function picture(src: string): Texture {
+  let t = pictures.get(src);
+  if (!t) {
+    t = new TextureLoader().load(src);
+    t.colorSpace = SRGBColorSpace;
+    pictures.set(src, t);
+  }
+  return t;
+}
+
+/** `art`: a boss there is a picture of is that picture, lying face up; the game's own is the fan. */
+function foeModel(kind: string, colour: string, art?: { src: string; shape: number; turns?: boolean }): Foe {
   const g = new Group();
   const spin: Object3D[] = [];
   const flap: Object3D[] = [];
@@ -1165,6 +1179,18 @@ function foeModel(kind: string, colour: string): Foe {
       put(rotor, box(0.12, 0.02, 1.3, dark));
       put(g, rotor, side * 0.8, 0.75, -0.2);
       spin.push(rotor);
+    }
+  } else if (kind === "boss" && art) {
+    const wide = art.shape >= 1 ? 3.3 : 3.3 * art.shape;
+    const card = new Mesh(new PlaneGeometry(wide, wide / art.shape).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: picture(art.src), transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false, fog: false }));
+    card.position.y = 0.3;
+    // Tipped up a little towards you, so it isn't seen edge on from where the camera is.
+    if (!art.turns) card.rotation.x = 0.3;
+    g.add(card);
+    // The eye of the storm goes round, slowly.
+    if (art.turns) {
+      card.userData.slow = 0.012;
+      spin.push(card);
     }
   } else if (kind === "boss") {
     // The fan. It lies face up to you, in a cage, and everything hits it.
@@ -1285,7 +1311,14 @@ function dropModel(kind: string, colour: string): Group {
   put(g, halo, 0, -0.1, 0);
   const turn = new Group();
   turn.name = "turn";
-  if (kind === "medal") {
+  const art = DROP_ART[kind];
+  if (art) {
+    // One there is a picture of: it stands up and faces you.
+    const card = new Sprite(new SpriteMaterial({ map: picture(art), transparent: true, depthWrite: false, toneMapped: false }));
+    card.scale.setScalar(1.25);
+    card.position.y = 0.25;
+    g.add(card);
+  } else if (kind === "medal") {
     // A golden roll.
     const gold = paint("#ffd166", 0.25, 0.8, 0.35);
     put(turn, drum(0.24, 0.24, 0.26, gold, 18)).rotation.x = Math.PI / 2;
@@ -1332,27 +1365,39 @@ const SCRAPS: Record<string, [colour: string, n: number, w: number, h: number, d
  */
 function canyonSheet(glowing: boolean) {
   const loader = new TextureLoader();
-  const sky = loader.load(CANYON_HORIZON);
-  const floor = loader.load(CANYON_GROUND);
-  for (const t of [sky, floor]) {
-    t.colorSpace = SRGBColorSpace;
-    t.wrapS = t.wrapT = RepeatWrapping;
-    t.anisotropy = 4;
+  type Painted = keyof typeof PLACE_ART;
+  const fetched = new Map<Painted, { sky: Texture; floor: Texture }>();
+  /** A place's two pictures, fetched the first time it is flown over. */
+  function pair(place: Painted) {
+    let had = fetched.get(place);
+    if (!had) {
+      const sky = loader.load(PLACE_ART[place].horizon);
+      const floor = loader.load(PLACE_ART[place].ground);
+      for (const t of [sky, floor]) {
+        t.colorSpace = SRGBColorSpace;
+        t.wrapS = t.wrapT = RepeatWrapping;
+        t.anisotropy = 4;
+      }
+      sky.generateMipmaps = false;
+      sky.minFilter = LinearFilter;
+      // The floor's picture doesn't meet itself top to bottom, so every other one is turned over.
+      floor.wrapS = floor.wrapT = MirroredRepeatWrapping;
+      fetched.set(place, (had = { sky, floor }));
+    }
+    return had;
   }
-  sky.generateMipmaps = false;
-  sky.minFilter = LinearFilter;
-  // The floor's picture doesn't meet itself top to bottom, so every other one is turned over.
-  floor.wrapS = floor.wrapT = MirroredRepeatWrapping;
   const material = new ShaderMaterial({
     uniforms: {
-      tSky: { value: sky },
-      tFloor: { value: floor },
+      tSky: { value: null as Texture | null },
+      tFloor: { value: null as Texture | null },
+      uSky: { value: new Vector3(1, 1, 0) },
+      uSeam: { value: new Vector3(1, 0.5, 0.3) },
       uRun: { value: 0 },
       uSlide: { value: 0 },
       uHorizon: { value: CANYON.horizon },
       uShape: { value: 0.75 },
       uLens: { value: new Vector3(CANYON.height, CANYON.fov, glowing ? 1 : 0) },
-      uHaze: { value: new Color(`rgb(${CANYON.haze.join(",")})`) },
+      uHaze: { value: new Color() },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -1370,15 +1415,17 @@ function canyonSheet(glowing: boolean) {
       uniform float uShape; // how wide the picture is for its height
       uniform vec3 uLens; // how high, how long a lens, and whether what is bright may glow
       uniform vec3 uHaze;
+      uniform vec3 uSky; // how much of the sky's height is drawn, and how much of its width is one half
+      uniform vec3 uSeam;
       varying vec2 vUv;
       void main() {
         float down = 1.0 - vUv.y;
         vec3 colour;
         if (down < uHorizon) {
           // The sky: all of the picture squeezed in above the horizon, sliding a little.
-          // (One half of the picture and its reflection: the two halves it came in don't quite meet.)
+          // (One half of the picture and its reflection, so it meets itself going round.)
           float u = fract(vUv.x - uSlide * 0.04);
-          colour = texture2D(tSky, vec2(u < 0.5 ? u : 1.0 - u, 1.0 - 0.8 * down / uHorizon)).rgb * 0.5;
+          colour = texture2D(tSky, vec2((u < 0.5 ? u : 1.0 - u) * 2.0 * uSky.y, 1.0 - uSky.x * down / uHorizon)).rgb * 0.5;
         } else {
           // The floor, as on a screen 800 rows tall: a row is one distance away.
           float row = (down - uHorizon) * 800.0 + 1.0;
@@ -1393,7 +1440,7 @@ function canyonSheet(glowing: boolean) {
         }
         // The glow along the horizon, which hides the join.
         float seam = 1.0 - smoothstep(0.0, 0.035, abs(down - uHorizon - 0.004));
-        colour += vec3(1.0, 0.5, 0.3) * seam * 0.16;
+        colour += uSeam * seam * 0.16;
         gl_FragColor = vec4(colour, 1.0);
         #include <colorspace_fragment>
       }
@@ -1408,6 +1455,17 @@ function canyonSheet(glowing: boolean) {
   sheet.renderOrder = -100;
   return {
     sheet,
+    /** Which place it is: its pictures, its haze and the glow along its horizon. */
+    use(place: StormPlace) {
+      if (!(place in PLACE_ART)) return;
+      const { sky, floor } = pair(place as Painted);
+      const look = PLACES[place];
+      material.uniforms.tSky!.value = sky;
+      material.uniforms.tFloor!.value = floor;
+      (material.uniforms.uSky!.value as Vector3).set(look.sky[0], look.sky[1], 0);
+      (material.uniforms.uSeam!.value as Vector3).set(look.seam[0] / 255, look.seam[1] / 255, look.seam[2] / 255);
+      (material.uniforms.uHaze!.value as Color).set(`rgb(${look.haze.join(",")})`);
+    },
     /** Where it has got to, how far to one side you are, and the picture's shape. */
     set(run: number, slide: number, shape: number) {
       material.uniforms.uRun!.value = run % (286 * 2 * 64);
@@ -1602,19 +1660,19 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
   let lastFrame = 0;
   let placed = false;
 
-  // The other place the storm is flown: the canyon. Every fan beaten, it is the next place's turn.
+  // The painted places the storm is flown over: every boss beaten, it is the next one's turn.
   const canyon = canyonSheet(glowing);
   scene.add(canyon.sheet);
   let canyonRun = 0;
   let place: StormPlace | null = null;
-  const HAZE = `rgb(${CANYON.haze.join(",")})`;
   function go(next: StormPlace) {
     place = next;
     const town = next === "town";
     canyon.sheet.visible = !town;
+    canyon.use(next);
     ground.visible = blocks.visible = town;
     for (const c of clouds) c.group.visible = town;
-    (scene.fog as Fog).color.set(town ? NIGHT : HAZE);
+    (scene.fog as Fog).color.set(town ? NIGHT : `rgb(${PLACES[next].haze.join(",")})`);
     // The town is under a moon; the canyon has the last of a sunset behind it.
     sky.color.set(town ? 0xaab8dc : 0xc8b0f0);
     sky.groundColor.set(town ? 0x2a2118 : 0x402238);
@@ -1995,7 +2053,7 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
           let foe = foes.get(t.id);
           if (!foe || foe.kind !== kind) {
             if (foe) scrap(foe.group);
-            foe = { ...foeModel(kind, toneOf(t.tone)), tone: toneOf(t.tone), x, z, r: t.r * K, vx: 0, vz: 0, lean: 0, pop: 0, doom: 0, doomed: 0 };
+            foe = { ...foeModel(kind, toneOf(t.tone), kind === "boss" && place ? BOSS_ART[place] : undefined), tone: toneOf(t.tone), x, z, r: t.r * K, vx: 0, vz: 0, lean: 0, pop: 0, doom: 0, doomed: 0 };
             foes.set(t.id, foe);
             live.add(foe.group);
           }
@@ -2032,7 +2090,7 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
           if (!calm) {
             const rate = kind === "boss" ? 0.5 + (1 - (t.health ?? 1000) / 1000) * 0.5 : kind === "spinner" ? 0.07 : kind === "weaver" ? 0.07 : kind === "splitter" ? 0.045 : kind === "well" ? 0.11 : kind === "shard" ? 0.16 : 0.9;
             for (const s of foe.spin) {
-              s.rotation.y = (s.userData.back ? -1.6 : 1) * frame * rate + t.id;
+              s.rotation.y = s.userData.slow ? frame * (s.userData.slow as number) * (1 + (1 - (t.health ?? 1000) / 1000) * 3) : (s.userData.back ? -1.6 : 1) * frame * rate + t.id;
               if (s.userData.tumble) s.rotation.x = frame * rate * 0.7 + t.id;
             }
             const beat = Math.sin(frame / (kind === "dart" ? 3 : 2.2) + t.id);

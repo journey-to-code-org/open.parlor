@@ -1,12 +1,35 @@
-// Where the storm is flown. Every fan beaten, the place changes: the canyon first, then the town at
-// night, and round again. It goes by the wave the game says it is on, so every screen at a table
-// (and anyone who joins late) is in the same place.
+// Where the storm is flown. There are five stages, each a floor and a sky of its own, and each ends
+// with its boss: every fifth wave. After the fifth it is the first again. It goes by the wave the
+// game says it is on, so every screen at a table (and anyone who joins late) is in the same place.
+// The canyon and the town the game began with are still here, for a mode that asks for them.
 import type { ArcadeView } from "@journey-to-code/games";
 
-export type StormPlace = "canyon" | "town";
-export const STORM_PLACES: readonly StormPlace[] = ["canyon", "town"];
-/** A fan comes on every fifth wave, and the place after it is the next one. */
+export const STORM_STAGES = ["gridlock", "sewage", "dumpster", "server", "apocalypse"] as const;
+export type StormStage = (typeof STORM_STAGES)[number];
+export type StormPlace = StormStage | "canyon" | "town";
+export const STORM_PLACES: readonly StormPlace[] = [...STORM_STAGES, "canyon", "town"];
+/** A boss comes on every fifth wave, and the place after it is the next one. */
 export const WAVES_A_PLACE = 5;
+
+export interface PlaceLook {
+  name: string;
+  /** Who is met at the end of it; null for the game's own fan under its own name. */
+  boss: string | null;
+  /** The haze at the horizon, and the glow along it: red green blue out of 255. */
+  haze: readonly [number, number, number];
+  seam: readonly [number, number, number];
+  /** Of the sky's picture, how much of its height is drawn, and how much of its width is one half (the half is drawn with its reflection, so it meets itself). */
+  sky: readonly [tall: number, half: number];
+}
+export const PLACES: Record<StormPlace, PlaceLook> = {
+  gridlock: { name: "Monday Morning Gridlock", boss: "The Micro-Manager", haze: [54, 40, 36], seam: [255, 170, 100], sky: [1, 1] },
+  sewage: { name: "Sewage & Skyline", boss: "King Fatberg", haze: [12, 44, 24], seam: [120, 255, 110], sky: [1, 1] },
+  dumpster: { name: "Dumpster Fire Canyon", boss: "The Inferno Compactor", haze: [70, 26, 22], seam: [255, 130, 60], sky: [1, 1] },
+  server: { name: "Server Meltdown", boss: "Blue Screen Leviathan", haze: [58, 14, 28], seam: [255, 70, 90], sky: [1, 1] },
+  apocalypse: { name: "Category 5 Apocalypse", boss: "The Eye of the Shitstorm", haze: [52, 32, 66], seam: [255, 210, 120], sky: [1, 1] },
+  canyon: { name: "The canyon", boss: null, haze: [30, 20, 56], seam: [255, 128, 77], sky: [0.8, 0.5] },
+  town: { name: "The town at night", boss: null, haze: [12, 16, 27], seam: [0, 0, 0], sky: [1, 1] },
+};
 
 /** The wave a stage's words name: "Wave 7", "Wave 10 · Boss". */
 export function stormWave(stage: string): number {
@@ -14,21 +37,29 @@ export function stormWave(stage: string): number {
   return found ? Math.max(1, Number(found[1])) : 1;
 }
 /** `only`: a mode that is flown over one place all the way through. */
-export const stormPlace = (stage: string, only?: StormPlace | "both"): StormPlace => (only && only !== "both" ? only : STORM_PLACES[Math.floor((stormWave(stage) - 1) / WAVES_A_PLACE) % STORM_PLACES.length]!);
+export const stormPlace = (stage: string, only?: StormPlace | "both"): StormPlace => (only && only !== "both" ? only : STORM_STAGES[Math.floor((stormWave(stage) - 1) / WAVES_A_PLACE) % STORM_STAGES.length]!);
+/** Which stage a place is, counting from one; nothing for a place that isn't one of the five. */
+export const stormStageNumber = (place: StormPlace): number | null => (STORM_STAGES.includes(place as StormStage) ? STORM_STAGES.indexOf(place as StormStage) + 1 : null);
 
-/** What should be playing: the fan's song while it is there, else the place's; nothing once it is over. */
-export const stormSong = (view: Pick<ArcadeView, "stage" | "boss" | "over">, only?: StormPlace | "both"): "canyon" | "town" | "boss" | null => (view.over ? null : view.boss ? "boss" : stormPlace(view.stage, only));
+/**
+ * What should be playing: the boss's song while it is there, else the place's; nothing once it is
+ * over. There are two songs for the places, taken by turns down the stages.
+ */
+export function stormSong(view: Pick<ArcadeView, "stage" | "boss" | "over">, only?: StormPlace | "both"): "canyon" | "town" | "boss" | null {
+  if (view.over) return null;
+  if (view.boss) return "boss";
+  const place = stormPlace(view.stage, only);
+  return place === "town" || (stormStageNumber(place) ?? 1) % 2 === 0 ? "town" : "canyon";
+}
 
-/** How the canyon is seen, the same flat and in 3-D: where the horizon is down the screen, and the haze things fade into. */
+/** How a painted place is seen, the same flat and in 3-D: where the horizon is down the screen, and how fast it goes by. */
 export const CANYON = {
   /** How far down the screen the horizon is (0 the top, 1 the bottom). */
   horizon: 0.3,
-  /** How high above the canyon floor, and how long the lens. */
+  /** How high above the floor, and how long the lens. */
   height: 140,
   fov: 260,
-  /** The haze at the horizon, red green blue out of 255. */
-  haze: [30, 20, 56],
-  /** How fast the floor goes by, in its own units a tick; and how much faster with the fan on. */
+  /** How fast the floor goes by, in its own units a tick; and how much faster with the boss there. */
   speed: 7.5,
   gale: 2.2,
 } as const;

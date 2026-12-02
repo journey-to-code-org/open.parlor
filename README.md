@@ -789,9 +789,13 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   "Royal flush!"), and what gets you ends up on the glass until it runs off or you flush. The flat
   drawing has the same blasts, shouts and splats. A machine that can't keep up is given fewer
   pixels and then the unfinished picture; `?lush` in the address keeps all of it, for looking at.
-  The storm is flown over two places by turns, changing after each fan (`arcade/storm/place.ts`
-  goes by the wave, so every screen at a table agrees): a canyon first, a floor going away to a
-  horizon under a sunset, and then the town. The canyon's two pictures and the way it is drawn are
+  The storm is flown through five stages, changing after each boss and then round again
+  (`arcade/storm/place.ts` goes by the wave, so every screen at a table agrees): Monday Morning
+  Gridlock, Sewage & Skyline, Dumpster Fire Canyon, Server Meltdown and Category 5 Apocalypse.
+  Each is a floor going away to a horizon under a sky, and each has its boss by name; three of the
+  five have pictures (`storm/art/`, cut from Mikey's sheets), and the other two are the fan until
+  theirs arrive. A golden plunger is a flush to pick up and a triple espresso is more guns. The
+  canyon and the town it began with are still there for a mode to ask for. The pictures and the way a place is drawn are
   Mikey's: `storm/backdrop.ts` is his renderer for the flat drawing, and the 3D scene does the
   same sums in a shader. Its sounds are recordings now (`storm/sfx/`, his kit, played by `sample`
   in `arcade/sounds.ts`; until one has arrived the synthesised sound is made as before). The
@@ -802,12 +806,12 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   break into shards, and a well that pulls you in and shows how far it reaches). The host can make one
   more set of rules for it in the admin app's Tuning page, "the house's mode": which foes come,
   from which wave and how often, how big and tough the waves are, how often they fire, the boss,
-  the guns and ships a pilot starts with, and its look (one place or both, droppings or orbs of
+  the guns and ships a pilot starts with, and its look (the five stages or one place all through, droppings or orbs of
   light for bullets, which song for each moment, which recording for seven of the sounds). The
   game's half rides in the rules (`tuning`, open.games 0.1.45, which the mode waits for);
   `storm/mode.ts` reads the rest. Pictures, songs and sounds are picked from what the parlor has:
   a file of the host's own would be one more name on those lists. And it
-  has music (`storm/music.ts`): one song over the canyon, one over the town, and one for the fan,
+  has music (`storm/music.ts`): two songs taken by turns down the stages, and one for the boss,
   faded from one to the next, under the table's sound switch. The songs are an offline pack of
   their own, kept only on devices that choose it.
   Chip Stack is the one big chip on a card table, with the winnings stacked round it.

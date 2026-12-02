@@ -48,12 +48,15 @@ describe("where Shitstorm is flown", () => {
     expect(stormWave("Wave 10 · Boss")).toBe(10);
     expect(stormWave("")).toBe(1);
   });
-  it("starts over the canyon, and changes place after each fan", () => {
-    expect(stormPlace("Wave 1")).toBe("canyon");
-    expect(stormPlace("Wave 5 · Boss")).toBe("canyon");
-    expect(stormPlace("Wave 6")).toBe("town");
-    expect(stormPlace("Wave 10 · Boss")).toBe("town");
-    expect(stormPlace("Wave 11")).toBe("canyon");
+  it("goes through the five stages, changing after each boss, and round again", () => {
+    expect(stormPlace("Wave 1")).toBe("gridlock");
+    expect(stormPlace("Wave 5 · Boss")).toBe("gridlock");
+    expect(stormPlace("Wave 6")).toBe("sewage");
+    expect(stormPlace("Wave 10 · Boss")).toBe("sewage");
+    expect(stormPlace("Wave 11")).toBe("dumpster");
+    expect(stormPlace("Wave 16")).toBe("server");
+    expect(stormPlace("Wave 25 · Boss")).toBe("apocalypse");
+    expect(stormPlace("Wave 26")).toBe("gridlock");
   });
   it("plays the place's song, the fan's while it is there, and nothing once it is over", () => {
     expect(stormSong({ stage: "Wave 2", over: false })).toBe("canyon");
