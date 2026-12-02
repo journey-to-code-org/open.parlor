@@ -800,6 +800,9 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   picture, and there is duct tape (a ship back) and an umbrella (takes one hit) to pick up. The
   Each stage moves in its own way (`motion` in `place.ts`: what is lit in the floor swells and fades, lightning, heat shimmer,
   a sky that glitches or blows round, embers rising), and is still for anyone who asks for less motion. The
+  highway's lanes go by at paces of their own, papers and wreckage blow across, and going from one stage to the next is through
+  a glare (`placeTurn`). A painted boss hovers, flashes when hit, strikes a pose as it fires, has things going round it,
+  and is angrier at each third; the hazards tumble, bank and crackle; what is picked up breathes. The
   canyon and the town it began with are still there for a mode to ask for. The pictures and the way a place is drawn are
   Mikey's: `storm/backdrop.ts` is his renderer for the flat drawing, and the 3D scene does the
   same sums in a shader. Its sounds are recordings now (`storm/sfx/`, his kit, played by `sample`

@@ -7,11 +7,11 @@ import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { paintRoad } from "./road";
 import { blip, crash, notes, loadSamples, sample } from "./sounds";
-import { BOSS_ART, DROP_ART, HAZARD_ART, STORM_SOUNDS, type StormSound } from "./storm/assets";
+import { BOSS_ART, DROP_ART, HAZARD_ART, STORM_SOUNDS, paintErrorWindow, type StormSound } from "./storm/assets";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook, type SoundRole } from "./storm/mode";
-import { CANYON, PLACES, stormPlace, stormStageNumber, type StormPlace } from "./storm/place";
+import { CANYON, PLACES, placeTurn, stormNextPlace, stormPlace, stormStageNumber, type StormPlace } from "./storm/place";
 
 const TONES: Record<string, string> = {
   blue: "#4cc9ff", red: "#ff5a6e", green: "#5ee6a0", gold: "#ffd166", pink: "#ff6ad5", orange: "#ff9f43",
@@ -114,6 +114,15 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   let canyonRun = 0;
   let canyonSlide = 0;
   let canyonFrame = 0;
+  const turn = placeTurn();
+  let flecks: { x: number; y: number; vx: number; vy: number; turn: number; spin: number; size: number; colour: string }[] = [];
+  /** A painted boss's life: where it was last, how lately it was hit and fired, how angry it is; and the newest bullet seen. */
+  const bossNow = { x: 0, y: 0, r: 0, there: false, hit: 0, firing: 0, anger: 0, seen: -1 };
+  let errorWindow: HTMLCanvasElement | null = null;
+  /** A wave with nothing left: a line of gold goes up the field. And the edge of the field, red, while a boss is warned of. */
+  let sweep = 0;
+  /** The place the flat backdrop is showing, which lags the game's by the moment it takes to get there. */
+  let turning: { place: StormPlace; veil: number; rush: number } | null = null;
   /** The place last flown over, and the frame it was come to: its name is written up for a while. */
   let titled: StormPlace | null = null;
   let titledAt = -1000;
@@ -136,7 +145,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   const bossCutout = (view: ArcadeView) => {
     const art = BOSS_ART[stormPlace(view.stage, stormLook().place)];
     const image = art ? cutout(art.src) : null;
-    return image ? { image, turns: !!art!.turns } : null;
+    return image && art ? { image, turns: !!art.turns, art } : null;
   };
   /** A recorded sound of the storm's. False when it isn't the storm, or the sound isn't ready: make it the old way. */
   const sfx = (name: StormSound, vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
@@ -440,8 +449,30 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   }
   /** What is written across the field: the banner, the boss's bar, and the white of a flash. */
   function hud(view: ArcadeView, frame: number) {
+    if (!view.boss) Object.assign(bossNow, { there: false, firing: 0, anger: 0 });
     const W = canvas.width;
     const H = canvas.height;
+    if (storm && view.banner === "Warning" && !view.over && !frozen()) {
+      // A boss is coming: the edge of the field, red, in time with the word.
+      const beat = 0.5 + 0.5 * Math.sin(frame / 4.8);
+      const edge = ctx.createRadialGradient(FW / 2, FH / 2, FH * 0.36, FW / 2, FH / 2, FH * 0.72);
+      edge.addColorStop(0, "rgba(255, 40, 70, 0)");
+      edge.addColorStop(1, `rgba(255, 40, 70, ${0.2 + beat * 0.3})`);
+      ctx.fillStyle = edge;
+      ctx.fillRect(0, 0, FW, FH);
+    }
+    if (sweep > 0) {
+      // A wave with nothing left: a line of gold goes up the field.
+      const at = FH * (sweep / 46);
+      const band = ctx.createLinearGradient(0, at - 500, 0, at + 500);
+      band.addColorStop(0, "rgba(255, 209, 102, 0)");
+      band.addColorStop(0.5, `rgba(255, 209, 102, ${0.5 * Math.min(1, sweep / 12)})`);
+      band.addColorStop(1, "rgba(255, 209, 102, 0)");
+      ctx.fillStyle = band;
+      ctx.fillRect(0, at - 500, FW, 1000);
+      if (!frozen()) sweep--;
+      else sweep = 0;
+    }
     if (view.banner && !view.over) {
       ctx.fillStyle = view.banner === "Warning" && frame % 30 < 15 ? "#ff5a6e" : "#ffffff";
       const banner = says(view.banner).toUpperCase();
@@ -517,6 +548,9 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     },
     reset() {
       newestBullet = -1;
+      flecks = [];
+      sweep = 0;
+      Object.assign(bossNow, { there: false, hit: 0, firing: 0, anger: 0, seen: -1 });
       beams = [];
       sparks = [];
       rings = [];
@@ -627,6 +661,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             break;
           case "hit":
             if (sparks.length < 700) burst(e.x, e.y, 1, "#ffffff", 40, 8);
+            // A hit on a painted boss lights it up.
+            if (bossNow.there && Math.abs(e.x - bossNow.x) < bossNow.r * 1.3 && Math.abs(e.y - bossNow.y) < bossNow.r * 1.6) bossNow.hit = 1;
             break;
           case "split":
             burst(e.x, e.y, 14, "#ff8ad8", 120, 22);
@@ -689,6 +725,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             break;
           case "extend":
           case "perfect":
+            if (e.kind === "perfect") sweep = 46;
             if (!quiet && !sfx("fanfare", 0.45, { jitter: 0 }) && e.kind === "extend") notes([523, 659, 784, 1046]);
             break;
           case "boss":
@@ -913,18 +950,49 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         felt.addColorStop(1, "#143628");
         ctx.fillStyle = felt;
         ctx.fillRect(0, 0, FW, FH);
-      } else if (canyon?.ready(stormPlace(view.stage, stormLook().place))) {
-        // The canyon, with the fan on going by faster; you slide across it as you fly.
+      } else if (storm && canyon && !canyon.ready((turning = turn.step(stormPlace(view.stage, stormLook().place), Math.max(0, Math.min(3, frame - canyonFrame)), frozen())).place) && turning.veil > 0) {
+        // On the way to a place whose pictures haven't come yet: only the glare.
+        canyonFrame = frame;
+        ctx.fillStyle = `rgb(${PLACES[turning.place].seam.map((c) => Math.round((c * 0.85 + 38) * (0.3 + 0.7 * turning!.veil))).join(",")})`;
+        ctx.fillRect(0, 0, FW, FH);
+      } else if (storm && turning && canyon?.ready(turning.place)) {
+        // A painted place, with the boss there going by faster; you slide across it as you fly.
         const passed = Math.max(0, Math.min(3, frame - canyonFrame));
         canyonFrame = frame;
         if (!frozen() && passed) {
-          canyonRun += passed * CANYON.speed * (view.boss ? CANYON.gale : 1);
+          canyonRun += passed * CANYON.speed * (view.boss ? CANYON.gale : 1) * (1 + turning.rush * 5);
           const mine = view.things.find((t) => t.kind === "ship");
           canyonSlide += ((mine ? (mine.x / FW) * 2 - 1 : 0) - canyonSlide) * 0.08;
         }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        canyon.draw(ctx, W, H, canyonRun, canyonSlide, stormPlace(view.stage, stormLook().place), frozen() ? 0 : frame / 60);
+        canyon.draw(ctx, W, H, canyonRun, canyonSlide, turning.place, frozen() ? 0 : frame / 60);
+        // With a boss here the next place is not far off: fetch its pictures now.
+        const after = view.boss && stormLook().place === "both" ? stormNextPlace(turning.place) : null;
+        if (after) canyon.ready(after);
+        if (turning.veil > 0.01) {
+          // Leaving a place, or arriving: it is lost in a glare of its own light.
+          ctx.fillStyle = `rgba(${PLACES[turning.place].seam.map((c) => Math.round(c * 0.85 + 38)).join(",")}, ${turning.veil * 0.85})`;
+          ctx.fillRect(0, 0, W, H);
+        }
         ctx.setTransform(scale, 0, 0, scale, sx, sy);
+        // What blows across: papers over the gridlock, wreckage in the storm. Behind everything that matters.
+        const weather = frozen() ? undefined : PLACES[turning.place].motion?.weather;
+        if (weather && passed && flecks.length < 40 && Math.random() < (weather[1] * passed) / 60) flecks.push({ x: -300, y: Math.random() * FH * 0.95, vx: (50 + Math.random() * 40) * weather[2], vy: (Math.random() - 0.35) * 16, turn: Math.random() * 6, spin: (Math.random() - 0.5) * 0.3, size: (110 + Math.random() * 110) * weather[3], colour: weather[0] });
+        flecks = flecks.filter((f) => {
+          f.x += f.vx * passed;
+          f.y += f.vy * passed;
+          f.turn += f.spin * passed;
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.rotate(f.turn);
+          ctx.globalAlpha = 0.75;
+          ctx.fillStyle = f.colour;
+          // It turns over as it goes: seen face on, then edge on.
+          ctx.fillRect(-f.size / 2, (-f.size * 0.35) * Math.abs(Math.cos(f.turn * 1.7)), f.size, f.size * 0.7 * Math.abs(Math.cos(f.turn * 1.7)) + 6);
+          ctx.restore();
+          return f.x < FW + 400;
+        });
+        ctx.globalAlpha = 1;
       } else {
         for (const st of stars) {
           ctx.globalAlpha = 0.25 + st.z * 0.2;
@@ -991,8 +1059,14 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           ctx.drawImage(stamp(colour, true), t.x - 260, t.y - 260 + bob, 520, 520);
           ctx.fillStyle = "#0b1020";
           ctx.font = `700 190px ${FONT}`;
-          if (drawn) ctx.drawImage(drawn, t.x - 300, t.y - 300 + bob, 600, (600 * drawn.naturalHeight) / drawn.naturalWidth);
-          else ctx.fillText(t.kind === "drop:medal" ? "★" : t.kind === "drop:power" ? "P" : t.kind === "drop:bomb" ? "B" : "?", t.x, t.y + bob + 8);
+          if (drawn) {
+            // Each has a little life of its own: it breathes, and the plunger gives off rings.
+            const breath = frozen() ? 1 : 1 + Math.sin(frame / 6 + t.id) * 0.07;
+            if (!frozen() && t.kind === "drop:bomb" && frame % 34 === 0) ring(t.x, t.y, 200, 9, 26, "#ffd166");
+            if (!frozen() && t.kind === "drop:power" && frame % 5 === 0) sparks.push({ x: t.x + (Math.random() - 0.5) * 160, y: t.y - 220, vx: (Math.random() - 0.5) * 6, vy: -14, life: 18, max: 18, colour: "#e8eef5", size: 26 });
+            ctx.drawImage(drawn, t.x - 300 * breath, t.y - 300 * breath + bob, 600 * breath, (600 * breath * drawn.naturalHeight) / drawn.naturalWidth);
+          } else
+          ctx.fillText(t.kind === "drop:medal" ? "★" : t.kind === "drop:power" ? "P" : t.kind === "drop:bomb" ? "B" : "?", t.x, t.y + bob + 8);
         } else if (t.kind.startsWith("foe:")) {
           const kind = t.kind.slice(4);
           if (kind === "drone") solid(DRONE, t.x, t.y, t.r, colour);
@@ -1012,23 +1086,88 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             const image = cutout(src)!;
             const wide = t.r * size * Math.min(1, image.naturalWidth / image.naturalHeight);
             const tall = (wide * image.naturalHeight) / image.naturalWidth;
+            const still = frozen();
             ctx.save();
-            ctx.translate(t.x, t.y);
+            ctx.translate(t.x, t.y + (still || kind === "firewall" || kind === "canister" ? 0 : Math.sin(frame / (kind === "skimmer" ? 10 : 6) + t.id) * t.r * 0.08));
             if (onSide) {
+              // The wall of fire: it crackles along its length.
               ctx.rotate(Math.PI / 2);
               ctx.globalCompositeOperation = "lighter";
+              if (!still) {
+                ctx.globalAlpha = 0.75 + Math.random() * 0.25;
+                ctx.scale(1 + Math.sin(frame * 0.9 + t.id * 1.7) * 0.14, 1);
+              }
+            } else if (kind === "canister" && !still) ctx.rotate(frame / 14 + t.id);
+            else if (kind === "commuter") {
+              // It faces the way it is going (the picture is of one heading up and to the right), and rocks.
+              const left = t.angle !== undefined && t.angle > 9000 && t.angle < 27000;
+              if (left) ctx.scale(-1, 1);
+              ctx.rotate(Math.PI / 4 + (still ? 0 : Math.sin(frame / 9 + t.id) * 0.12));
             }
             ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
+            if (kind === "canister" && !still && Math.sin(frame / 4 + t.id) > 0.3) {
+              // Its warning blinks.
+              ctx.globalCompositeOperation = "lighter";
+              ctx.globalAlpha = 0.45;
+              ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
+            }
             ctx.restore();
           } else if (kind === "boss" && storm && bossCutout(view)) {
-            const { image, turns } = bossCutout(view)!;
-            const wide = t.r * 2.9 * Math.min(1, image.naturalWidth / image.naturalHeight);
-            const tall = (wide * image.naturalHeight) / image.naturalWidth;
+            const { image, turns, art } = bossCutout(view)!;
+            const still = frozen();
+            // It hovers, flashes when it is hit, looks different as it fires, and is angrier at each third.
+            const health = t.health ?? 1000;
+            const anger = health < 334 ? 2 : health < 667 ? 1 : 0;
+            if (anger > bossNow.anger && bossNow.there) {
+              ring(t.x, t.y, t.r, 150, 26, anger > 1 ? "#ff3355" : "#ffb347");
+              burst(t.x, t.y, 50, anger > 1 ? "#ff3355" : "#ffb347", 260, 34);
+              shake = Math.max(shake, 20);
+              bossNow.hit = 1;
+            }
+            let fired = false;
+            let newest = bossNow.seen;
+            for (const b of view.things) {
+              if (b.kind !== "bullet" || b.id <= bossNow.seen) continue;
+              if (b.id > newest) newest = b.id;
+              if ((b.x - t.x) * (b.x - t.x) + (b.y - t.y) * (b.y - t.y) < t.r * t.r * 2.2) fired = true;
+            }
+            if (fired && bossNow.there) bossNow.firing = 16;
+            Object.assign(bossNow, { x: t.x, y: t.y, r: t.r, there: true, anger, seen: newest });
+            const firing = bossNow.firing > 0;
+            const pose = firing && art.fire ? cutout(art.fire.src) : null;
+            const shown = pose ?? image;
+            const big = pose ? art.fire!.size : 1;
+            const wide = t.r * 2.9 * Math.min(1, image.naturalWidth / image.naturalHeight) * big * (still ? 1 : 1 + Math.sin(frame / 23) * 0.02 + (firing ? 0.05 : 0));
+            const tall = (wide * shown.naturalHeight) / shown.naturalWidth;
+            const hover = still ? 0 : Math.sin(frame / (18 - anger * 4) + t.id) * t.r * 0.05;
             ctx.save();
-            ctx.translate(t.x, t.y);
-            if (turns && !frozen()) ctx.rotate(frame * 0.012);
-            ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
+            ctx.translate(t.x, t.y + hover);
+            if (turns && !still) ctx.rotate(frame * 0.012 * (1 + anger));
+            ctx.drawImage(shown, -wide / 2, -tall / 2, wide, tall);
+            const glare = Math.min(1, bossNow.hit * 0.8 + anger * 0.12);
+            if (glare > 0.02) {
+              // Lit up: white for a hit, and redder the angrier it is.
+              ctx.globalCompositeOperation = "lighter";
+              ctx.globalAlpha = glare;
+              ctx.drawImage(shown, -wide / 2, -tall / 2, wide, tall);
+              ctx.globalCompositeOperation = "source-over";
+              ctx.globalAlpha = 1;
+            }
             ctx.restore();
+            if (art.orbit) {
+              // What goes round it.
+              const piece = art.orbit.src === "error" ? (errorWindow ??= paintErrorWindow(document.createElement("canvas"))) : cutout(art.orbit.src);
+              if (piece)
+                for (let i = 0; i < art.orbit.count; i++) {
+                  const a = (still ? 0 : frame / (44 - anger * 12)) + (i * Math.PI * 2) / art.orbit.count;
+                  const w = t.r * art.orbit.size * 0.95;
+                  ctx.drawImage(piece, t.x + Math.cos(a) * t.r * 1.75 - w / 2, t.y + hover + Math.sin(a) * t.r * 1.2 - w / art.orbit.shape / 2, w, w / art.orbit.shape);
+                }
+            }
+            if (!still) {
+              bossNow.hit *= 0.8;
+              if (bossNow.firing > 0) bossNow.firing--;
+            }
           } else if (kind === "boss") {
             solid(BOSS, t.x, t.y, t.r, colour);
             solid(STAR, t.x, t.y, t.r * 0.38, "#ffd166", -frame / 20);

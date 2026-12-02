@@ -31,14 +31,60 @@ export interface PlaceLook {
  *   glitch   bands of the sky jump sideways
  *   drift    the sky goes round by itself, in turns a second (wind)
  *   motes    what rises off the floor, in 3-D: a colour and how many a second
+ *   lanes    the floor is this many lanes across, and each goes by at a pace of its own (traffic)
+ *   weather  what blows across in front of everything: a colour, how many a second, how fast, how big (1 is a sheet of paper)
  */
-export interface PlaceMotion { pulse?: number; flash?: number; shimmer?: number; glitch?: number; drift?: number; motes?: readonly [colour: string, rate: number] }
+export interface PlaceMotion {
+  pulse?: number;
+  flash?: number;
+  shimmer?: number;
+  glitch?: number;
+  drift?: number;
+  motes?: readonly [colour: string, rate: number];
+  lanes?: number;
+  weather?: readonly [colour: string, rate: number, speed: number, size: number];
+}
+/** How much faster or slower than the floor a lane goes by, in floors a second: some lanes crawl, some overtake. */
+export const laneDrift = (lane: number): number => (placeChance(lane + 3) - 0.4) * 0.5;
+
+/** How long leaving a place takes, and arriving at the next, in ticks. */
+const LEAVING = 34;
+const ARRIVING = 56;
+/**
+ * Going from one place to the next: the old one is lost in a glare while everything rushes by, and
+ * the new one comes out of it. `step` is told where the game says it is and how many ticks have
+ * passed, and says which place to draw, how much of the glare (0 to 1), and how much faster the
+ * floor goes by. With `still` it is simply the place, at once.
+ */
+export function placeTurn() {
+  let shown: StormPlace | null = null;
+  let since = -1;
+  return {
+    step(want: StormPlace, dt: number, still = false): { place: StormPlace; veil: number; rush: number } {
+      if (shown === null || still) {
+        shown = want;
+        since = -1;
+      }
+      if (since < 0 && want !== shown) since = 0;
+      if (since < 0) return { place: shown, veil: 0, rush: 0 };
+      since += dt;
+      if (since >= LEAVING) shown = want;
+      if (since >= LEAVING + ARRIVING) {
+        since = -1;
+        return { place: shown, veil: 0, rush: 0 };
+      }
+      const k = since < LEAVING ? since / LEAVING : 1 - (since - LEAVING) / ARRIVING;
+      const veil = k * k * (3 - 2 * k);
+      return { place: shown, veil, rush: veil };
+    },
+  };
+}
 export const PLACES: Record<StormPlace, PlaceLook> = {
-  gridlock: { name: "Monday Morning Gridlock", boss: "The Micro-Manager", haze: [54, 40, 36], seam: [255, 170, 100], sky: [1, 1], motion: { pulse: 0.35, drift: 0.004, shimmer: 0.4 } },
+  gridlock: { name: "Monday Morning Gridlock", boss: "The Micro-Manager", haze: [54, 40, 36], seam: [255, 170, 100], sky: [1, 1], motion: { pulse: 0.35, drift: 0.004, shimmer: 0.4, lanes: 6, weather: ["#d8d2c4", 2.2, 1, 1] } },
   sewage: { name: "Sewage & Skyline", boss: "King Fatberg", haze: [12, 44, 24], seam: [120, 255, 110], sky: [1, 1], motion: { pulse: 0.7, flash: 0.45, drift: 0.002, motes: ["#8cff7a", 5] } },
   dumpster: { name: "Dumpster Fire Canyon", boss: "The Inferno Compactor", haze: [70, 26, 22], seam: [255, 130, 60], sky: [1, 1], motion: { pulse: 0.8, shimmer: 1.2, motes: ["#ff9f43", 16] } },
   server: { name: "Server Meltdown", boss: "Blue Screen Leviathan", haze: [58, 14, 28], seam: [255, 70, 90], sky: [1, 1], motion: { pulse: 0.9, glitch: 1, motes: ["#6fe6ff", 7] } },
-  apocalypse: { name: "Category 5 Apocalypse", boss: "The Eye of the Shitstorm", haze: [52, 32, 66], seam: [255, 210, 120], sky: [1, 1], motion: { pulse: 0.6, flash: 0.7, drift: 0.012, motes: ["#c9a0ff", 9] } },
+  apocalypse: { name: "Category 5 Apocalypse", boss: "The Eye of the Shitstorm", haze: [52, 32, 66], seam: [255, 210, 120], sky: [1, 1], motion: { pulse: 0.6, flash: 0.7, drift: 0.012, motes: ["#c9a0ff", 9], weather: ["#3a3344", 3, 1.7, 1.5] } },
   canyon: { name: "The canyon", boss: null, haze: [30, 20, 56], seam: [255, 128, 77], sky: [0.8, 0.5] },
   town: { name: "The town at night", boss: null, haze: [12, 16, 27], seam: [0, 0, 0], sky: [1, 1] },
 };
@@ -50,6 +96,8 @@ export function stormWave(stage: string): number {
 }
 /** `only`: a mode that is flown over one place all the way through. */
 export const stormPlace = (stage: string, only?: StormPlace | "both"): StormPlace => (only && only !== "both" ? only : STORM_STAGES[Math.floor((stormWave(stage) - 1) / WAVES_A_PLACE) % STORM_STAGES.length]!);
+/** The place that comes after this one, so its pictures can be fetched before they are wanted. */
+export const stormNextPlace = (place: StormPlace): StormPlace | null => (STORM_STAGES.includes(place as StormStage) ? STORM_STAGES[(STORM_STAGES.indexOf(place as StormStage) + 1) % STORM_STAGES.length]! : null);
 /** Which stage a place is, counting from one; nothing for a place that isn't one of the five. */
 export const stormStageNumber = (place: StormPlace): number | null => (STORM_STAGES.includes(place as StormStage) ? STORM_STAGES.indexOf(place as StormStage) + 1 : null);
 

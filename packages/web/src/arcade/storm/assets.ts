@@ -4,8 +4,11 @@
 // They ride with the arcade's games; the songs are a pack of their own (songs.ts).
 import apocalypseGround from "./art/apocalypse-ground.jpg";
 import apocalypseHorizon from "./art/apocalypse-horizon.jpg";
+import bossCompactorFire from "./art/boss-compactor-fire.webp";
 import bossCompactor from "./art/boss-compactor.webp";
+import bossDumpster from "./art/boss-dumpster.webp";
 import bossEye from "./art/boss-eye.webp";
+import bossLeviathanFire from "./art/boss-leviathan-fire.webp";
 import bossLeviathan from "./art/boss-leviathan.webp";
 import dumpsterGround from "./art/dumpster-ground.jpg";
 import dumpsterHorizon from "./art/dumpster-horizon.jpg";
@@ -59,11 +62,44 @@ export const PLACE_ART = {
   canyon: { ground, horizon },
 } as const;
 /** The bosses there are pictures of, by the place each is met, and how wide each picture is for its height. */
-export const BOSS_ART: Partial<Record<string, { src: string; shape: number; turns?: boolean }>> = {
-  dumpster: { src: bossCompactor, shape: 512 / 316 },
-  server: { src: bossLeviathan, shape: 512 / 398 },
+export interface BossArt {
+  src: string;
+  shape: number;
+  turns?: boolean;
+  /** How it looks for a moment as it fires, where there is a picture of that: how wide for its height, and how big beside the usual one. */
+  fire?: { src: string; shape: number; size: number };
+  /** What goes round it: a picture (or "error", a window drawn here), how many, and how big. */
+  orbit?: { src: string | "error"; count: number; size: number; shape: number };
+}
+export const BOSS_ART: Partial<Record<string, BossArt>> = {
+  dumpster: { src: bossCompactor, shape: 448 / 374, fire: { src: bossCompactorFire, shape: 400 / 220, size: 1.5 }, orbit: { src: bossDumpster, count: 2, size: 0.8, shape: 128 / 113 } },
+  server: { src: bossLeviathan, shape: 512 / 398, fire: { src: bossLeviathanFire, shape: 400 / 284, size: 1.05 }, orbit: { src: "error", count: 3, size: 0.62, shape: 1.5 } },
   apocalypse: { src: bossEye, shape: 1, turns: true },
 };
+/** An error window, for what goes round the Leviathan: drawn, not cut out. */
+export function paintErrorWindow(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  canvas.width = 96;
+  canvas.height = 64;
+  const g = canvas.getContext("2d");
+  if (!g) return canvas;
+  g.fillStyle = "#0b1440";
+  g.fillRect(0, 0, 96, 64);
+  g.fillStyle = "#2f6bff";
+  g.fillRect(0, 0, 96, 12);
+  g.fillStyle = "#ff3355";
+  g.fillRect(84, 3, 7, 6);
+  g.strokeStyle = "#6fa8ff";
+  g.lineWidth = 3;
+  g.strokeRect(1.5, 1.5, 93, 61);
+  g.fillStyle = "#ff3355";
+  g.font = "700 22px monospace";
+  g.textAlign = "center";
+  g.fillText("ERROR", 48, 38);
+  g.fillStyle = "#6fa8ff";
+  g.fillRect(14, 46, 68, 4);
+  g.fillRect(14, 54, 44, 4);
+  return canvas;
+}
 /** What is picked up, where there is a picture of it: a plunger of gold is a flush, a triple espresso more guns. */
 export const DROP_ART: Partial<Record<string, string>> = { bomb: plunger, power: espresso, tape, shield: umbrella };
 /**

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { arcadeBlurb, arcadeSays } from "../src/arcade/flavour";
 import { hasArcade3d } from "../src/arcade/scene3d";
 import { STORM_STREAKS, stormShout } from "../src/arcade/screen";
-import { PLACES, STORM_STAGES, placeFlash, stormPlace, stormSong, stormWave } from "../src/arcade/storm/place";
+import { PLACES, STORM_STAGES, laneDrift, placeFlash, placeTurn, stormNextPlace, stormPlace, stormSong, stormWave } from "../src/arcade/storm/place";
 import { HOUSE_MODE, OWN_LOOK, readStormMode } from "../src/arcade/storm/mode";
 import { arcadeGame } from "@journey-to-code/games";
 import { hasBoard3d } from "../src/board/board3d";
@@ -75,6 +75,35 @@ describe("where Shitstorm is flown", () => {
     // Lit for a moment now and then: not never, and not most of the time.
     expect(struck).toBeGreaterThan(10);
     expect(struck).toBeLessThan(600);
+  });
+  it("goes from one place to the next through a glare, and at once when nothing should move", () => {
+    const turn = placeTurn();
+    expect(turn.step("gridlock", 1)).toEqual({ place: "gridlock", veil: 0, rush: 0 });
+    // The game says the next place: the old one is still shown while the glare rises, then the new one as it clears.
+    const seen: string[] = [];
+    let most = 0;
+    for (let tick = 0; tick < 120; tick++) {
+      const now = turn.step("sewage", 1);
+      seen.push(now.place);
+      most = Math.max(most, now.veil);
+      expect(now.veil).toBeGreaterThanOrEqual(0);
+      expect(now.veil).toBeLessThanOrEqual(1);
+    }
+    expect(seen[0]).toBe("gridlock");
+    expect(seen[seen.length - 1]).toBe("sewage");
+    expect(most).toBeGreaterThan(0.95);
+    expect(seen.indexOf("sewage")).toBeGreaterThan(20);
+    expect(turn.step("sewage", 1)).toEqual({ place: "sewage", veil: 0, rush: 0 });
+    // Reduced motion: no glare, just the place.
+    expect(turn.step("dumpster", 1, true)).toEqual({ place: "dumpster", veil: 0, rush: 0 });
+    expect(stormNextPlace("apocalypse")).toBe("gridlock");
+    expect(stormNextPlace("town")).toBeNull();
+  });
+  it("has the highway's lanes going by at paces of their own", () => {
+    const paces = Array.from({ length: PLACES.gridlock.motion!.lanes! }, (_, lane) => laneDrift(lane));
+    expect(new Set(paces.map((p) => p.toFixed(2))).size).toBeGreaterThan(3);
+    expect(paces.some((p) => p > 0) && paces.some((p) => p < 0)).toBe(true);
+    for (const pace of paces) expect(Math.abs(pace)).toBeLessThan(0.4);
   });
   it("plays the place's song, the fan's while it is there, and nothing once it is over", () => {
     expect(stormSong({ stage: "Wave 2", over: false })).toBe("canyon");
