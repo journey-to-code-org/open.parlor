@@ -69,10 +69,10 @@ import type { ArcadeBuild, ArcadeEvent, ArcadeGameId, ArcadeThing, ArcadeView } 
 import type { Arcade3d, ArcadeFrame3d } from "./scene3d";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
-import { BOSS_ART, DROP_ART, HAZARD_ART, PLACE_ART } from "./storm/assets";
+import { BOSS_ART, DROP_ART, HAZARD_ART, PLACE_ART, paintErrorWindow, type BossArt } from "./storm/assets";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
-import { CANYON, PLACES, placeFlash, stormPlace, type StormPlace } from "./storm/place";
+import { CANYON, PLACES, placeFlash, placeTurn, stormNextPlace, stormPlace, type StormPlace } from "./storm/place";
 import { paintRoad } from "./road";
 import { toneOf } from "./screen";
 
@@ -295,6 +295,11 @@ function effects(scene: Scene, wanted: EffectsWanted = {}) {
         const long = life * (0.7 + Math.random() * 0.3);
         chunks.push({ x, y, z, vx: Math.cos(a) * v, vy: (Math.random() * 1.5 - 0.3) * v, vz: Math.sin(a) * v, life: long, max: long, w: w * k, h: h * k, d: d * k, colour: colourOf(colour), fall, axis: new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), turn: Math.random() * 6, spin: (Math.random() - 0.5) * 0.7, drag });
       }
+    },
+    /** One scrap blown across: a sheet of paper, a piece of something. It doesn't fall; it turns over as it goes. Needs `chunks`. */
+    blown(x: number, y: number, z: number, vx: number, vz: number, colour: string, life: number, w: number, h: number, d: number) {
+      if (chunks.length >= MAXC) return;
+      chunks.push({ x, y, z, vx, vy: (Math.random() - 0.5) * 0.004, vz, life, max: life, w, h, d, colour: colourOf(colour), fall: 0, axis: new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), turn: Math.random() * 6, spin: (Math.random() - 0.5) * 0.5, drag: 1 });
     },
     /** Light thrown on what is round a spot, fading. Needs `lights`; takes the dimmest one going. */
     glow(x: number, y: number, z: number, colour: string, strength: number, life: number, reach = 6) {
@@ -1084,7 +1089,7 @@ function picture(src: string): Texture {
 }
 
 /** `art`: a boss there is a picture of is that picture, lying face up; the game's own is the fan. */
-function foeModel(kind: string, colour: string, art?: { src: string; shape: number; turns?: boolean }): Foe {
+function foeModel(kind: string, colour: string, art?: BossArt): Foe {
   const g = new Group();
   const spin: Object3D[] = [];
   const flap: Object3D[] = [];
@@ -1190,8 +1195,9 @@ function foeModel(kind: string, colour: string, art?: { src: string; shape: numb
     if (onSide) plane.rotateZ(Math.PI / 2);
     const card = new Mesh(plane.rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: picture(src), transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false, fog: false, ...(onSide ? { blending: AdditiveBlending } : {}) }));
     card.position.y = 0.3;
-    if (!onSide) card.rotation.x = 0.3;
+    if (!onSide && kind !== "commuter" && kind !== "canister") card.rotation.x = 0.3;
     g.add(card);
+    g.userData.card = card;
   } else if (kind === "boss" && art) {
     const wide = art.shape >= 1 ? 3.3 : 3.3 * art.shape;
     const card = new Mesh(new PlaneGeometry(wide, wide / art.shape).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: picture(art.src), transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false, fog: false }));
@@ -1199,6 +1205,33 @@ function foeModel(kind: string, colour: string, art?: { src: string; shape: numb
     // Tipped up a little towards you, so it isn't seen edge on from where the camera is.
     if (!art.turns) card.rotation.x = 0.3;
     g.add(card);
+    g.userData.card = card;
+    if (art.fire) {
+      // As it is for a moment when it fires.
+      const big = wide * art.fire.size;
+      const fire = new Mesh(new PlaneGeometry(big, big / art.fire.shape).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: picture(art.fire.src), transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false, fog: false }));
+      fire.position.y = 0.3;
+      fire.rotation.x = 0.3;
+      fire.visible = false;
+      g.add(fire);
+      g.userData.fire = fire;
+    }
+    if (art.orbit) {
+      // What goes round it.
+      let map: Texture;
+      if (art.orbit.src === "error") {
+        map = new CanvasTexture(paintErrorWindow(document.createElement("canvas")));
+        map.colorSpace = SRGBColorSpace;
+      } else map = picture(art.orbit.src);
+      const round: Mesh[] = [];
+      for (let i = 0; i < art.orbit.count; i++) {
+        const one = new Mesh(new PlaneGeometry(art.orbit.size, art.orbit.size / art.orbit.shape).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map, transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false, fog: false }));
+        one.rotation.x = 0.3;
+        g.add(one);
+        round.push(one);
+      }
+      g.userData.orbit = round;
+    }
     // The eye of the storm goes round, slowly.
     if (art.turns) {
       card.userData.slow = 0.012;
@@ -1407,6 +1440,8 @@ function canyonSheet(glowing: boolean) {
       uTime: { value: 0 },
       uMotion: { value: new Vector4(0, 0, 0, 0) },
       uDrift: { value: 0 },
+      uLanes: { value: 0 },
+      uVeil: { value: 0 },
       uRun: { value: 0 },
       uSlide: { value: 0 },
       uHorizon: { value: CANYON.horizon },
@@ -1435,6 +1470,8 @@ function canyonSheet(glowing: boolean) {
       uniform float uTime;
       uniform vec4 uMotion; // what is lit swelling, how bright the lightning is just now, heat shimmer, glitch
       uniform float uDrift;
+      uniform float uLanes;
+      uniform float uVeil;
       varying vec2 vUv;
       float chance(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
       void main() {
@@ -1459,7 +1496,13 @@ function canyonSheet(glowing: boolean) {
           float row = (down - uHorizon) * 800.0 + 1.0;
           float z = uLens.x * uLens.y / row;
           float across = (vUv.x - 0.5) * 800.0 * uShape * (z / uLens.y) + uSlide * 180.0;
-          vec3 ground = texture2D(tFloor, vec2(across / 512.0, (z + uRun) / 286.0)).rgb;
+          float along = (z + uRun) / 286.0;
+          if (uLanes > 0.0) {
+            // Traffic: each lane of the floor goes by at a pace of its own (place.ts has the same sum, laneDrift).
+            float lane = min(uLanes - 1.0, floor((1.0 - abs(mod(across / 512.0, 2.0) - 1.0)) * uLanes));
+            along += (chance(lane + 3.0) - 0.4) * 0.5 * uTime;
+          }
+          vec3 ground = texture2D(tFloor, vec2(across / 512.0, along)).rgb;
           // What is lit in the rock (the seams, the lamps) is let glow; the rock itself is kept dark.
           float lit = smoothstep(0.3, 0.75, max(ground.r, max(ground.g, ground.b)));
           // What is lit swells and fades in waves down the field; lightning lights all of it.
@@ -1471,6 +1514,8 @@ function canyonSheet(glowing: boolean) {
         // The glow along the horizon, which hides the join.
         float seam = 1.0 - smoothstep(0.0, 0.035, abs(down - uHorizon - 0.004));
         colour += uSeam * seam * 0.16;
+        // Leaving a place, or arriving: all of it is lost in a glare of the place's own light.
+        colour = mix(colour, uSeam * 0.85 + 0.15, uVeil * (0.55 + 0.45 * smoothstep(0.9, 0.0, abs(down - uHorizon))));
         gl_FragColor = vec4(colour, 1.0);
         #include <colorspace_fragment>
       }
@@ -1485,6 +1530,14 @@ function canyonSheet(glowing: boolean) {
   sheet.renderOrder = -100;
   return {
     sheet,
+    /** Fetch a place's pictures before they are wanted. */
+    fetch(place: StormPlace) {
+      if (place in PLACE_ART) pair(place as Painted);
+    },
+    /** How much of the glare between two places there is (0 to 1). */
+    veil(much: number) {
+      material.uniforms.uVeil!.value = much;
+    },
     /** Which place it is: its pictures, its haze and the glow along its horizon. */
     use(place: StormPlace) {
       if (!(place in PLACE_ART)) return;
@@ -1503,6 +1556,7 @@ function canyonSheet(glowing: boolean) {
       material.uniforms.uTime!.value = time % 3600;
       (material.uniforms.uMotion!.value as Vector4).set(motion.pulse ?? 0, placeFlash(time, motion.flash ?? 0), motion.shimmer ?? 0, motion.glitch ?? 0);
       material.uniforms.uDrift!.value = motion.drift ?? 0;
+      material.uniforms.uLanes!.value = motion.lanes ?? 0;
       material.uniforms.uRun!.value = run % (286 * 2 * 64);
       material.uniforms.uSlide!.value = slide;
       material.uniforms.uShape!.value = shape;
@@ -1700,6 +1754,11 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
   scene.add(canyon.sheet);
   let canyonRun = 0;
   let placeTime = 0;
+  const turn = placeTurn();
+  // The bullets that were new the frame before: one of them close to a boss means it has just fired.
+  let bulletSeen = -1;
+  let fired: { x: number; y: number }[] = [];
+  const bossFired = (t: ArcadeThing) => fired.some((b) => (b.x - t.x) * (b.x - t.x) + (b.y - t.y) * (b.y - t.y) < t.r * t.r * 2.2);
   let place: StormPlace | null = null;
   function go(next: StormPlace) {
     place = next;
@@ -1801,6 +1860,8 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
       foes.clear();
       ships.clear();
       pickups.clear();
+      bulletSeen = -1;
+      fired = [];
       blasts.clear();
       wrecks = [];
       shaking = punch = roll = wind = 0;
@@ -1952,17 +2013,25 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
     show({ view, frame, still: calm, width, height }) {
       const dt = Math.max(0, Math.min(3, frame - lastFrame));
       lastFrame = frame;
-      const now = stormPlace(view.stage, stormLook().place);
-      if (now !== place) go(now);
+      // Where the game says it is, and where the picture has got to on its way there.
+      const turning = turn.step(stormPlace(view.stage, stormLook().place), dt, calm);
+      if (turning.place !== place) go(turning.place);
+      canyon.veil(turning.veil);
+      // With a boss here the next place is not far off: fetch its pictures now.
+      const after = view.boss && place && stormLook().place === "both" ? stormNextPlace(place) : null;
+      if (after) canyon.fetch(after);
       // A mode may have plain orbs of light for bullets: the bead in the middle is all that changes.
       const orbs = stormLook().bullets === "orbs";
       if (droppings.material.map !== (orbs ? bead : dropping)) {
         droppings.material.map = orbs ? bead : dropping;
         droppings.material.needsUpdate = true;
       }
-      if (!calm) canyonRun += dt * CANYON.speed * (1 + wind * (CANYON.gale - 1));
+      if (!calm) canyonRun += dt * CANYON.speed * (1 + wind * (CANYON.gale - 1)) * (1 + turning.rush * 5);
       if (!calm) placeTime += dt / 60;
       canyon.set(canyonRun, lean, width / Math.max(1, height), placeTime, place);
+      // What blows across in front of it all: papers over the gridlock, wreckage in the storm.
+      const weather = place && !calm ? PLACES[place].motion?.weather : undefined;
+      if (weather && Math.random() < (weather[1] * dt) / 60) fx.blown(-0.6, 0.5 + Math.random() * 1.4, Math.random() * FH, (0.07 + Math.random() * 0.05) * weather[2], 0.02 + wind * 0.03, weather[0], 150, 0.17 * weather[3], 0.004, 0.12 * weather[3]);
       // What rises off the floor of this place: embers, fumes, sparks of light.
       const motes = place && !calm ? PLACES[place].motion?.motes : undefined;
       if (motes && Math.random() < (motes[1] * dt) / 60) {
@@ -2027,10 +2096,16 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
       let flown = 0;
       let leaning = 0;
       const seen = new Set<number>();
+      const firedNow: { x: number; y: number }[] = [];
+      let newest = bulletSeen;
       for (const t of view.things) {
         const x = t.x * K;
         const z = t.y * K;
         if (t.kind === "bullet") {
+          if (t.id > bulletSeen) {
+            firedNow.push(t);
+            if (t.id > newest) newest = t.id;
+          }
           if (bullets >= MAXB) continue;
           // It rocks from side to side as it comes, and its light breathes.
           const r = t.r * K * 1.7;
@@ -2119,6 +2194,13 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
           drop.group.position.set(x, 0.35 + (calm ? 0 : Math.sin(frame / 8 + t.id) * 0.04), z);
           const turn = drop.group.getObjectByName("turn");
           if (turn && !calm) turn.rotation.y = frame / 12 + t.id;
+          if (!calm && dt > 0) {
+            // Each has a little life of its own: steam off the coffee, rings off the plunger, a glint on the rest.
+            drop.group.scale.setScalar(0.72 * (1 + Math.sin(frame / 6 + t.id) * 0.06));
+            if (kind === "power" && Math.random() < 0.22) fx.spark(x + (Math.random() - 0.5) * 0.12, 0.6, z, (Math.random() - 0.5) * 0.004, 0.012, -0.004, "#e8eef5", 26, 0.02, -0.0001, 0);
+            else if (kind === "bomb" && frame % 34 === 0) fx.ring(x, 0.12, z, 0.12, 0.016, 26, "#ffd166");
+            else if ((kind === "tape" || kind === "shield") && Math.random() < 0.06) fx.spark(x + (Math.random() - 0.5) * 0.35, 0.45 + Math.random() * 0.3, z, 0, 0.002, 0, "#ffffff", 9, 0.035, 0, 0);
+          }
         } else if (t.kind.startsWith("foe:")) {
           seen.add(t.id);
           const kind = t.kind.slice(4);
@@ -2170,6 +2252,58 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
             // It banks the way it is going, and rocks when it is hit.
             foe.group.rotation.z = (kind === "gunship" || kind === "carrier" ? Math.sin(frame / 22 + t.id) * 0.08 : 0) - (kind === "boss" || kind === "dart" || kind === "seeker" || kind === "well" ? 0 : foe.lean * 0.5) + foe.pop * 0.22 * Math.sin(frame * 1.9);
             foe.group.rotation.x = kind === "boss" ? Math.sin(frame / 31) * 0.1 + foe.pop * 0.1 : 0;
+            const card = foe.group.userData.card as Mesh | undefined;
+            if (card && kind === "boss") {
+              // A painted boss: it hovers, flashes when it is hit, looks different as it fires, and is angrier at each third.
+              const health = t.health ?? 1000;
+              const anger = health < 334 ? 2 : health < 667 ? 1 : 0;
+              if (anger > (foe.group.userData.anger ?? 0)) {
+                fx.wave(x, 0.25, z, foe.r * 3.2, 1.6, 30);
+                fx.shower(x, 0.4, z, 34, anger > 1 ? "#ff3355" : "#ffb347", 0.2, 26, 0.022, 0.001, 7);
+                foe.pop = 1;
+              }
+              foe.group.userData.anger = anger;
+              if (bossFired(t)) foe.group.userData.firing = 16;
+              const firing = ((foe.group.userData.firing as number | undefined) ?? 0) > 0;
+              if (firing) foe.group.userData.firing -= dt;
+              const fire = foe.group.userData.fire as Mesh | undefined;
+              if (fire) {
+                fire.visible = firing;
+                card.visible = !firing;
+              }
+              const lift = 0.3 + Math.sin(frame / (18 - anger * 4) + t.id) * 0.06;
+              const hot = 1 + foe.pop * 1.3 + (firing && !fire ? 0.35 : 0);
+              for (const one of fire ? [card, fire] : [card]) {
+                one.position.y = lift;
+                one.scale.setScalar(1 + Math.sin(frame / 23) * 0.02 + (firing ? 0.05 : 0));
+                (one.material as MeshBasicMaterial).color.setRGB(hot, hot * (1 - anger * 0.1), hot * (1 - anger * 0.17));
+              }
+              const round = foe.group.userData.orbit as Mesh[] | undefined;
+              if (round)
+                round.forEach((one, i) => {
+                  const a = frame / (44 - anger * 12) + (i * Math.PI * 2) / round.length;
+                  one.position.set(Math.cos(a) * 2.05, 0.34 + Math.sin(frame / 9 + i) * 0.04, Math.sin(a) * 1.5);
+                });
+            } else if (card && kind === "canister") {
+              // It tumbles as it falls, and its warning blinks.
+              card.rotation.y = frame / 14 + t.id;
+              (card.material as MeshBasicMaterial).color.setScalar(1 + Math.max(0, Math.sin(frame / 4 + t.id)) * 0.5);
+            } else if (card && kind === "commuter") {
+              // It faces the way it is going (the picture is of one heading up and to the right), and rocks.
+              const left = t.angle !== undefined && t.angle > 9000 && t.angle < 27000;
+              card.scale.x = left ? -1 : 1;
+              card.rotation.y = (left ? 1 : -1) * (Math.PI / 4) + Math.sin(frame / 9 + t.id) * 0.12;
+              card.position.y = 0.3 + Math.sin(frame / 6 + t.id) * 0.03;
+            } else if (card && kind === "firewall") {
+              // It crackles along its length, and spits.
+              card.scale.z = 1 + Math.sin(frame * 0.9 + t.id * 1.7) * 0.14;
+              (card.material as MeshBasicMaterial).color.setScalar(0.85 + Math.random() * 0.5);
+              if (dt > 0 && Math.random() < 0.18) fx.spark(x + (Math.random() - 0.5) * foe.r * 2, 0.3, z, (Math.random() - 0.5) * 0.03, 0.02 + Math.random() * 0.02, (Math.random() - 0.5) * 0.05, "#ff5a6e", 16, 0.022, 0.001, 4);
+            } else if (card && kind === "skimmer") {
+              // It bobs, and drips.
+              card.position.y = 0.3 + Math.sin(frame / 10 + t.id) * 0.06;
+              if (dt > 0 && Math.random() < 0.25) fx.spark(x + (Math.random() - 0.5) * foe.r, 0.25, z + foe.r * 0.5, 0, -0.004, 0.03, "#8cff7a", 18, 0.02, 0.0006, 3);
+            }
             // Something badly hurt smokes, and then burns.
             const health = t.health ?? 1000;
             if (dt > 0 && health < 500 && frame % (health < 250 ? 3 : 6) === 0) {
@@ -2190,6 +2324,8 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
       }
       lean += ((flown && !calm ? leaning / flown : 0) - lean) * 0.05;
+      fired = firedNow;
+      bulletSeen = newest;
       for (const [id, f] of foes) {
         if (f.doom && ++f.doomed > 12) f.doom = 0;
         if (seen.has(id)) continue;

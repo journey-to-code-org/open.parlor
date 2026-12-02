@@ -4,7 +4,7 @@
 // and a phone needn't do a million pixels a frame), and the floor is dimmed so bullets show on it.
 // The 3-D scene does the same sums on the graphics card (scene3d-gl.ts).
 import { PLACE_ART } from "./assets";
-import { CANYON, PLACES, placeChance, placeFlash, type StormPlace } from "./place";
+import { CANYON, PLACES, laneDrift, placeChance, placeFlash, type StormPlace } from "./place";
 
 /** How wide the small picture is, in pixels. */
 const WIDE = 240;
@@ -126,6 +126,8 @@ export function canyonBackdrop(): CanyonBackdrop {
       if (frame.height !== tall) frame = pen.createImageData(w, tall);
       const out = frame.data;
       const [hazeR, hazeG, hazeB] = PLACES[place].haze;
+      const lanes = motion.lanes ?? 0;
+      const laneRow: number[] = [];
       // The sums are done as for a screen 800 rows tall, whatever size this one is, so the floor
       // looks the same here as on the graphics card.
       const rows = 800 / h;
@@ -138,10 +140,13 @@ export function canyonBackdrop(): CanyonBackdrop {
         const swell = motion.pulse ? 1 + motion.pulse * 0.22 * Math.sin(time * 2.6 + (z + run) * 0.02) : 1;
         const clear = (1 - haze) * FLOOR * swell * (1 + strike * 0.35);
         const row = mirrored(z + run, texH) * texW;
+        // Traffic: each lane of the floor goes by at a pace of its own.
+        if (lanes) for (let lane = 0; lane < lanes; lane++) laneRow[lane] = mirrored(z + run + laneDrift(lane) * time * texH, texH) * texW;
         let to = y * w * 4;
         for (let x = 0; x < w; x++) {
           const worldX = (x - w * 0.5) * scale + across;
-          const from = (row + mirrored(worldX, texW)) * 4;
+          const col = mirrored(worldX, texW);
+          const from = ((lanes ? laneRow[Math.min(lanes - 1, ((col * lanes) / texW) | 0)]! : row) + col) * 4;
           out[to++] = pixels[from]! * clear + hazeR * haze;
           out[to++] = pixels[from + 1]! * clear + hazeG * haze;
           out[to++] = pixels[from + 2]! * clear + hazeB * haze;
