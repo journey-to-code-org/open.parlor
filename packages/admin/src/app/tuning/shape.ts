@@ -7,6 +7,7 @@ import { AbstractControl, FormArray, FormControl, FormGroup, FormRecord, type Va
 export type Shape =
   | { type: "int"; min: number; max: number; control?: "slider" | "stepper"; unit?: string; fallback?: number; label?: string; hint?: string }
   | { type: "enum"; of: string[]; control?: "cards"; cards?: { id: string; title: string; detail?: string }[]; fallback?: string; label?: string; hint?: string }
+  | { type: "text"; max: number; fallback?: string; label?: string; hint?: string }
   | { type: "record"; key: string; value: Shape; max: number }
   | { type: "object"; fields: Record<string, Shape>; required?: string[] }
   | { type: "list"; item: Shape; min: number; max: number };
@@ -18,6 +19,14 @@ const whole = (min: number, max: number): ValidatorFn => (control) => {
   if (!/^-?\d+$/.test(text)) return { whole: "Use a whole number." };
   const n = Number(text);
   return n < min || n > max ? { range: `From ${min} to ${max}.` } : null;
+};
+
+/** A short line of words, or nothing at all (which means "leave it as the game has it"). */
+const words = (max: number): ValidatorFn => (control) => {
+  const text = String(control.value ?? "").trim();
+  if (text === "") return null;
+  if (text.length > max) return { long: `At most ${max} characters.` };
+  return /^[\p{L}\p{N} .,'!?&()-]+$/u.test(text) ? null : { plain: "Letters, digits, spaces and plain punctuation only." };
 };
 
 /** Fields the game can't do without: each must have something in it. */
@@ -49,6 +58,8 @@ export function build(shape: Shape, value: unknown): AbstractControl {
       return new FormControl(typeof value === "number" ? String(value) : "", { nonNullable: true, validators: [whole(shape.min, shape.max)] });
     case "enum":
       return new FormControl(typeof value === "string" && shape.of.includes(value) ? value : shape.control === "cards" ? "" : (shape.of[0] ?? ""), { nonNullable: true });
+    case "text":
+      return new FormControl(typeof value === "string" ? value : "", { nonNullable: true, validators: [words(shape.max)] });
     case "object": {
       const saved = isObject(value) ? value : {};
       const group = new FormGroup(
@@ -86,7 +97,13 @@ export function read(shape: Shape, control: AbstractControl): unknown {
     case "enum": {
       const value = String(control.value ?? "");
       if (shape.control === "cards" && (!value || value === shape.fallback)) return undefined;
+      // A menu's first choice is the game's own: picking it is leaving it as the game has it.
+      if (shape.control !== "cards" && shape.label !== undefined && value === shape.of[0]) return undefined;
       return value;
+    }
+    case "text": {
+      const text = String(control.value ?? "").trim();
+      return text === "" || text === shape.fallback ? undefined : text;
     }
     case "object": {
       const group = control as FormGroup;

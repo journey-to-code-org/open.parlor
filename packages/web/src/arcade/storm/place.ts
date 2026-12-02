@@ -13,10 +13,11 @@ export function stormWave(stage: string): number {
   const found = /(\d+)/.exec(stage);
   return found ? Math.max(1, Number(found[1])) : 1;
 }
-export const stormPlace = (stage: string): StormPlace => STORM_PLACES[Math.floor((stormWave(stage) - 1) / WAVES_A_PLACE) % STORM_PLACES.length]!;
+/** `only`: a mode that is flown over one place all the way through. */
+export const stormPlace = (stage: string, only?: StormPlace | "both"): StormPlace => (only && only !== "both" ? only : STORM_PLACES[Math.floor((stormWave(stage) - 1) / WAVES_A_PLACE) % STORM_PLACES.length]!);
 
 /** What should be playing: the fan's song while it is there, else the place's; nothing once it is over. */
-export const stormSong = (view: Pick<ArcadeView, "stage" | "boss" | "over">): "canyon" | "town" | "boss" | null => (view.over ? null : view.boss ? "boss" : stormPlace(view.stage));
+export const stormSong = (view: Pick<ArcadeView, "stage" | "boss" | "over">, only?: StormPlace | "both"): "canyon" | "town" | "boss" | null => (view.over ? null : view.boss ? "boss" : stormPlace(view.stage, only));
 
 /** How the canyon is seen, the same flat and in 3-D: where the horizon is down the screen, and the haze things fade into. */
 export const CANYON = {

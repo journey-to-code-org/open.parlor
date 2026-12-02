@@ -3,7 +3,7 @@
 // there is no table to open and nobody to name.
 import { arcadeGame, points, type ArcadeGameId, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { KitRulesFields, KitRulesSheet } from "../kit/KitRules";
 import { Choice, Toggle } from "../RulesEditor";
 import { SetupLayout } from "../SetupLayout";
@@ -11,6 +11,7 @@ import { OFFLINE_LINE, useOnline } from "../offline";
 import { arcadeSays, arcadeTagline } from "./flavour";
 import { loadArcadeBest, loadArcadeCrew, loadArcadeHouse, loadArcadeRules, loadAutofire, loadMyHouses, saveArcadeCrew, saveArcadeHouse, saveArcadeRules, saveAutofire, type ArcadeRules } from "../storage";
 import { boardOf, fetchRuns, type HouseRun } from "./scores";
+import { HOUSE_MODE, loadStormMode, stormMode } from "./storm/mode";
 
 interface Props {
   game: ArcadeGameId;
@@ -53,7 +54,29 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
     saveAutofire(autofire);
     onPlay(rules, crew, autofire, rival, watch);
   };
-  const presets: ArcadeRules[] = game.presets;
+  // Shitstorm has one more set of rules than the game's own: the house's mode, when the host has made one.
+  const [houseMode, setHouseMode] = useState(() => (id === "skyfire" ? stormMode() : null));
+  useEffect(() => {
+    if (id !== "skyfire") return;
+    let live = true;
+    void loadStormMode().then((mode) => live && setHouseMode(mode));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  // Rules kept from last time that were the house's mode follow the mode as it is now; and if there is none any more, the game's own.
+  useEffect(() => {
+    if (id !== "skyfire" || rules.id !== HOUSE_MODE) return;
+    const now = houseMode ? (game.normalize(houseMode.rules) as ArcadeRules) : (game.presets[0] as ArcadeRules);
+    if (JSON.stringify(now) !== JSON.stringify(rules)) setRules(now);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [houseMode, id]);
+  const presets: ArcadeRules[] = useMemo(() => {
+    if (!houseMode) return game.presets;
+    const mode = game.normalize(houseMode.rules) as ArcadeRules;
+    // A mode that changes the game needs a game that can be changed: one from before that drops what it is told, and the mode would be offered as something it isn't.
+    return houseMode.rules.tuning && !("tuning" in mode) ? game.presets : [...game.presets, mode];
+  }, [game, houseMode]);
   const preset = presets.find((p) => p.id === rules.id && JSON.stringify(p) === JSON.stringify(rules));
   const errors: string[] = game.validate(rules);
   const best = loadArcadeBest(id, rules, crew);

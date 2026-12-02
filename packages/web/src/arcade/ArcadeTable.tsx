@@ -23,6 +23,7 @@ import { createArcadeScreen, type ArcadePointer } from "./screen";
 import { lookMotion } from "./bulwark-look";
 import { notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
+import { loadStormMode, playingStormRules, stormLook } from "./storm/mode";
 import { stormSong } from "./storm/place";
 import NumberTicker from "@open-parlor/ui/zubra-ui/number-ticker.zb";
 
@@ -179,6 +180,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   useEffect(() => {
     const el = canvas.current!;
     const normal = game.normalize(rules);
+    if (id === "skyfire") {
+      // The house's own mode brings its own look and sounds; anything else is played as the game has it.
+      playingStormRules(rules);
+      void loadStormMode().then(() => playingStormRules(rules));
+    }
     // Play again: a new game from a new seed, unless a housemate's run is being taken on, which is always the same game.
     const playing = run === 0 || rival ? seed : Math.floor(Math.random() * 2 ** 31);
     let state = table ? structuredClone(table.view().arcade) : game.newGame(normal, seats, playing);
@@ -419,10 +425,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       else screen.draw(view, frame, pointer);
       if (id === "skyfire") {
         // The storm has music: the place's song, the fan's while it is there, and none once it is over.
-        const song = stormSong(view);
-        if (!song && sung) sample("gameOver", 0.5, { jitter: 0 });
-        sung = !!song;
-        stormMusic(song);
+        // (Which place, and which song goes with it, is the mode's to say when the house's own is being played.)
+        const moment = stormSong(view, stormLook().place);
+        if (!moment && sung) sample("gameOver", 0.5, { jitter: 0 });
+        sung = !!moment;
+        stormMusic(moment ? stormLook().songs[moment] : null);
       }
       const me = view.pilots[mySeat] ?? view.pilots[0];
       const market = view.market;
