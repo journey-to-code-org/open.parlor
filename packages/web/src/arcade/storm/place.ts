@@ -20,13 +20,25 @@ export interface PlaceLook {
   seam: readonly [number, number, number];
   /** Of the sky's picture, how much of its height is drawn, and how much of its width is one half (the half is drawn with its reflection, so it meets itself). */
   sky: readonly [tall: number, half: number];
+  /** What moves in it (nothing, for a place that is still). */
+  motion?: PlaceMotion;
 }
+/**
+ * How a painted place moves, the same flat and in 3-D. Each is 0 for not at all.
+ *   pulse    what is lit in the floor (sludge, lava, traces, lane lights) swells and fades, in waves down the field
+ *   flash    lightning: how often a second the sky has a chance of it
+ *   shimmer  heat: the sky wavers, most at the horizon
+ *   glitch   bands of the sky jump sideways
+ *   drift    the sky goes round by itself, in turns a second (wind)
+ *   motes    what rises off the floor, in 3-D: a colour and how many a second
+ */
+export interface PlaceMotion { pulse?: number; flash?: number; shimmer?: number; glitch?: number; drift?: number; motes?: readonly [colour: string, rate: number] }
 export const PLACES: Record<StormPlace, PlaceLook> = {
-  gridlock: { name: "Monday Morning Gridlock", boss: "The Micro-Manager", haze: [54, 40, 36], seam: [255, 170, 100], sky: [1, 1] },
-  sewage: { name: "Sewage & Skyline", boss: "King Fatberg", haze: [12, 44, 24], seam: [120, 255, 110], sky: [1, 1] },
-  dumpster: { name: "Dumpster Fire Canyon", boss: "The Inferno Compactor", haze: [70, 26, 22], seam: [255, 130, 60], sky: [1, 1] },
-  server: { name: "Server Meltdown", boss: "Blue Screen Leviathan", haze: [58, 14, 28], seam: [255, 70, 90], sky: [1, 1] },
-  apocalypse: { name: "Category 5 Apocalypse", boss: "The Eye of the Shitstorm", haze: [52, 32, 66], seam: [255, 210, 120], sky: [1, 1] },
+  gridlock: { name: "Monday Morning Gridlock", boss: "The Micro-Manager", haze: [54, 40, 36], seam: [255, 170, 100], sky: [1, 1], motion: { pulse: 0.35, drift: 0.004, shimmer: 0.4 } },
+  sewage: { name: "Sewage & Skyline", boss: "King Fatberg", haze: [12, 44, 24], seam: [120, 255, 110], sky: [1, 1], motion: { pulse: 0.7, flash: 0.45, drift: 0.002, motes: ["#8cff7a", 5] } },
+  dumpster: { name: "Dumpster Fire Canyon", boss: "The Inferno Compactor", haze: [70, 26, 22], seam: [255, 130, 60], sky: [1, 1], motion: { pulse: 0.8, shimmer: 1.2, motes: ["#ff9f43", 16] } },
+  server: { name: "Server Meltdown", boss: "Blue Screen Leviathan", haze: [58, 14, 28], seam: [255, 70, 90], sky: [1, 1], motion: { pulse: 0.9, glitch: 1, motes: ["#6fe6ff", 7] } },
+  apocalypse: { name: "Category 5 Apocalypse", boss: "The Eye of the Shitstorm", haze: [52, 32, 66], seam: [255, 210, 120], sky: [1, 1], motion: { pulse: 0.6, flash: 0.7, drift: 0.012, motes: ["#c9a0ff", 9] } },
   canyon: { name: "The canyon", boss: null, haze: [30, 20, 56], seam: [255, 128, 77], sky: [0.8, 0.5] },
   town: { name: "The town at night", boss: null, haze: [12, 16, 27], seam: [0, 0, 0], sky: [1, 1] },
 };
@@ -50,6 +62,19 @@ export function stormSong(view: Pick<ArcadeView, "stage" | "boss" | "over">, onl
   if (view.boss) return "boss";
   const place = stormPlace(view.stage, only);
   return place === "town" || (stormStageNumber(place) ?? 1) % 2 === 0 ? "town" : "canyon";
+}
+
+/** A number from 0 to 1 that is always the same for the same `n`: the drawings agree on when lightning strikes. */
+export const placeChance = (n: number): number => {
+  const x = Math.sin(n * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+};
+/** How bright a strike of lightning is `time` seconds in (0 for none): a chance every beat, then a crack that dies away with one soft echo (never a fast flicker: it is most of the screen). */
+export function placeFlash(time: number, often: number): number {
+  if (!often) return 0;
+  const beat = time * often;
+  const into = beat - Math.floor(beat);
+  return placeChance(Math.floor(beat)) > 0.55 ? Math.exp(-into * 9) * (0.75 + 0.25 * Math.cos(into * 25)) : 0;
 }
 
 /** How a painted place is seen, the same flat and in 3-D: where the horizon is down the screen, and how fast it goes by. */

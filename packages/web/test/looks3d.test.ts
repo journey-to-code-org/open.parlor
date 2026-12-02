@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { arcadeBlurb, arcadeSays } from "../src/arcade/flavour";
 import { hasArcade3d } from "../src/arcade/scene3d";
 import { STORM_STREAKS, stormShout } from "../src/arcade/screen";
-import { stormPlace, stormSong, stormWave } from "../src/arcade/storm/place";
+import { PLACES, STORM_STAGES, placeFlash, stormPlace, stormSong, stormWave } from "../src/arcade/storm/place";
 import { HOUSE_MODE, OWN_LOOK, readStormMode } from "../src/arcade/storm/mode";
 import { arcadeGame } from "@journey-to-code/games";
 import { hasBoard3d } from "../src/board/board3d";
@@ -57,6 +57,24 @@ describe("where Shitstorm is flown", () => {
     expect(stormPlace("Wave 16")).toBe("server");
     expect(stormPlace("Wave 25 · Boss")).toBe("apocalypse");
     expect(stormPlace("Wave 26")).toBe("gridlock");
+  });
+  it("gives each of the five stages motion of its own, and lightning that every screen sees at the same moment", () => {
+    for (const stage of STORM_STAGES) expect(Object.keys(PLACES[stage].motion ?? {}).length, stage).toBeGreaterThan(0);
+    expect(PLACES.canyon.motion).toBeUndefined();
+    // No lightning where there is none; where there is, it strikes sometimes, never more than fully, and the same every time it is asked.
+    let struck = 0;
+    for (let tick = 0; tick < 3600; tick++) {
+      const time = tick / 60;
+      expect(placeFlash(time, 0)).toBe(0);
+      const bright = placeFlash(time, 0.7);
+      expect(bright).toBeGreaterThanOrEqual(0);
+      expect(bright).toBeLessThanOrEqual(1);
+      expect(placeFlash(time, 0.7)).toBe(bright);
+      if (bright > 0.5) struck++;
+    }
+    // Lit for a moment now and then: not never, and not most of the time.
+    expect(struck).toBeGreaterThan(10);
+    expect(struck).toBeLessThan(600);
   });
   it("plays the place's song, the fan's while it is there, and nothing once it is over", () => {
     expect(stormSong({ stage: "Wave 2", over: false })).toBe("canyon");

@@ -4,7 +4,7 @@
 // and a phone needn't do a million pixels a frame), and the floor is dimmed so bullets show on it.
 // The 3-D scene does the same sums on the graphics card (scene3d-gl.ts).
 import { PLACE_ART } from "./assets";
-import { CANYON, PLACES, type StormPlace } from "./place";
+import { CANYON, PLACES, placeChance, placeFlash, type StormPlace } from "./place";
 
 /** How wide the small picture is, in pixels. */
 const WIDE = 240;
@@ -16,8 +16,8 @@ type Painted = keyof typeof PLACE_ART;
 export interface CanyonBackdrop {
   /** Whether the place is a painted one and both its pictures have arrived (asking fetches them). Until then nothing is drawn. */
   ready(place: StormPlace): boolean;
-  /** Fill `ctx` (W by H) with the place: `run` is how far along it, `slide` how far to one side (-1 to 1). */
-  draw(ctx: CanvasRenderingContext2D, W: number, H: number, run: number, slide: number, place: StormPlace): void;
+  /** Fill `ctx` (W by H) with the place: `run` is how far along it, `slide` how far to one side (-1 to 1), `time` the seconds its own motion has had (keep it still and nothing moves). */
+  draw(ctx: CanvasRenderingContext2D, W: number, H: number, run: number, slide: number, place: StormPlace, time?: number): void;
 }
 
 /** Which of `size` pixels a spot on the floor falls on: the picture is laid end to end, every other one turned over, so it meets itself. */
@@ -81,7 +81,7 @@ export function canyonBackdrop(): CanyonBackdrop {
 
   return {
     ready: (place) => place in PLACE_ART && !!art(place as Painted).pixels && !!pen,
-    draw(ctx, W, H, run, slide, place) {
+    draw(ctx, W, H, run, slide, place, time = 0) {
       if (!(place in PLACE_ART) || !pen) return;
       const { above, pixels, texW, texH } = art(place as Painted);
       if (!pixels) return;
@@ -96,12 +96,30 @@ export function canyonBackdrop(): CanyonBackdrop {
       const across = slide * 180;
       // 1. The sky, down to a little below the horizon, sliding less than the floor does.
       const skyTall = horizon + Math.ceil(h * 0.03);
-      const off = Math.round((-(across * 0.15) % w) * 1);
+      const motion = PLACES[place].motion ?? {};
+      const strike = placeFlash(time, motion.flash ?? 0);
+      const off = Math.round((-(across * 0.15) - time * (motion.drift ?? 0) * w) % w);
       pen.filter = `brightness(${SKY})`;
       pen.drawImage(above, off, 0, w, skyTall);
       if (off < 0) pen.drawImage(above, off + w, 0, w, skyTall);
       else if (off > 0) pen.drawImage(above, off - w, 0, w, skyTall);
       pen.filter = "none";
+      if (motion.glitch) {
+        // A band or two of the sky jumps sideways, eight times a second.
+        const beat = Math.floor(time * 8);
+        for (let k = 0; k < 2; k++) {
+          if (placeChance(beat * 3 + k) > 0.5 * motion.glitch) continue;
+          const band = Math.max(2, Math.round(skyTall / 14));
+          const y = Math.floor(placeChance(beat + k * 17) * (skyTall - band));
+          pen.drawImage(small, 0, y, w, band, Math.round((placeChance(beat * 5 + k) - 0.5) * w * 0.12), y, w, band);
+        }
+      }
+      if (strike > 0.02) {
+        pen.globalCompositeOperation = "lighter";
+        pen.fillStyle = `rgba(${PLACES[place].seam.join(", ")}, ${Math.min(0.34, strike * 0.34)})`;
+        pen.fillRect(0, 0, w, skyTall);
+        pen.globalCompositeOperation = "source-over";
+      }
       // 2. The floor: each row is one distance away, and the further the row the more of the floor it spans.
       const tall = h - horizon;
       frame ??= pen.createImageData(w, tall);
@@ -116,7 +134,9 @@ export function canyonBackdrop(): CanyonBackdrop {
         const z = (CANYON.height * CANYON.fov) / ((y + 1) * rows);
         const scale = (z / CANYON.fov) * wide;
         const haze = Math.min(1, Math.pow(1 - y / tall, 2.2));
-        const clear = (1 - haze) * FLOOR;
+        // What is lit swells and fades in waves down the field; lightning lights all of it.
+        const swell = motion.pulse ? 1 + motion.pulse * 0.22 * Math.sin(time * 2.6 + (z + run) * 0.02) : 1;
+        const clear = (1 - haze) * FLOOR * swell * (1 + strike * 0.35);
         const row = mirrored(z + run, texH) * texW;
         let to = y * w * 4;
         for (let x = 0; x < w; x++) {
