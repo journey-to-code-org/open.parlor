@@ -60,6 +60,7 @@ import {
   TetrahedronGeometry,
   TorusGeometry,
   Vector3,
+  Vector4,
   WebGLRenderer,
   type Material,
 } from "three";
@@ -71,7 +72,7 @@ import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
 import { BOSS_ART, DROP_ART, HAZARD_ART, PLACE_ART } from "./storm/assets";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
-import { CANYON, PLACES, stormPlace, type StormPlace } from "./storm/place";
+import { CANYON, PLACES, placeFlash, stormPlace, type StormPlace } from "./storm/place";
 import { paintRoad } from "./road";
 import { toneOf } from "./screen";
 
@@ -1403,6 +1404,9 @@ function canyonSheet(glowing: boolean) {
       tFloor: { value: null as Texture | null },
       uSky: { value: new Vector3(1, 1, 0) },
       uSeam: { value: new Vector3(1, 0.5, 0.3) },
+      uTime: { value: 0 },
+      uMotion: { value: new Vector4(0, 0, 0, 0) },
+      uDrift: { value: 0 },
       uRun: { value: 0 },
       uSlide: { value: 0 },
       uHorizon: { value: CANYON.horizon },
@@ -1428,15 +1432,28 @@ function canyonSheet(glowing: boolean) {
       uniform vec3 uHaze;
       uniform vec3 uSky; // how much of the sky's height is drawn, and how much of its width is one half
       uniform vec3 uSeam;
+      uniform float uTime;
+      uniform vec4 uMotion; // what is lit swelling, how bright the lightning is just now, heat shimmer, glitch
+      uniform float uDrift;
       varying vec2 vUv;
+      float chance(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
       void main() {
         float down = 1.0 - vUv.y;
         vec3 colour;
         if (down < uHorizon) {
           // The sky: all of the picture squeezed in above the horizon, sliding a little.
           // (One half of the picture and its reflection, so it meets itself going round.)
-          float u = fract(vUv.x - uSlide * 0.04);
-          colour = texture2D(tSky, vec2((u < 0.5 ? u : 1.0 - u) * 2.0 * uSky.y, 1.0 - uSky.x * down / uHorizon)).rgb * 0.5;
+          float fall = down / uHorizon;
+          float u = vUv.x - uSlide * 0.04 + uTime * uDrift;
+          // Heat makes it waver, most where it meets the ground.
+          u += sin(fall * 46.0 + uTime * 3.1) * 0.0022 * uMotion.z * fall * fall;
+          // A band of it jumps sideways now and then.
+          float beat = floor(uTime * 8.0);
+          float band = floor(fall * 14.0);
+          if (uMotion.w > 0.0 && chance(band * 3.7 + beat) > 1.0 - 0.14 * uMotion.w) u += (chance(band + beat * 5.0) - 0.5) * 0.12;
+          u = fract(u);
+          colour = texture2D(tSky, vec2((u < 0.5 ? u : 1.0 - u) * 2.0 * uSky.y, 1.0 - uSky.x * fall)).rgb * 0.5;
+          colour += (colour * 1.6 + uSeam * 0.12) * uMotion.y;
         } else {
           // The floor, as on a screen 800 rows tall: a row is one distance away.
           float row = (down - uHorizon) * 800.0 + 1.0;
@@ -1445,7 +1462,9 @@ function canyonSheet(glowing: boolean) {
           vec3 ground = texture2D(tFloor, vec2(across / 512.0, (z + uRun) / 286.0)).rgb;
           // What is lit in the rock (the seams, the lamps) is let glow; the rock itself is kept dark.
           float lit = smoothstep(0.3, 0.75, max(ground.r, max(ground.g, ground.b)));
-          ground *= 0.5 + lit * (0.5 + uLens.z * 1.1);
+          // What is lit swells and fades in waves down the field; lightning lights all of it.
+          float swell = 1.0 + uMotion.x * 0.45 * sin(uTime * 2.6 + (z + uRun) * 0.02 + across * 0.004);
+          ground *= (0.5 + lit * (0.5 + uLens.z * 1.1) * swell) * (1.0 + uMotion.y * 0.5);
           float haze = pow(1.0 - (down - uHorizon) / (1.0 - uHorizon), 2.2);
           colour = mix(ground, uHaze, min(1.0, haze));
         }
@@ -1478,7 +1497,12 @@ function canyonSheet(glowing: boolean) {
       (material.uniforms.uHaze!.value as Color).set(`rgb(${look.haze.join(",")})`);
     },
     /** Where it has got to, how far to one side you are, and the picture's shape. */
-    set(run: number, slide: number, shape: number) {
+    set(run: number, slide: number, shape: number, time: number, place: StormPlace | null) {
+      // The seconds the place's own motion has had, and what moves there.
+      const motion = (place && PLACES[place].motion) || {};
+      material.uniforms.uTime!.value = time % 3600;
+      (material.uniforms.uMotion!.value as Vector4).set(motion.pulse ?? 0, placeFlash(time, motion.flash ?? 0), motion.shimmer ?? 0, motion.glitch ?? 0);
+      material.uniforms.uDrift!.value = motion.drift ?? 0;
       material.uniforms.uRun!.value = run % (286 * 2 * 64);
       material.uniforms.uSlide!.value = slide;
       material.uniforms.uShape!.value = shape;
@@ -1675,6 +1699,7 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
   const canyon = canyonSheet(glowing);
   scene.add(canyon.sheet);
   let canyonRun = 0;
+  let placeTime = 0;
   let place: StormPlace | null = null;
   function go(next: StormPlace) {
     place = next;
@@ -1936,7 +1961,14 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
         droppings.material.needsUpdate = true;
       }
       if (!calm) canyonRun += dt * CANYON.speed * (1 + wind * (CANYON.gale - 1));
-      canyon.set(canyonRun, lean, width / Math.max(1, height));
+      if (!calm) placeTime += dt / 60;
+      canyon.set(canyonRun, lean, width / Math.max(1, height), placeTime, place);
+      // What rises off the floor of this place: embers, fumes, sparks of light.
+      const motes = place && !calm ? PLACES[place].motion?.motes : undefined;
+      if (motes && Math.random() < (motes[1] * dt) / 60) {
+        const far = Math.random();
+        fx.spark(Math.random() * FW, 0.05, FH * (0.15 + far * 0.85), (Math.random() - 0.5) * 0.01, 0.012 + Math.random() * 0.014, 0.01 + wind * 0.02, motes[0], 70 + Math.random() * 50, 0.016 + far * 0.014, -0.00012, 0);
+      }
       if (!view.boss) wind *= 0.97;
       else wind = Math.min(1, wind + 0.02);
       // The storm goes by, and faster with the fan on.

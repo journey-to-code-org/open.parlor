@@ -798,6 +798,8 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   Each stage throws in a hazard of its own (open.games 0.1.46, which this waits for: traffic, a
   sludge skimmer, canisters that go off, a wall of fire with a way through), drawn from its
   picture, and there is duct tape (a ship back) and an umbrella (takes one hit) to pick up. The
+  Each stage moves in its own way (`motion` in `place.ts`: what is lit in the floor swells and fades, lightning, heat shimmer,
+  a sky that glitches or blows round, embers rising), and is still for anyone who asks for less motion. The
   canyon and the town it began with are still there for a mode to ask for. The pictures and the way a place is drawn are
   Mikey's: `storm/backdrop.ts` is his renderer for the flat drawing, and the 3D scene does the
   same sums in a shader. Its sounds are recordings now (`storm/sfx/`, his kit, played by `sample`

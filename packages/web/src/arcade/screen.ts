@@ -923,7 +923,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           canyonSlide += ((mine ? (mine.x / FW) * 2 - 1 : 0) - canyonSlide) * 0.08;
         }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        canyon.draw(ctx, W, H, canyonRun, canyonSlide, stormPlace(view.stage, stormLook().place));
+        canyon.draw(ctx, W, H, canyonRun, canyonSlide, stormPlace(view.stage, stormLook().place), frozen() ? 0 : frame / 60);
         ctx.setTransform(scale, 0, 0, scale, sx, sy);
       } else {
         for (const st of stars) {
