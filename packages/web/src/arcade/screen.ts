@@ -7,7 +7,7 @@ import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { paintRoad } from "./road";
 import { blip, crash, notes, loadSamples, sample } from "./sounds";
-import { BOSS_ART, DROP_ART, HAZARD_ART, STORM_SOUNDS, paintErrorWindow, type StormSound } from "./storm/assets";
+import { BOSS_ART, DROP_ART, STORM_SOUNDS, hazardArt, paintErrorWindow, type StormSound } from "./storm/assets";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook, type SoundRole } from "./storm/mode";
@@ -671,7 +671,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             break;
           case "hazard": {
             // What the stage throws in: the alarm, and a word for it.
-            const what = HAZARD_ART[e.text ?? ""];
+            const what = hazardArt(e.text ?? "", turning?.place);
             if (!quiet) sfx("alarm", 0.3, { jitter: 0, gap: 0.6 });
             if (what && words.length < 40) words.push({ x: FW / 2, y: FH * 0.3, text: what.words.toUpperCase(), life: 110, max: 110, big: true, colour: "#ff8a8a" });
             break;
@@ -953,7 +953,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       } else if (storm && canyon && !canyon.ready((turning = turn.step(stormPlace(view.stage, stormLook().place), Math.max(0, Math.min(3, frame - canyonFrame)), frozen())).place) && turning.veil > 0) {
         // On the way to a place whose pictures haven't come yet: only the glare.
         canyonFrame = frame;
-        ctx.fillStyle = `rgb(${PLACES[turning.place].seam.map((c) => Math.round((c * 0.85 + 38) * (0.3 + 0.7 * turning!.veil))).join(",")})`;
+        ctx.fillStyle = `rgb(${PLACES[turning.place].seam.map((c) => Math.round((c * 0.85 + 38) * turning!.veil)).join(",")})`;
         ctx.fillRect(0, 0, FW, FH);
       } else if (storm && turning && canyon?.ready(turning.place)) {
         // A painted place, with the boss there going by faster; you slide across it as you fly.
@@ -1081,8 +1081,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             solid(CARRIER, t.x, t.y, t.r, colour);
             solid(HEX, t.x - t.r * 0.55, t.y, t.r * 0.22, "#ff9f43");
             solid(HEX, t.x + t.r * 0.55, t.y, t.r * 0.22, "#ff9f43");
-          } else if (storm && HAZARD_ART[kind] && cutout(HAZARD_ART[kind]!.src)) {
-            const { src, size, onSide } = HAZARD_ART[kind]!;
+          } else if (storm && hazardArt(kind, turning?.place) && cutout(hazardArt(kind, turning?.place)!.src)) {
+            const { src, size, onSide, level } = hazardArt(kind, turning?.place)!;
             const image = cutout(src)!;
             const wide = t.r * size * Math.min(1, image.naturalWidth / image.naturalHeight);
             const tall = (wide * image.naturalHeight) / image.naturalWidth;
@@ -1102,7 +1102,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               // It faces the way it is going (the picture is of one heading up and to the right), and rocks.
               const left = t.angle !== undefined && t.angle > 9000 && t.angle < 27000;
               if (left) ctx.scale(-1, 1);
-              ctx.rotate(Math.PI / 4 + (still ? 0 : Math.sin(frame / 9 + t.id) * 0.12));
+              ctx.rotate((level ? 0 : Math.PI / 4) + (still ? 0 : Math.sin(frame / 9 + t.id) * 0.12));
             }
             ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
             if (kind === "canister" && !still && Math.sin(frame / 4 + t.id) > 0.3) {

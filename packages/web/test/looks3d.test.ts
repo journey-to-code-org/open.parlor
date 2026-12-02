@@ -48,7 +48,7 @@ describe("where Shitstorm is flown", () => {
     expect(stormWave("Wave 10 · Boss")).toBe(10);
     expect(stormWave("")).toBe(1);
   });
-  it("goes through the five stages, changing after each boss, and round again", () => {
+  it("goes through the twelve stages, changing after each boss, and round again", () => {
     expect(stormPlace("Wave 1")).toBe("gridlock");
     expect(stormPlace("Wave 5 · Boss")).toBe("gridlock");
     expect(stormPlace("Wave 6")).toBe("sewage");
@@ -56,10 +56,14 @@ describe("where Shitstorm is flown", () => {
     expect(stormPlace("Wave 11")).toBe("dumpster");
     expect(stormPlace("Wave 16")).toBe("server");
     expect(stormPlace("Wave 25 · Boss")).toBe("apocalypse");
-    expect(stormPlace("Wave 26")).toBe("gridlock");
+    expect(stormPlace("Wave 26")).toBe("airport");
+    expect(stormPlace("Wave 55 · Boss")).toBe("casino");
+    expect(stormPlace("Wave 56")).toBe("town");
+    expect(stormPlace("Wave 60 · Boss")).toBe("town");
+    expect(stormPlace("Wave 61")).toBe("gridlock");
   });
-  it("gives each of the five stages motion of its own, and lightning that every screen sees at the same moment", () => {
-    for (const stage of STORM_STAGES) expect(Object.keys(PLACES[stage].motion ?? {}).length, stage).toBeGreaterThan(0);
+  it("gives each of the stages motion of its own, and lightning that every screen sees at the same moment", () => {
+    for (const stage of STORM_STAGES) if (stage !== "town") expect(Object.keys(PLACES[stage].motion ?? {}).length, stage).toBeGreaterThan(0);
     expect(PLACES.canyon.motion).toBeUndefined();
     // No lightning where there is none; where there is, it strikes sometimes, never more than fully, and the same every time it is asked.
     let struck = 0;
@@ -96,8 +100,10 @@ describe("where Shitstorm is flown", () => {
     expect(turn.step("sewage", 1)).toEqual({ place: "sewage", veil: 0, rush: 0 });
     // Reduced motion: no glare, just the place.
     expect(turn.step("dumpster", 1, true)).toEqual({ place: "dumpster", veil: 0, rush: 0 });
-    expect(stormNextPlace("apocalypse")).toBe("gridlock");
-    expect(stormNextPlace("town")).toBeNull();
+    expect(stormNextPlace("apocalypse")).toBe("airport");
+    expect(stormNextPlace("casino")).toBe("town");
+    expect(stormNextPlace("town")).toBe("gridlock");
+    expect(stormNextPlace("canyon")).toBeNull();
   });
   it("has the highway's lanes going by at paces of their own", () => {
     const paces = Array.from({ length: PLACES.gridlock.motion!.lanes! }, (_, lane) => laneDrift(lane));

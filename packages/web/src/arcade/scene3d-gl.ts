@@ -69,7 +69,7 @@ import type { ArcadeBuild, ArcadeEvent, ArcadeGameId, ArcadeThing, ArcadeView } 
 import type { Arcade3d, ArcadeFrame3d } from "./scene3d";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
-import { BOSS_ART, DROP_ART, HAZARD_ART, PLACE_ART, paintErrorWindow, type BossArt } from "./storm/assets";
+import { BOSS_ART, DROP_ART, PLACE_ART, hazardArt, paintErrorWindow, type BossArt } from "./storm/assets";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
 import { CANYON, PLACES, placeFlash, placeTurn, stormNextPlace, stormPlace, type StormPlace } from "./storm/place";
@@ -1089,7 +1089,7 @@ function picture(src: string): Texture {
 }
 
 /** `art`: a boss there is a picture of is that picture, lying face up; the game's own is the fan. */
-function foeModel(kind: string, colour: string, art?: BossArt): Foe {
+function foeModel(kind: string, colour: string, art?: BossArt, where?: string | null): Foe {
   const g = new Group();
   const spin: Object3D[] = [];
   const flap: Object3D[] = [];
@@ -1186,9 +1186,10 @@ function foeModel(kind: string, colour: string, art?: BossArt): Foe {
       put(g, rotor, side * 0.8, 0.75, -0.2);
       spin.push(rotor);
     }
-  } else if (HAZARD_ART[kind]) {
+  } else if (hazardArt(kind, where)) {
     // What a stage throws in: its picture, lying face up.
-    const { src, shape, size, onSide } = HAZARD_ART[kind]!;
+    const { src, shape, size, onSide, level } = hazardArt(kind, where)!;
+    g.userData.level = !!level;
     const wide = onSide ? size : shape >= 1 ? size : size * shape;
     const deep = onSide ? size * shape : wide / shape;
     const plane = new PlaneGeometry(onSide ? deep : wide, onSide ? wide : deep);
@@ -1441,6 +1442,7 @@ function canyonSheet(glowing: boolean) {
       uMotion: { value: new Vector4(0, 0, 0, 0) },
       uDrift: { value: 0 },
       uLanes: { value: 0 },
+      uDim: { value: 1 },
       uVeil: { value: 0 },
       uRun: { value: 0 },
       uSlide: { value: 0 },
@@ -1471,6 +1473,7 @@ function canyonSheet(glowing: boolean) {
       uniform vec4 uMotion; // what is lit swelling, how bright the lightning is just now, heat shimmer, glitch
       uniform float uDrift;
       uniform float uLanes;
+      uniform float uDim;
       uniform float uVeil;
       varying vec2 vUv;
       float chance(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
@@ -1507,7 +1510,7 @@ function canyonSheet(glowing: boolean) {
           float lit = smoothstep(0.3, 0.75, max(ground.r, max(ground.g, ground.b)));
           // What is lit swells and fades in waves down the field; lightning lights all of it.
           float swell = 1.0 + uMotion.x * 0.45 * sin(uTime * 2.6 + (z + uRun) * 0.02 + across * 0.004);
-          ground *= (0.5 + lit * (0.5 + uLens.z * 1.1) * swell) * (1.0 + uMotion.y * 0.5);
+          ground *= (0.5 + lit * (0.5 + uLens.z * 1.1) * swell) * (1.0 + uMotion.y * 0.5) * uDim;
           float haze = pow(1.0 - (down - uHorizon) / (1.0 - uHorizon), 2.2);
           colour = mix(ground, uHaze, min(1.0, haze));
         }
@@ -1548,6 +1551,7 @@ function canyonSheet(glowing: boolean) {
       (material.uniforms.uSky!.value as Vector3).set(look.sky[0], look.sky[1], 0);
       (material.uniforms.uSeam!.value as Vector3).set(look.seam[0] / 255, look.seam[1] / 255, look.seam[2] / 255);
       (material.uniforms.uHaze!.value as Color).set(`rgb(${look.haze.join(",")})`);
+      material.uniforms.uDim!.value = look.dim ?? 1;
     },
     /** Where it has got to, how far to one side you are, and the picture's shape. */
     set(run: number, slide: number, shape: number, time: number, place: StormPlace | null) {
@@ -2014,7 +2018,8 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
       const dt = Math.max(0, Math.min(3, frame - lastFrame));
       lastFrame = frame;
       // Where the game says it is, and where the picture has got to on its way there.
-      const turning = turn.step(stormPlace(view.stage, stormLook().place), dt, calm);
+      const wanted = stormPlace(view.stage, stormLook().place);
+      const turning = turn.step(wanted, dt, calm);
       if (turning.place !== place) go(turning.place);
       canyon.veil(turning.veil);
       // With a boss here the next place is not far off: fetch its pictures now.
@@ -2207,7 +2212,7 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
           let foe = foes.get(t.id);
           if (!foe || foe.kind !== kind) {
             if (foe) scrap(foe.group);
-            foe = { ...foeModel(kind, toneOf(t.tone), kind === "boss" && place ? BOSS_ART[place] : undefined), tone: toneOf(t.tone), x, z, r: t.r * K, vx: 0, vz: 0, lean: 0, pop: 0, doom: 0, doomed: 0 };
+            foe = { ...foeModel(kind, toneOf(t.tone), kind === "boss" ? BOSS_ART[wanted] : undefined, place), tone: toneOf(t.tone), x, z, r: t.r * K, vx: 0, vz: 0, lean: 0, pop: 0, doom: 0, doomed: 0 };
             foes.set(t.id, foe);
             live.add(foe.group);
           }
@@ -2292,7 +2297,7 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
               // It faces the way it is going (the picture is of one heading up and to the right), and rocks.
               const left = t.angle !== undefined && t.angle > 9000 && t.angle < 27000;
               card.scale.x = left ? -1 : 1;
-              card.rotation.y = (left ? 1 : -1) * (Math.PI / 4) + Math.sin(frame / 9 + t.id) * 0.12;
+              card.rotation.y = (foe.group.userData.level ? 0 : (left ? 1 : -1) * (Math.PI / 4)) + Math.sin(frame / 9 + t.id) * 0.12;
               card.position.y = 0.3 + Math.sin(frame / 6 + t.id) * 0.03;
             } else if (card && kind === "firewall") {
               // It crackles along its length, and spits.

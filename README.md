@@ -789,12 +789,16 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   "Royal flush!"), and what gets you ends up on the glass until it runs off or you flush. The flat
   drawing has the same blasts, shouts and splats. A machine that can't keep up is given fewer
   pixels and then the unfinished picture; `?lush` in the address keeps all of it, for looking at.
-  The storm is flown through five stages, changing after each boss and then round again
-  (`arcade/storm/place.ts` goes by the wave, so every screen at a table agrees): Monday Morning
-  Gridlock, Sewage & Skyline, Dumpster Fire Canyon, Server Meltdown and Category 5 Apocalypse.
-  Each is a floor going away to a horizon under a sky, and each has its boss by name; three of the
-  five have pictures (`storm/art/`, cut from Mikey's sheets), and the other two are the fan until
-  theirs arrive. A golden plunger is a flush to pick up and a triple espresso is more guns. The
+  The storm is flown through twelve stages, changing after each boss and then round again
+  (`arcade/storm/place.ts` goes by the wave, so every screen at a table agrees). Eleven are painted:
+  Monday Morning Gridlock, Sewage & Skyline, Dumpster Fire Canyon, Server Meltdown, Category 5
+  Apocalypse, Final Boarding Call, Market Crash, HOA Violation, Deep Fried Inferno, Red Tape Vortex
+  and The House Always Wins. The twelfth is the town at night the game began with, which the game
+  makes all but impossible (open.games 0.1.47).
+  Each painted one is a floor going away to a horizon under a sky, and each has its boss by name
+  and by picture (`storm/art/`, cut from Mikey's sheets), bar Red Tape Vortex, whose boss is the
+  fan. A stage may dress a hazard as something of its own (the casino's commuters are clockwork
+  horses). A golden plunger is a flush to pick up and a triple espresso is more guns. The
   Each stage throws in a hazard of its own (open.games 0.1.46, which this waits for: traffic, a
   sludge skimmer, canisters that go off, a wall of fire with a way through), drawn from its
   picture, and there is duct tape (a ship back) and an umbrella (takes one hit) to pick up. The
@@ -814,7 +818,7 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   break into shards, and a well that pulls you in and shows how far it reaches). The host can make one
   more set of rules for it in the admin app's Tuning page, "the house's mode": which foes come,
   from which wave and how often, how big and tough the waves are, how often they fire, the boss,
-  the guns and ships a pilot starts with, and its look (the five stages or one place all through, droppings or orbs of
+  the guns and ships a pilot starts with, and its look (the twelve stages or one place all through, droppings or orbs of
   light for bullets, which song for each moment, which recording for seven of the sounds). The
   game's half rides in the rules (`tuning`, open.games 0.1.45, which the mode waits for);
   `storm/mode.ts` reads the rest. Pictures, songs and sounds are picked from what the parlor has:

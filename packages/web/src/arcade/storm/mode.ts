@@ -24,7 +24,7 @@ export const SOUND_ROLES = ["shot", "kill", "bigKill", "flush", "hit", "pickup",
 export type SoundRole = (typeof SOUND_ROLES)[number];
 
 export interface StormLook {
-  /** Flown through the five stages in turn ("both", from when there were two places), or over one place all the way through. */
+  /** Flown through the twelve stages in turn ("both", from when there were two places), or over one place all the way through. */
   place: "both" | StormPlace;
   bullets: "droppings" | "orbs";
   /** The song for each moment; null for none. The stages take the first two by turns: "canyon" on the first, third and fifth, "town" on the second and fourth. */

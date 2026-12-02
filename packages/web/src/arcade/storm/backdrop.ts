@@ -1,4 +1,4 @@
-// A painted place (the five stages, and the canyon), drawn flat: a floor going away to a horizon, a
+// A painted place (eleven of the stages, and the canyon), drawn flat: a floor going away to a horizon, a
 // row of the screen at a time, under a sky that slides a little as you fly. Mikey's renderer (1 December 2026), kept as he wrote it but
 // for two things: it is worked out on a small picture and drawn up from that (the art is pixel art,
 // and a phone needn't do a million pixels a frame), and the floor is dimmed so bullets show on it.
@@ -138,7 +138,7 @@ export function canyonBackdrop(): CanyonBackdrop {
         const haze = Math.min(1, Math.pow(1 - y / tall, 2.2));
         // What is lit swells and fades in waves down the field; lightning lights all of it.
         const swell = motion.pulse ? 1 + motion.pulse * 0.22 * Math.sin(time * 2.6 + (z + run) * 0.02) : 1;
-        const clear = (1 - haze) * FLOOR * swell * (1 + strike * 0.35);
+        const clear = (1 - haze) * FLOOR * (PLACES[place].dim ?? 1) * swell * (1 + strike * 0.35);
         const row = mirrored(z + run, texH) * texW;
         // Traffic: each lane of the floor goes by at a pace of its own.
         if (lanes) for (let lane = 0; lane < lanes; lane++) laneRow[lane] = mirrored(z + run + laneDrift(lane) * time * texH, texH) * texW;

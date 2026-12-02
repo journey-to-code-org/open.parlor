@@ -2,6 +2,34 @@
 // ground and the sky of each place it is flown over, the bosses and what is picked up (cut out of
 // his sheets, with the black behind them taken away); the sounds are his kit, re-encoded small.
 // They ride with the arcade's games; the songs are a pack of their own (songs.ts).
+import airportGround from "./art/airport-ground.jpg";
+import airportHorizon from "./art/airport-horizon.jpg";
+import crashGround from "./art/crash-ground.jpg";
+import crashHorizon from "./art/crash-horizon.jpg";
+import suburbiaGround from "./art/suburbia-ground.jpg";
+import suburbiaHorizon from "./art/suburbia-horizon.jpg";
+import fryerGround from "./art/fryer-ground.jpg";
+import fryerHorizon from "./art/fryer-horizon.jpg";
+import redtapeGround from "./art/redtape-ground.jpg";
+import redtapeHorizon from "./art/redtape-horizon.jpg";
+import casinoGround from "./art/casino-ground.jpg";
+import casinoHorizon from "./art/casino-horizon.jpg";
+import bossManager from "./art/boss-manager.webp";
+import bossManagerFire from "./art/boss-manager-fire.webp";
+import bossFatberg from "./art/boss-fatberg.webp";
+import bossFatbergFire from "./art/boss-fatberg-fire.webp";
+import bossBandit from "./art/boss-bandit.webp";
+import bossEnforcer from "./art/boss-enforcer.webp";
+import bossEnforcerFire from "./art/boss-enforcer-fire.webp";
+import bossFryer from "./art/boss-fryer.webp";
+import bossFryerFire from "./art/boss-fryer-fire.webp";
+import bossJumbo from "./art/boss-jumbo.webp";
+import bossJumboFire from "./art/boss-jumbo-fire.webp";
+import bossBull from "./art/boss-bull.webp";
+import bossBullFire from "./art/boss-bull-fire.webp";
+import skinCard from "./art/skin-card.webp";
+import skinD20 from "./art/skin-d20.webp";
+import skinHorse from "./art/skin-horse.webp";
 import apocalypseGround from "./art/apocalypse-ground.jpg";
 import apocalypseHorizon from "./art/apocalypse-horizon.jpg";
 import bossCompactorFire from "./art/boss-compactor-fire.webp";
@@ -59,6 +87,12 @@ export const PLACE_ART = {
   dumpster: { ground: dumpsterGround, horizon: dumpsterHorizon },
   server: { ground: serverGround, horizon: serverHorizon },
   apocalypse: { ground: apocalypseGround, horizon: apocalypseHorizon },
+  airport: { ground: airportGround, horizon: airportHorizon },
+  crash: { ground: crashGround, horizon: crashHorizon },
+  suburbia: { ground: suburbiaGround, horizon: suburbiaHorizon },
+  fryer: { ground: fryerGround, horizon: fryerHorizon },
+  redtape: { ground: redtapeGround, horizon: redtapeHorizon },
+  casino: { ground: casinoGround, horizon: casinoHorizon },
   canyon: { ground, horizon },
 } as const;
 /** The bosses there are pictures of, by the place each is met, and how wide each picture is for its height. */
@@ -72,6 +106,13 @@ export interface BossArt {
   orbit?: { src: string | "error"; count: number; size: number; shape: number };
 }
 export const BOSS_ART: Partial<Record<string, BossArt>> = {
+  gridlock: { src: bossManager, shape: 512 / 254, fire: { src: bossManagerFire, shape: 400 / 149, size: 1.05 } },
+  sewage: { src: bossFatberg, shape: 512 / 258, fire: { src: bossFatbergFire, shape: 400 / 176, size: 1.05 } },
+  airport: { src: bossJumbo, shape: 512 / 260, fire: { src: bossJumboFire, shape: 400 / 172, size: 1 } },
+  crash: { src: bossBull, shape: 512 / 404, fire: { src: bossBullFire, shape: 400 / 359, size: 1.15 } },
+  suburbia: { src: bossEnforcer, shape: 512 / 324, fire: { src: bossEnforcerFire, shape: 400 / 216, size: 1.12 } },
+  fryer: { src: bossFryer, shape: 512 / 221, fire: { src: bossFryerFire, shape: 400 / 209, size: 1 } },
+  casino: { src: bossBandit, shape: 512 / 438 },
   dumpster: { src: bossCompactor, shape: 448 / 374, fire: { src: bossCompactorFire, shape: 400 / 220, size: 1.5 }, orbit: { src: bossDumpster, count: 2, size: 0.8, shape: 128 / 113 } },
   server: { src: bossLeviathan, shape: 512 / 398, fire: { src: bossLeviathanFire, shape: 400 / 284, size: 1.05 }, orbit: { src: "error", count: 3, size: 0.62, shape: 1.5 } },
   apocalypse: { src: bossEye, shape: 1, turns: true },
@@ -107,7 +148,26 @@ export const DROP_ART: Partial<Record<string, string>> = { bomb: plunger, power:
  * big it is drawn for the size the game says it is. The wall of fire's picture stands on end, and is
  * laid on its side: its pieces come in a row across the field, and make one line.
  */
-export const HAZARD_ART: Partial<Record<string, { src: string; shape: number; size: number; onSide?: boolean; words: string }>> = {
+export interface HazardArt {
+  src: string;
+  shape: number;
+  size: number;
+  onSide?: boolean;
+  words: string;
+  /** The picture is of one already facing the way it goes (to the right), not up and to the right. */
+  level?: boolean;
+}
+/** A stage may dress a hazard as something of its own: it is the same hazard, in another coat. */
+const HAZARD_SKINS: Partial<Record<string, Partial<Record<string, HazardArt>>>> = {
+  casino: {
+    commuter: { src: skinHorse, shape: 166 / 192, size: 3.2, words: "They're off!", level: true },
+    canister: { src: skinD20, shape: 161 / 192, size: 2.8, words: "Don't shoot the dice!" },
+    skimmer: { src: skinCard, shape: 172 / 192, size: 2.8, words: "The dealer!" },
+  },
+};
+/** The picture of a hazard, as the place it is met dresses it. */
+export const hazardArt = (kind: string, place?: string | null): HazardArt | undefined => (place && HAZARD_SKINS[place]?.[kind]) || HAZARD_ART[kind];
+export const HAZARD_ART: Partial<Record<string, HazardArt>> = {
   commuter: { src: commuter, shape: 1, size: 3.3, words: "Traffic!" },
   skimmer: { src: skimmer, shape: 192 / 150, size: 2.8, words: "Sludge!" },
   canister: { src: canister, shape: 1, size: 2.7, words: "Don't shoot the cans!" },

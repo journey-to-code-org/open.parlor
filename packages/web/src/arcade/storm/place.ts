@@ -1,13 +1,15 @@
-// Where the storm is flown. There are five stages, each a floor and a sky of its own, and each ends
-// with its boss: every fifth wave. After the fifth it is the first again. It goes by the wave the
+// Where the storm is flown. There are twelve stages, each a floor and a sky of its own, and each ends
+// with its boss: every fifth wave. After the last it is the first again. It goes by the wave the
 // game says it is on, so every screen at a table (and anyone who joins late) is in the same place.
-// The canyon and the town the game began with are still here, for a mode that asks for them.
+// The eleven that are painted come first; the twelfth is the town at night the game began with,
+// which is built, not painted, and which the game makes all but impossible (open.games 0.1.47).
+// The canyon it also began with is still here, for a mode that asks for it.
 import type { ArcadeView } from "@journey-to-code/games";
 
-export const STORM_STAGES = ["gridlock", "sewage", "dumpster", "server", "apocalypse"] as const;
+export const STORM_STAGES = ["gridlock", "sewage", "dumpster", "server", "apocalypse", "airport", "crash", "suburbia", "fryer", "redtape", "casino", "town"] as const;
 export type StormStage = (typeof STORM_STAGES)[number];
-export type StormPlace = StormStage | "canyon" | "town";
-export const STORM_PLACES: readonly StormPlace[] = [...STORM_STAGES, "canyon", "town"];
+export type StormPlace = StormStage | "canyon";
+export const STORM_PLACES: readonly StormPlace[] = [...STORM_STAGES, "canyon"];
 /** A boss comes on every fifth wave, and the place after it is the next one. */
 export const WAVES_A_PLACE = 5;
 
@@ -20,6 +22,8 @@ export interface PlaceLook {
   seam: readonly [number, number, number];
   /** Of the sky's picture, how much of its height is drawn, and how much of its width is one half (the half is drawn with its reflection, so it meets itself). */
   sky: readonly [tall: number, half: number];
+  /** How bright its floor is let be, where 1 is as painted: a floor of lava or lawn is turned down, so bullets can be seen on it. */
+  dim?: number;
   /** What moves in it (nothing, for a place that is still). */
   motion?: PlaceMotion;
 }
@@ -85,8 +89,14 @@ export const PLACES: Record<StormPlace, PlaceLook> = {
   dumpster: { name: "Dumpster Fire Canyon", boss: "The Inferno Compactor", haze: [70, 26, 22], seam: [255, 130, 60], sky: [1, 1], motion: { pulse: 0.8, shimmer: 1.2, motes: ["#ff9f43", 16] } },
   server: { name: "Server Meltdown", boss: "Blue Screen Leviathan", haze: [58, 14, 28], seam: [255, 70, 90], sky: [1, 1], motion: { pulse: 0.9, glitch: 1, motes: ["#6fe6ff", 7] } },
   apocalypse: { name: "Category 5 Apocalypse", boss: "The Eye of the Shitstorm", haze: [52, 32, 66], seam: [255, 210, 120], sky: [1, 1], motion: { pulse: 0.6, flash: 0.7, drift: 0.012, motes: ["#c9a0ff", 9], weather: ["#3a3344", 3, 1.7, 1.5] } },
+  airport: { name: "Final Boarding Call", boss: "The Red-Eye", haze: [60, 34, 40], seam: [255, 160, 90], sky: [1, 1], motion: { pulse: 0.5, drift: 0.006, weather: ["#1c1a24", 3, 1.4, 1.2] } },
+  crash: { name: "Market Crash", boss: "The Golden Bull", haze: [40, 12, 14], seam: [90, 255, 120], sky: [1, 1], motion: { pulse: 0.9, flash: 0.6, glitch: 0.5, motes: ["#ffd166", 8] } },
+  suburbia: { name: "HOA Violation", boss: "The Lawn Enforcer", haze: [70, 40, 60], seam: [255, 170, 110], sky: [1, 1], dim: 0.62, motion: { pulse: 0.25, drift: 0.008, weather: ["#d9772b", 4, 1.2, 0.6] } },
+  fryer: { name: "Deep Fried Inferno", boss: "The Fry Cook", haze: [72, 30, 16], seam: [255, 150, 50], sky: [1, 1], dim: 0.5, motion: { pulse: 0.8, shimmer: 1.3, motes: ["#ffb347", 18] } },
+  redtape: { name: "Red Tape Vortex", boss: "The Department", haze: [40, 10, 40], seam: [255, 60, 100], sky: [1, 1], motion: { pulse: 0.7, drift: 0.01, glitch: 0.3, motes: ["#ff5a8a", 5], weather: ["#bfe3ff", 4, 1.3, 0.8] } },
+  casino: { name: "The House Always Wins", boss: "The One-Armed Bandit", haze: [10, 44, 30], seam: [255, 215, 120], sky: [1, 1], dim: 0.72, motion: { pulse: 0.5, drift: 0.003, motes: ["#ffd166", 10], weather: ["#f4f1e8", 2.5, 1.2, 0.8] } },
   canyon: { name: "The canyon", boss: null, haze: [30, 20, 56], seam: [255, 128, 77], sky: [0.8, 0.5] },
-  town: { name: "The town at night", boss: null, haze: [12, 16, 27], seam: [0, 0, 0], sky: [1, 1] },
+  town: { name: "Where It All Began", boss: null, haze: [12, 16, 27], seam: [255, 80, 80], sky: [1, 1] },
 };
 
 /** The wave a stage's words name: "Wave 7", "Wave 10 · Boss". */
