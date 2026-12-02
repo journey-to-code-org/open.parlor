@@ -795,6 +795,9 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   Each is a floor going away to a horizon under a sky, and each has its boss by name; three of the
   five have pictures (`storm/art/`, cut from Mikey's sheets), and the other two are the fan until
   theirs arrive. A golden plunger is a flush to pick up and a triple espresso is more guns. The
+  Each stage throws in a hazard of its own (open.games 0.1.46, which this waits for: traffic, a
+  sludge skimmer, canisters that go off, a wall of fire with a way through), drawn from its
+  picture, and there is duct tape (a ship back) and an umbrella (takes one hit) to pick up. The
   canyon and the town it began with are still there for a mode to ask for. The pictures and the way a place is drawn are
   Mikey's: `storm/backdrop.ts` is his renderer for the flat drawing, and the 3D scene does the
   same sums in a shader. Its sounds are recordings now (`storm/sfx/`, his kit, played by `sample`

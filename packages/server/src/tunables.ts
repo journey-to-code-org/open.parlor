@@ -159,6 +159,7 @@ const SKYFIRE: Shape = {
         toughness: pct(25, 400, "How much a foe takes", "The boss has its own, below."),
         fireRate: pct(50, 250, "How often they fire", "The boss and the honey wagon keep their own beat."),
         ramp: pct(0, 300, "How fast it gets harder", "0% keeps the first wave's pace for ever."),
+        hazards: pct(0, 300, "How often a stage's hazard comes", "Traffic, sludge, canisters and the wall of fire. 0% is never."),
       },
     },
     boss: {
