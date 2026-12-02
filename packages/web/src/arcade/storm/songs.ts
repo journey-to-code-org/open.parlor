@@ -5,5 +5,5 @@ import wave from "./music/one-more-wave.mp3";
 import boss from "./music/system-synchron.mp3";
 import orbit from "./music/velvet-orbit.mp3";
 
-/** "One More Wave" over the canyon, "Velvet Orbit" over the town, "System Synchron" when it hits the fan. */
-export const STORM_SONGS = { canyon: wave, town: orbit, boss } as const;
+/** The songs, by name. Which plays when is the look's business (mode.ts): by itself, "One More Wave" over the canyon, "Velvet Orbit" over the town, "System Synchron" when it hits the fan. */
+export const STORM_SONGS = { "one-more-wave": wave, "velvet-orbit": orbit, "system-synchron": boss } as const;

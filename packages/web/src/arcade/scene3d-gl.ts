@@ -69,6 +69,7 @@ import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { finish3d, type Finish3d, type Wave3d } from "./finish3d";
 import { CANYON_GROUND, CANYON_HORIZON } from "./storm/assets";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
+import { stormLook } from "./storm/mode";
 import { CANYON, stormPlace, type StormPlace } from "./storm/place";
 import { paintRoad } from "./road";
 import { toneOf } from "./screen";
@@ -1561,6 +1562,14 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
   const rock = new Quaternion();
   const dropping = canvasTexture(128, 128, (g) => paintDropping(g, 64, 112, 44));
   const glowing2 = canvasTexture(128, 128, (g) => paintBulletGlow(g, 128));
+  const bead = canvasTexture(64, 64, (g) => {
+    const light = g.createRadialGradient(32, 32, 0, 32, 32, 15);
+    light.addColorStop(0, "#ffffff");
+    light.addColorStop(0.7, "#ffffff");
+    light.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = light;
+    g.fillRect(0, 0, 64, 64);
+  });
   const droppings = new InstancedMesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({ map: dropping, transparent: true, alphaTest: 0.5, toneMapped: false }), MAXB);
   const halos = new InstancedMesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({ map: glowing2, color: new Color(bright, bright, bright), transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false }), MAXB);
   // Your shots: water, each a long drop.
@@ -1833,8 +1842,14 @@ function skyfireWorld(scene: Scene, fx: Effects, FW: number, FH: number, glowing
     show({ view, frame, still: calm, width, height }) {
       const dt = Math.max(0, Math.min(3, frame - lastFrame));
       lastFrame = frame;
-      const now = stormPlace(view.stage);
+      const now = stormPlace(view.stage, stormLook().place);
       if (now !== place) go(now);
+      // A mode may have plain orbs of light for bullets: the bead in the middle is all that changes.
+      const orbs = stormLook().bullets === "orbs";
+      if (droppings.material.map !== (orbs ? bead : dropping)) {
+        droppings.material.map = orbs ? bead : dropping;
+        droppings.material.needsUpdate = true;
+      }
       if (!calm) canyonRun += dt * CANYON.speed * (1 + wind * (CANYON.gale - 1));
       canyon.set(canyonRun, lean, width / Math.max(1, height));
       if (!view.boss) wind *= 0.97;

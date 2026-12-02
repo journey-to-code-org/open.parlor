@@ -53,7 +53,12 @@ const words = (key: string) => key.replace(/([A-Z])/g, " $1").toLowerCase();
           </div>
         } @else {
           <select-field zubraModel [formControl]="asControl()" [label]="label()" [options]="options()"></select-field>
+          @if (note()) { <p class="quiet">{{ note() }}</p> }
         }
+      }
+      @case ("text") {
+        <text-field zubraModel [formControl]="asControl()" [label]="label()" [placeholder]="hint()" [error]="problem()"></text-field>
+        @if (note()) { <p class="quiet">{{ note() }}</p> }
       }
       @case ("object") {
         <fieldset class="group" [disabled]="control().disabled">
@@ -124,6 +129,7 @@ export class ShapeField {
   protected hint = computed(() => {
     if (typeof this.defaults() === "number") return String(this.defaults());
     const shape = this.shape();
+    if (shape.type === "text") return shape.fallback ?? "";
     return shape.type === "int" && typeof shape.fallback === "number" ? String(shape.fallback) : "";
   });
   /** slider, stepper or cards, when this field is drawn with one of those instead of a text field. */
@@ -133,7 +139,7 @@ export class ShapeField {
   };
   protected note = () => {
     const shape = this.shape();
-    return shape.type === "int" || shape.type === "enum" ? (shape.hint ?? "") : "";
+    return shape.type === "int" || shape.type === "enum" || shape.type === "text" ? (shape.hint ?? "") : "";
   };
   protected unit = () => {
     const shape = this.shape();

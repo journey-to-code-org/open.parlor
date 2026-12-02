@@ -10,6 +10,7 @@ import { blip, crash, notes, loadSamples, sample } from "./sounds";
 import { STORM_SOUNDS, type StormSound } from "./storm/assets";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
+import { stormLook, type SoundRole } from "./storm/mode";
 import { CANYON, stormPlace } from "./storm/place";
 
 const TONES: Record<string, string> = {
@@ -119,6 +120,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   }
   /** A recorded sound of the storm's. False when it isn't the storm, or the sound isn't ready: make it the old way. */
   const sfx = (name: StormSound, vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
+  /** The recording for a moment: the game's own, unless the mode being played chose another. */
+  const voice = (role: SoundRole, own: StormSound): StormSound => stormLook().sounds[role] ?? own;
   /** Where on the screen something is, for which ear hears it: -0.6 at the left edge to 0.6 at the right. */
   const side = (x: number) => Math.max(-0.6, Math.min(0.6, ((x / FW) * 2 - 1) * 0.6));
 
@@ -134,7 +137,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   function shotSound(x: number): boolean {
     const n = shotsFired++;
     const pan = side(x) * 0.6;
-    const played = sfx("shoot", n % 3 === 0 ? 0.1 : 0.072, { rate: SHOT_PITCHES[n % SHOT_PITCHES.length]!, jitter: 0.025, cut: 3000 + Math.random() * 4500, hold: 0.085, gap: 0.105, pan, voices: 3 });
+    const played = sfx(voice("shot", "shoot"), n % 3 === 0 ? 0.1 : 0.072, { rate: SHOT_PITCHES[n % SHOT_PITCHES.length]!, jitter: 0.025, cut: 3000 + Math.random() * 4500, hold: 0.085, gap: 0.105, pan, voices: 3 });
     if (myPower >= 2 && n % 4 === 2) sfx("spread", 0.05 + 0.012 * Math.min(4, myPower), { rate: 0.96 + (n % 3) * 0.04, jitter: 0.04, hold: 0.17, gap: 0.3, pan, voices: 2 });
     if (myPower >= fullPower && n % 9 === 4) sfx("railgun", 0.1, { jitter: 0.04, hold: 0.3, gap: 0.8, pan, voices: 1 });
     return played;
@@ -485,7 +488,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             } else shake = Math.max(shake, 4);
             if (storm) tally(e.x, e.y, quiet);
             if (!quiet) {
-              if (!sfx("explodeSmall", 0.26, { jitter: 0.14, gap: 0.04 })) crash(0.16, 0.07);
+              if (!sfx(voice("kill", "explodeSmall"), 0.26, { jitter: 0.14, gap: 0.04 })) crash(0.16, 0.07);
               if (storm) blip(150, 0.12, "sine", 0.07, -90);
             }
             break;
@@ -500,7 +503,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             shake = Math.max(shake, storm ? 16 : 10);
             if (storm) tally(e.x, e.y, quiet);
             if (!quiet) {
-              if (!sfx("explodeSmall", 0.5, { rate: 0.62, jitter: 0.08 })) crash(0.4, 0.14);
+              if (!sfx(voice("bigKill", "explodeSmall"), 0.5, { rate: 0.62, jitter: 0.08 })) crash(0.4, 0.14);
               sfx("hull", 0.3);
               // The thump under it, which is what makes it a big one.
               if (storm) blip(90, 0.45, "sine", 0.2, -55);
@@ -542,7 +545,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             flash = 0.5;
             if (e.seat === me) streak = 0;
             if (!quiet) {
-              if (!sfx("hull", 0.6)) {
+              if (!sfx(voice("hit", "hull"), 0.6)) {
                 crash(0.7, 0.2);
                 blip(300, 0.6, "sawtooth", 0.08, -250);
               }
@@ -562,7 +565,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             flash = 0.7;
             shake = 14;
             if (!quiet) {
-              if (!sfx("emp", 0.6, { jitter: 0 })) {
+              if (!sfx(voice("flush", "emp"), 0.6, { jitter: 0 })) {
                 crash(1.0, 0.2);
                 blip(80, 0.9, "sine", 0.15, 300);
               }
@@ -600,7 +603,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           case "medal":
             streak++;
             // Each one in a row is a little higher than the last.
-            if (!quiet && !sfx("pickup", 0.2, { rate: 0.9 + Math.min(12, streak) * 0.035, jitter: 0, gap: 0.03 })) blip(660 + Math.min(12, streak) * 70, 0.09, "triangle", 0.06);
+            if (!quiet && !sfx(voice("pickup", "pickup"), 0.2, { rate: 0.9 + Math.min(12, streak) * 0.035, jitter: 0, gap: 0.03 })) blip(660 + Math.min(12, streak) * 70, 0.09, "triangle", 0.06);
             break;
           case "medal-lost":
             streak = 0;
@@ -616,7 +619,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             break;
           case "boss":
             if (!quiet) {
-              if (!sfx("bossRoar", 0.55, { jitter: 0 })) {
+              if (!sfx(voice("boss", "bossRoar"), 0.55, { jitter: 0 })) {
                 blip(140, 0.5, "sawtooth", 0.08);
                 setTimeout(() => blip(140, 0.5, "sawtooth", 0.08), 600);
               } else setTimeout(() => sfx("alarm", 0.35, { jitter: 0 }), 900);
@@ -836,7 +839,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         felt.addColorStop(1, "#143628");
         ctx.fillStyle = felt;
         ctx.fillRect(0, 0, FW, FH);
-      } else if (canyon?.ready() && stormPlace(view.stage) === "canyon") {
+      } else if (canyon?.ready() && stormPlace(view.stage, stormLook().place) === "canyon") {
         // The canyon, with the fan on going by faster; you slide across it as you fly.
         const passed = Math.max(0, Math.min(3, frame - canyonFrame));
         canyonFrame = frame;
@@ -864,7 +867,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         const colour = toneOf(t.tone);
         if (t.kind === "bullet") {
           const r = t.r * (storm ? 2.6 : 2.1);
-          ctx.drawImage(storm ? stormBullet(colour) : stamp(colour, false), t.x - r, t.y - r, r * 2, r * 2);
+          ctx.drawImage(storm && stormLook().bullets === "droppings" ? stormBullet(colour) : stamp(colour, false), t.x - r, t.y - r, r * 2, r * 2);
         } else if (t.kind === "shot") {
           ctx.globalAlpha = 0.85;
           ctx.fillStyle = colour;

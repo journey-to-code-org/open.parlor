@@ -799,7 +799,14 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   each shot is cut short, at most nine a second); with more power the spread volley joins it and
   at full power the railgun; and their bullets are heard being fired. Four of its foes are
   made of light and come at you (open.games 0.1.44 has them: seekers, weavers, splitters that
-  break into shards, and a well that pulls you in and shows how far it reaches). And it
+  break into shards, and a well that pulls you in and shows how far it reaches). The host can make one
+  more set of rules for it in the admin app's Tuning page, "the house's mode": which foes come,
+  from which wave and how often, how big and tough the waves are, how often they fire, the boss,
+  the guns and ships a pilot starts with, and its look (one place or both, droppings or orbs of
+  light for bullets, which song for each moment, which recording for seven of the sounds). The
+  game's half rides in the rules (`tuning`, open.games 0.1.45, which the mode waits for);
+  `storm/mode.ts` reads the rest. Pictures, songs and sounds are picked from what the parlor has:
+  a file of the host's own would be one more name on those lists. And it
   has music (`storm/music.ts`): one song over the canyon, one over the town, and one for the fan,
   faded from one to the next, under the table's sound switch. The songs are an offline pack of
   their own, kept only on devices that choose it.

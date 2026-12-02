@@ -3,7 +3,9 @@
 import { memoryLog } from "@zubra/sync/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCardRoom } from "../src/app.js";
-import { check, TUNABLE_GAMES } from "../src/tunables.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { check, MAX_BYTES, TUNABLE_GAMES } from "../src/tunables.js";
 
 const BASE = "http://test";
 const TOKEN = "let-grammi-in";
@@ -129,7 +131,7 @@ describe("the host's side", () => {
     await admin("/tunables/sudoku", { values: { clues: [40, 38, 36, 33, 31, 29, 27] } });
     const { status, body } = await admin("/tunables");
     expect(status).toBe(200);
-    expect(body.games.map((g: { id: string }) => g.id)).toEqual(["back-room", "sudoku", "bulwark"]);
+    expect(body.games.map((g: { id: string }) => g.id)).toEqual(["back-room", "sudoku", "bulwark", "skyfire"]);
     expect(body.games[1].saved).toMatchObject({ version: 1, values: { clues: [40, 38, 36, 33, 31, 29, 27] } });
     // The shape reaches the admin app as plain JSON: a name pattern is its source.
     expect(body.games[0].shape.fields.cards.key).toBe("^[a-z][a-z0-9-]{0,23}$");
@@ -187,4 +189,41 @@ describe("the numbers promoted into the code", () => {
       expect(check(spec.shape, JSON.parse(readFileSync(file, "utf8")))).toEqual([]);
     });
   }
+});
+
+describe("Shitstorm's own mode", () => {
+  const shape = TUNABLE_GAMES.skyfire!.shape;
+  const whole = {
+    name: "Neon night",
+    offered: "yes",
+    player: { ships: 5, flushes: 2, power: 3, bulletSpeed: 120, extraShips: "no", firstExtend: 500 },
+    waves: { size: 150, toughness: 200, fireRate: 80, ramp: 50 },
+    boss: { every: 3, health: 150, stays: 120 },
+    foes: { drone: { comes: "no" }, seeker: { from: 1, often: 300 }, well: { comes: "yes", from: 2 } },
+    look: { place: "canyon", bullets: "orbs", songs: { canyon: "velvet-orbit", town: "none", boss: "one-more-wave" }, sounds: { shot: "railgun", flush: "explodeBoss" } },
+  };
+
+  it("takes a whole mode: a name, the player, the waves, the boss, each foe, and the look", () => {
+    expect(check(shape, whole)).toEqual([]);
+    expect(check(shape, {})).toEqual([]);
+    expect(JSON.stringify(whole).length).toBeLessThan(MAX_BYTES);
+  });
+
+  it("refuses a foe the game hasn't got, a number out of range, a sound that isn't a recording, and a name that isn't plain words", () => {
+    expect(check(shape, { foes: { dragon: { comes: "yes" } } })).not.toEqual([]);
+    expect(check(shape, { waves: { toughness: 5000 } })).not.toEqual([]);
+    expect(check(shape, { boss: { every: 11 } })).not.toEqual([]);
+    expect(check(shape, { look: { sounds: { shot: "../../etc/passwd" } } })).not.toEqual([]);
+    expect(check(shape, { look: { songs: { canyon: "https://example.com/a.mp3" } } })).not.toEqual([]);
+    expect(check(shape, { name: "<b>hi</b>" })).not.toEqual([]);
+    expect(check(shape, { name: "   " })).not.toEqual([]);
+    expect(check(shape, { name: "x".repeat(25) })).not.toEqual([]);
+    expect(check(shape, { name: "Mikey's mode (hard!)" })).toEqual([]);
+  });
+
+  it("ships with no mode at all", () => {
+    const file = JSON.parse(readFileSync(fileURLToPath(new URL(`../../../${TUNABLE_GAMES.skyfire!.promoted}`, import.meta.url)), "utf8")) as Record<string, unknown>;
+    expect(check(shape, file)).toEqual([]);
+    expect(file).toEqual({});
+  });
 });

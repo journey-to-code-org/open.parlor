@@ -16,6 +16,8 @@
 export type Shape =
   | { type: "int"; min: number; max: number; /** How the admin form draws it. A text field, when this is left off. */ control?: "slider" | "stepper"; unit?: string; /** The game's own number, shown until the host types one. */ fallback?: number; label?: string; hint?: string }
   | { type: "enum"; of: readonly string[]; /** "cards" draws one card per choice instead of a menu. */ control?: "cards"; cards?: readonly { id: string; title: string; detail?: string }[]; fallback?: string; label?: string; hint?: string }
+  /** A short line of words: a name. Trimmed; never empty when it is there. */
+  | { type: "text"; max: number; fallback?: string; label?: string; hint?: string }
   /** Any number of entries, keyed by names that look like `key`. */
   | { type: "record"; key: RegExp; value: Shape; max: number }
   /** Named fields, each optional unless `required`. Anything else is refused. */
@@ -107,10 +109,133 @@ const BULWARK: Shape = {
 };
 
 /** Every game that can be tuned, and the shape of its tunables. */
+const pct = (min: number, max: number, label: string, hint: string): Shape => ({ type: "int", min, max, control: "slider", unit: "%", fallback: 100, label, hint });
+const yesNo = (label: string, hint: string, first: "yes" | "no" = "yes"): Shape => ({ type: "enum", of: first === "yes" ? ["yes", "no"] : ["no", "yes"], label, hint });
+/** The foes a wave of Shitstorm can bring, as the game names them, and the first wave each comes on by itself. */
+const STORM_FOES: readonly [kind: string, label: string, from: number][] = [
+  ["drone", "Pigeons (drones)", 1],
+  ["dart", "Gulls (darts)", 2],
+  ["gunship", "Outhouses (gunships)", 3],
+  ["spinner", "Toilet rolls (spinners)", 4],
+  ["carrier", "Honey wagons (carriers)", 7],
+  ["seeker", "Seekers", 3],
+  ["splitter", "Splitters", 4],
+  ["weaver", "Weavers", 5],
+  ["well", "Wells", 6],
+];
+/** The recordings a sound can be taken from (packages/web/src/arcade/storm/assets.ts has the files). */
+const STORM_SOUNDS = ["shoot", "spread", "railgun", "plasma", "explodeSmall", "explodeBoss", "hull", "shieldHit", "emp", "overdrive", "drain", "pickup", "recharge", "start", "comboUp", "fanfare", "lock", "dash", "alarm", "bossRoar", "pause", "gameOver"] as const;
+const sound = (own: string, label: string, hint: string): Shape => ({ type: "enum", of: [own, ...STORM_SOUNDS.filter((id) => id !== own)], label, hint });
+const SONGS = ["one-more-wave", "velvet-orbit", "system-synchron", "none"] as const;
+const song = (own: string, label: string): Shape => ({ type: "enum", of: [own, ...SONGS.filter((id) => id !== own)], label, hint: "Which song plays, or none." });
+
+/**
+ * Shitstorm's one mode of the house's own (packages/web/src/arcade/storm/mode.ts reads it). The
+ * game's part of it rides in the rules as `tuning` (open.games' SkyfireTuning, which checks it all
+ * again); the look and the sounds are the parlor's. What can be picked for a picture, a song or a
+ * sound is what the parlor already has: there is nowhere yet to keep a file of the host's own, and
+ * when there is, its name goes on these lists.
+ */
+const SKYFIRE: Shape = {
+  type: "object",
+  fields: {
+    name: { type: "text", max: 24, fallback: "House mode", label: "What the mode is called", hint: "Shown in the Rules list on Shitstorm's setup page." },
+    offered: yesNo("Offer it to players", "No keeps what is saved here but takes the mode off the setup page."),
+    player: {
+      type: "object",
+      fields: {
+        ships: { type: "int", min: 1, max: 9, control: "stepper", fallback: 3, label: "Ships", hint: "How many each pilot starts with." },
+        flushes: { type: "int", min: 0, max: 6, control: "stepper", fallback: 3, label: "Flushes", hint: "How many each ship carries." },
+        power: { type: "int", min: 1, max: 5, control: "stepper", fallback: 1, label: "Guns to start with", hint: "1 is two streams of water; 5 is eight." },
+        bulletSpeed: { type: "int", min: 60, max: 150, control: "slider", unit: "%", fallback: 100, label: "How fast their bullets fly", hint: "Of the game's usual speed." },
+        extraShips: yesNo("Extra ships for score", "One at the first score below, one at a million, and one every million and a half after."),
+        firstExtend: { type: "int", min: 50, max: 2000, control: "slider", unit: "k", fallback: 300, label: "First extra ship at", hint: "The crew's score, in thousands." },
+      },
+    },
+    waves: {
+      type: "object",
+      fields: {
+        size: pct(50, 300, "How much a wave brings", "100% is the game's own."),
+        toughness: pct(25, 400, "How much a foe takes", "The boss has its own, below."),
+        fireRate: pct(50, 250, "How often they fire", "The boss and the honey wagon keep their own beat."),
+        ramp: pct(0, 300, "How fast it gets harder", "0% keeps the first wave's pace for ever."),
+      },
+    },
+    boss: {
+      type: "object",
+      fields: {
+        every: { type: "int", min: 0, max: 10, control: "stepper", fallback: 5, label: "A boss every this many waves", hint: "0 for no boss at all. (1 is taken as 2.)" },
+        health: pct(25, 400, "How much the boss takes", "100% is the game's own."),
+        stays: { type: "int", min: 20, max: 180, control: "slider", unit: "s", fallback: 75, label: "How long it stays", hint: "Seconds before it leaves, taking its reward with it." },
+      },
+    },
+    foes: {
+      type: "object",
+      fields: Object.fromEntries(
+        STORM_FOES.map(([kind, label, from]) => [
+          kind,
+          {
+            type: "object",
+            fields: {
+              comes: yesNo(label, "No, and a wave never brings one."),
+              from: { type: "int", min: 1, max: 30, control: "stepper", fallback: from, label: "From wave", hint: "The first wave it may come on." },
+              often: { type: "int", min: 10, max: 500, control: "slider", unit: "%", fallback: 100, label: "How often", hint: "How often a wave picks it, against the others." },
+            },
+          } satisfies Shape,
+        ]),
+      ),
+    },
+    look: {
+      type: "object",
+      fields: {
+        place: {
+          type: "enum",
+          of: ["both", "canyon", "town"],
+          control: "cards",
+          fallback: "both",
+          label: "Where it is flown",
+          hint: "The picture behind the game.",
+          cards: [
+            { id: "both", title: "Both, by turns", detail: "The canyon first, then the town, changing every five waves." },
+            { id: "canyon", title: "The canyon", detail: "The floor going away to a sunset, all the way through." },
+            { id: "town", title: "The town at night", detail: "Over the rooftops in the storm, all the way through." },
+          ],
+        },
+        bullets: {
+          type: "enum",
+          of: ["droppings", "orbs"],
+          control: "cards",
+          fallback: "droppings",
+          label: "What their bullets are",
+          hint: "Only how they are drawn.",
+          cards: [
+            { id: "droppings", title: "Droppings", detail: "What the game is named for, in a glow of the bullet's colour." },
+            { id: "orbs", title: "Orbs of light", detail: "A bright bead in a ring of its colour, and nothing rude." },
+          ],
+        },
+        songs: { type: "object", fields: { canyon: song("one-more-wave", "Over the canyon"), town: song("velvet-orbit", "Over the town"), boss: song("system-synchron", "While the boss is there") } },
+        sounds: {
+          type: "object",
+          fields: {
+            shot: sound("shoot", "Your shot", "Heard most of all."),
+            kill: sound("explodeSmall", "A kill", "Something small shot down."),
+            bigKill: sound("explodeSmall", "A big kill", "Played lower and louder than a kill."),
+            flush: sound("emp", "A flush", "The bomb going off."),
+            hit: sound("hull", "You are hit", "A ship lost."),
+            pickup: sound("pickup", "A medal", "Higher each one in a row."),
+            boss: sound("bossRoar", "The boss arrives", "Once, as it comes on."),
+          },
+        },
+      },
+    },
+  },
+};
+
 export const TUNABLE_GAMES: Readonly<Record<string, { name: string; shape: Shape; /** The file in the repository that holds the numbers promoted into the code (see promote.ts). */ promoted: string }>> = {
   "back-room": { name: "Delbie's Back Room", shape: BACK_ROOM, promoted: "packages/wasm/src/battler/promoted.json" },
   sudoku: { name: "The daily sudoku", shape: SUDOKU, promoted: "packages/server/src/promoted/sudoku.json" },
   bulwark: { name: "Tower of Ryan", shape: BULWARK, promoted: "packages/web/src/arcade/bulwark-look.json" },
+  skyfire: { name: "Shitstorm: the house's mode", shape: SKYFIRE, promoted: "packages/web/src/arcade/storm/mode.json" },
 };
 
 /** What one game's overrides may weigh as JSON. A whole table of cards and foes is about 2,000. */
@@ -125,6 +250,11 @@ export function check(shape: Shape, value: unknown, path = ""): string[] {
       return value < shape.min || value > shape.max ? [`${at} must be from ${shape.min} to ${shape.max}.`] : [];
     case "enum":
       return typeof value === "string" && shape.of.includes(value) ? [] : [`${at} must be one of ${shape.of.join(", ")}.`];
+    case "text":
+      if (typeof value !== "string" || !value.trim() || value !== value.trim()) return [`${at} must be some words.`];
+      // (Nothing that isn't a letter, a digit, a space or plain punctuation: it is shown on a page.)
+      if (value.length > shape.max || !/^[\p{L}\p{N} .,'!?&()-]+$/u.test(value)) return [`${at} must be at most ${shape.max} letters, digits, spaces and plain punctuation.`];
+      return [];
     case "list": {
       if (!Array.isArray(value)) return [`${at} must be a list.`];
       if (value.length < shape.min || value.length > shape.max) return [`${at} must have ${shape.min === shape.max ? shape.min : `${shape.min} to ${shape.max}`} entries.`];

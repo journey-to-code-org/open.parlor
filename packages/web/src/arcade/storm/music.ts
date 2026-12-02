@@ -1,7 +1,9 @@
 // Shitstorm's music: one song at a time, going round, faded from one to the next. It is under the
 // table's sound switch like everything else. The recordings are fetched when first wanted
 // (songs.ts); without them (offline, and the pack not kept) there is simply no music.
-type Song = "canyon" | "town" | "boss";
+import type { StormSongId } from "./mode";
+
+type Song = StormSongId;
 
 const LEVEL = 0.38;
 /** A moment of silence: playing it from a tap is what lets a phone play the songs later. */

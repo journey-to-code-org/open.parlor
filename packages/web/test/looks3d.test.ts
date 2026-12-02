@@ -5,6 +5,8 @@ import { arcadeBlurb, arcadeSays } from "../src/arcade/flavour";
 import { hasArcade3d } from "../src/arcade/scene3d";
 import { STORM_STREAKS, stormShout } from "../src/arcade/screen";
 import { stormPlace, stormSong, stormWave } from "../src/arcade/storm/place";
+import { HOUSE_MODE, OWN_LOOK, readStormMode } from "../src/arcade/storm/mode";
+import { arcadeGame } from "@journey-to-code/games";
 import { hasBoard3d } from "../src/board/board3d";
 import { wants3d } from "../src/display";
 import { GAME_LIST } from "../src/GamePicker";
@@ -58,6 +60,45 @@ describe("where Shitstorm is flown", () => {
     expect(stormSong({ stage: "Wave 7", over: false })).toBe("town");
     expect(stormSong({ stage: "Wave 5 · Boss", boss: { name: "The Fan", health: 400 }, over: false })).toBe("boss");
     expect(stormSong({ stage: "Wave 7", over: true })).toBeNull();
+  });
+});
+
+describe("Shitstorm's own mode, as the host saved it", () => {
+  it("is nothing until the host makes one, and nothing again when it is taken off the page", () => {
+    expect(readStormMode(undefined)).toBeNull();
+    expect(readStormMode({})).toBeNull();
+    expect(readStormMode({ name: "Neon night", offered: "no" })).toBeNull();
+  });
+
+  it("turns what was saved into rules for the game and a look for the parlor", () => {
+    const mode = readStormMode({
+      name: "Neon night",
+      player: { ships: 5, power: 3, extraShips: "no" },
+      waves: { toughness: 200 },
+      boss: { every: 3 },
+      foes: { drone: { comes: "no" }, seeker: { from: 1, often: 300 }, well: { comes: "yes" } },
+      look: { place: "canyon", bullets: "orbs", songs: { town: "none", boss: "one-more-wave" }, sounds: { shot: "railgun", flush: "not-a-sound" } },
+    })!;
+    expect(mode.rules).toEqual({ id: HOUSE_MODE, name: "Neon night", lives: 5, bombs: 3, bulletSpeed: 100, extends: false, tuning: { toughness: 200, bossEvery: 3, power: 3, foes: { drone: { on: false }, seeker: { from: 1, often: 300 } } } });
+    expect(mode.look).toEqual({ place: "canyon", bullets: "orbs", songs: { canyon: "one-more-wave", town: null, boss: "one-more-wave" }, sounds: { shot: "railgun" } });
+    // Only one place, all the way through; and its own song.
+    expect(stormPlace("Wave 7", mode.look.place)).toBe("canyon");
+    expect(stormSong({ stage: "Wave 7", over: false }, mode.look.place)).toBe("canyon");
+  });
+
+  it("is rules the game takes, under a name of its own", () => {
+    const mode = readStormMode({ name: "Easy does it", waves: { size: 50 } })!;
+    const game = arcadeGame("skyfire")!;
+    const rules = game.normalize(mode.rules);
+    expect(game.validate(rules as never)).toEqual([]);
+    expect(rules.id).toBe(HOUSE_MODE);
+    expect(rules.name).toBe("Easy does it");
+  });
+
+  it("with only a name saved, plays the game's own way and looks the game's own way", () => {
+    const mode = readStormMode({ name: "Plain" })!;
+    expect("tuning" in mode.rules).toBe(false);
+    expect(mode.look).toEqual(OWN_LOOK);
   });
 });
 
