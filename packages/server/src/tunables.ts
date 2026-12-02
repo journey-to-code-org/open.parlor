@@ -124,7 +124,7 @@ const STORM_FOES: readonly [kind: string, label: string, from: number][] = [
   ["well", "Wells", 6],
 ];
 /** The recordings a sound can be taken from (packages/web/src/arcade/storm/assets.ts has the files). */
-const STORM_SOUNDS = ["shoot", "spread", "railgun", "plasma", "explodeSmall", "explodeBoss", "hull", "shieldHit", "emp", "overdrive", "drain", "pickup", "recharge", "start", "comboUp", "fanfare", "lock", "dash", "alarm", "bossRoar", "pause", "gameOver"] as const;
+const STORM_SOUNDS = ["shoot", "spread", "railgun", "plasma", "explodeSmall", "explodeBoss", "hull", "shieldHit", "emp", "overdrive", "drain", "pickup", "recharge", "start", "comboUp", "fanfare", "lock", "dash", "alarm", "bossRoar", "pause", "gameOver", "flyby"] as const;
 const sound = (own: string, label: string, hint: string): Shape => ({ type: "enum", of: [own, ...STORM_SOUNDS.filter((id) => id !== own)], label, hint });
 const SONGS = ["one-more-wave", "velvet-orbit", "system-synchron", "none"] as const;
 const song = (own: string, label: string): Shape => ({ type: "enum", of: [own, ...SONGS.filter((id) => id !== own)], label, hint: "Which song plays, or none." });
@@ -159,6 +159,7 @@ const SKYFIRE: Shape = {
         toughness: pct(25, 400, "How much a foe takes", "The boss has its own, below."),
         fireRate: pct(50, 250, "How often they fire", "The boss and the honey wagon keep their own beat."),
         ramp: pct(0, 300, "How fast it gets harder", "0% keeps the first wave's pace for ever."),
+        hazards: pct(0, 300, "How often a stage's hazard comes", "Traffic, sludge, canisters and the wall of fire. 0% is never."),
       },
     },
     boss: {
@@ -190,14 +191,19 @@ const SKYFIRE: Shape = {
       fields: {
         place: {
           type: "enum",
-          of: ["both", "canyon", "town"],
+          of: ["both", "gridlock", "sewage", "dumpster", "server", "apocalypse", "canyon", "town"],
           control: "cards",
           fallback: "both",
           label: "Where it is flown",
           hint: "The picture behind the game.",
           cards: [
-            { id: "both", title: "Both, by turns", detail: "The canyon first, then the town, changing every five waves." },
-            { id: "canyon", title: "The canyon", detail: "The floor going away to a sunset, all the way through." },
+            { id: "both", title: "The five stages", detail: "Each in turn, changing every five waves, and round again." },
+            { id: "gridlock", title: "Monday Morning Gridlock", detail: "Stage 1: over the motorway at rush hour, all the way through." },
+            { id: "sewage", title: "Sewage & Skyline", detail: "Stage 2: over the storm drains in a green thunderstorm." },
+            { id: "dumpster", title: "Dumpster Fire Canyon", detail: "Stage 3: over burning scrap and molten trenches." },
+            { id: "server", title: "Server Meltdown", detail: "Stage 4: over a motherboard that is overheating." },
+            { id: "apocalypse", title: "Category 5 Apocalypse", detail: "Stage 5: over torn-up road hanging in the storm." },
+            { id: "canyon", title: "The canyon", detail: "The game's first place: a floor going away to a sunset." },
             { id: "town", title: "The town at night", detail: "Over the rooftops in the storm, all the way through." },
           ],
         },
@@ -213,7 +219,7 @@ const SKYFIRE: Shape = {
             { id: "orbs", title: "Orbs of light", detail: "A bright bead in a ring of its colour, and nothing rude." },
           ],
         },
-        songs: { type: "object", fields: { canyon: song("one-more-wave", "Over the canyon"), town: song("velvet-orbit", "Over the town"), boss: song("system-synchron", "While the boss is there") } },
+        songs: { type: "object", fields: { canyon: song("one-more-wave", "On the first, third and fifth stages (and the canyon)"), town: song("velvet-orbit", "On the second and fourth stages (and the town)"), boss: song("system-synchron", "While the boss is there") } },
         sounds: {
           type: "object",
           fields: {

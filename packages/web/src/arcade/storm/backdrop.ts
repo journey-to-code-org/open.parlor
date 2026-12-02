@@ -1,10 +1,10 @@
-// The canyon, drawn flat: a floor going away to a horizon, a row of the screen at a time, under a
-// sky that slides a little as you fly. Mikey's renderer (1 December 2026), kept as he wrote it but
+// A painted place (the five stages, and the canyon), drawn flat: a floor going away to a horizon, a
+// row of the screen at a time, under a sky that slides a little as you fly. Mikey's renderer (1 December 2026), kept as he wrote it but
 // for two things: it is worked out on a small picture and drawn up from that (the art is pixel art,
 // and a phone needn't do a million pixels a frame), and the floor is dimmed so bullets show on it.
 // The 3-D scene does the same sums on the graphics card (scene3d-gl.ts).
-import { CANYON_GROUND, CANYON_HORIZON } from "./assets";
-import { CANYON } from "./place";
+import { PLACE_ART } from "./assets";
+import { CANYON, PLACES, type StormPlace } from "./place";
 
 /** How wide the small picture is, in pixels. */
 const WIDE = 240;
@@ -12,11 +12,12 @@ const WIDE = 240;
 const FLOOR = 0.8;
 const SKY = 0.62;
 
+type Painted = keyof typeof PLACE_ART;
 export interface CanyonBackdrop {
-  /** Whether both pictures have arrived. Until then nothing is drawn. */
-  ready(): boolean;
-  /** Fill `ctx` (W by H) with the canyon: `run` is how far along it, `slide` how far to one side (-1 to 1). */
-  draw(ctx: CanvasRenderingContext2D, W: number, H: number, run: number, slide: number): void;
+  /** Whether the place is a painted one and both its pictures have arrived (asking fetches them). Until then nothing is drawn. */
+  ready(place: StormPlace): boolean;
+  /** Fill `ctx` (W by H) with the place: `run` is how far along it, `slide` how far to one side (-1 to 1). */
+  draw(ctx: CanvasRenderingContext2D, W: number, H: number, run: number, slide: number, place: StormPlace): void;
 }
 
 /** Which of `size` pixels a spot on the floor falls on: the picture is laid end to end, every other one turned over, so it meets itself. */
@@ -26,52 +27,64 @@ function mirrored(at: number, size: number): number {
   return k < size ? k : twice - 1 - k;
 }
 
+interface Art { above: HTMLCanvasElement; pixels: Uint8ClampedArray | null; texW: number; texH: number }
+
 export function canyonBackdrop(): CanyonBackdrop {
-  const sky = new Image();
-  const floor = new Image();
-  let pixels: Uint8ClampedArray | null = null;
-  let texW = 0;
-  let texH = 0;
-  let loaded = 0;
+  const arts = new Map<Painted, Art>();
   const small = document.createElement("canvas");
   const pen = small.getContext("2d", { alpha: false });
   let frame: ImageData | null = null;
-  const above = document.createElement("canvas");
-  const arrived = () => {
-    if (++loaded < 2) return;
-    // The sky as it is drawn: the picture has a floor of its own along the bottom, which is left
-    // off (ours starts at the mountains' feet), and its two halves don't quite meet in the middle,
-    // so it is one half and that half's reflection.
-    const half = Math.floor(sky.width / 2);
-    const cut = Math.floor(sky.height * 0.8);
-    above.width = half * 2;
-    above.height = cut;
-    const a = above.getContext("2d");
-    if (a) {
-      a.drawImage(sky, 0, 0, half, cut, 0, 0, half, cut);
-      a.translate(half * 2, 0);
-      a.scale(-1, 1);
-      a.drawImage(sky, 0, 0, half, cut, 0, 0, half, cut);
-    }
-    // The floor's pixels, read once: the sums below pick from them.
-    texW = Math.min(floor.width, 512);
-    texH = Math.round((texW * floor.height) / floor.width);
-    const read = document.createElement("canvas");
-    read.width = texW;
-    read.height = texH;
-    const g = read.getContext("2d", { willReadFrequently: true });
-    if (!g) return;
-    g.drawImage(floor, 0, 0, texW, texH);
-    pixels = g.getImageData(0, 0, texW, texH).data;
-  };
-  sky.onload = floor.onload = arrived;
-  sky.src = CANYON_HORIZON;
-  floor.src = CANYON_GROUND;
+  /** A place's pictures, fetched the first time they are asked for. */
+  function art(place: Painted): Art {
+    const had = arts.get(place);
+    if (had) return had;
+    const made: Art = { above: document.createElement("canvas"), pixels: null, texW: 0, texH: 0 };
+    arts.set(place, made);
+    const sky = new Image();
+    const floor = new Image();
+    let loaded = 0;
+    const arrived = () => {
+      if (++loaded < 2) return;
+      // The sky as it is drawn: one half of the picture and that half's reflection, so it meets
+      // itself going round; and no more of its height than the place says (the canyon's has a
+      // floor of its own along the bottom, and ours starts at the mountains' feet).
+      const [tall, part] = PLACES[place].sky;
+      const half = Math.floor(sky.width * part);
+      const cut = Math.floor(sky.height * tall);
+      made.above.width = half * 2;
+      made.above.height = cut;
+      const a = made.above.getContext("2d");
+      if (a) {
+        a.drawImage(sky, 0, 0, half, cut, 0, 0, half, cut);
+        a.translate(half * 2, 0);
+        a.scale(-1, 1);
+        a.drawImage(sky, 0, 0, half, cut, 0, 0, half, cut);
+      }
+      // The floor's pixels, read once: the sums below pick from them.
+      const texW = Math.min(floor.width, 512);
+      const texH = Math.round((texW * floor.height) / floor.width);
+      const read = document.createElement("canvas");
+      read.width = texW;
+      read.height = texH;
+      const g = read.getContext("2d", { willReadFrequently: true });
+      if (!g) return;
+      g.drawImage(floor, 0, 0, texW, texH);
+      made.texW = texW;
+      made.texH = texH;
+      made.pixels = g.getImageData(0, 0, texW, texH).data;
+    };
+    sky.onload = floor.onload = arrived;
+    sky.src = PLACE_ART[place].horizon;
+    floor.src = PLACE_ART[place].ground;
+    return made;
+  }
 
   return {
-    ready: () => !!pixels && !!pen,
-    draw(ctx, W, H, run, slide) {
-      if (!pixels || !pen) return;
+    ready: (place) => place in PLACE_ART && !!art(place as Painted).pixels && !!pen,
+    draw(ctx, W, H, run, slide, place) {
+      if (!(place in PLACE_ART) || !pen) return;
+      const { above, pixels, texW, texH } = art(place as Painted);
+      if (!pixels) return;
       const w = WIDE;
       const h = Math.max(8, Math.round((WIDE * H) / W));
       if (small.width !== w || small.height !== h) {
@@ -94,7 +107,7 @@ export function canyonBackdrop(): CanyonBackdrop {
       frame ??= pen.createImageData(w, tall);
       if (frame.height !== tall) frame = pen.createImageData(w, tall);
       const out = frame.data;
-      const [hazeR, hazeG, hazeB] = CANYON.haze;
+      const [hazeR, hazeG, hazeB] = PLACES[place].haze;
       // The sums are done as for a screen 800 rows tall, whatever size this one is, so the floor
       // looks the same here as on the graphics card.
       const rows = 800 / h;
@@ -118,9 +131,10 @@ export function canyonBackdrop(): CanyonBackdrop {
       pen.putImageData(frame, 0, horizon);
       // 3. A glow along the horizon, which hides the join.
       const seam = pen.createLinearGradient(0, horizon - h * 0.02, 0, horizon + h * 0.04);
-      seam.addColorStop(0, "rgba(255, 140, 90, 0)");
-      seam.addColorStop(0.45, "rgba(255, 150, 100, 0.2)");
-      seam.addColorStop(1, "rgba(30, 20, 56, 0)");
+      const glow = PLACES[place].seam.join(", ");
+      seam.addColorStop(0, `rgba(${glow}, 0)`);
+      seam.addColorStop(0.45, `rgba(${glow}, 0.2)`);
+      seam.addColorStop(1, `rgba(${hazeR}, ${hazeG}, ${hazeB}, 0)`);
       pen.fillStyle = seam;
       pen.fillRect(0, horizon - h * 0.02, w, h * 0.06);
       const smooth = ctx.imageSmoothingEnabled;

@@ -7,11 +7,11 @@ import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { paintRoad } from "./road";
 import { blip, crash, notes, loadSamples, sample } from "./sounds";
-import { STORM_SOUNDS, type StormSound } from "./storm/assets";
+import { BOSS_ART, DROP_ART, HAZARD_ART, STORM_SOUNDS, type StormSound } from "./storm/assets";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook, type SoundRole } from "./storm/mode";
-import { CANYON, stormPlace } from "./storm/place";
+import { CANYON, PLACES, stormPlace, stormStageNumber, type StormPlace } from "./storm/place";
 
 const TONES: Record<string, string> = {
   blue: "#4cc9ff", red: "#ff5a6e", green: "#5ee6a0", gold: "#ffd166", pink: "#ff6ad5", orange: "#ff9f43",
@@ -114,10 +114,30 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   let canyonRun = 0;
   let canyonSlide = 0;
   let canyonFrame = 0;
+  /** The place last flown over, and the frame it was come to: its name is written up for a while. */
+  let titled: StormPlace | null = null;
+  let titledAt = -1000;
+  /** The storm's pictures of a boss or of something picked up, fetched the first time each is drawn. */
+  const cutouts = new Map<string, HTMLImageElement>();
+  const cutout = (src: string): HTMLImageElement | null => {
+    let image = cutouts.get(src);
+    if (!image) {
+      image = new Image();
+      image.src = src;
+      cutouts.set(src, image);
+    }
+    return image.complete && image.naturalWidth ? image : null;
+  };
   if (storm) {
     loadSamples(STORM_SOUNDS);
     canyon = canyonBackdrop();
   }
+  /** The picture of the boss met where this game has got to, once it has arrived. */
+  const bossCutout = (view: ArcadeView) => {
+    const art = BOSS_ART[stormPlace(view.stage, stormLook().place)];
+    const image = art ? cutout(art.src) : null;
+    return image ? { image, turns: !!art!.turns } : null;
+  };
   /** A recorded sound of the storm's. False when it isn't the storm, or the sound isn't ready: make it the old way. */
   const sfx = (name: StormSound, vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
   /** The recording for a moment: the game's own, unless the mode being played chose another. */
@@ -444,8 +464,36 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       ctx.fillStyle = "#ffffff";
       ctx.font = `600 170px ${FONT}`;
       ctx.textAlign = "left";
-      ctx.fillText(says(view.boss.name).toUpperCase(), 500, 540);
+      const theirs = storm ? PLACES[stormPlace(view.stage, stormLook().place)].boss : null;
+      ctx.fillText((theirs ?? says(view.boss.name)).toUpperCase(), 500, 540);
     }
+    if (storm && !view.over) {
+      // A new place: its name, for a few seconds, under where a banner goes.
+      const place = stormPlace(view.stage, stormLook().place);
+      if (place !== titled) {
+        if (titled) sfx("flyby", 0.4, { jitter: 0 });
+        titled = place;
+        titledAt = frame;
+      }
+      const shown = frame - titledAt;
+      if (shown >= 0 && shown < 200) {
+        const number = stormStageNumber(place);
+        ctx.globalAlpha = Math.min(1, shown / 12, (200 - shown) / 40) * 0.92;
+        ctx.textAlign = "center";
+        ctx.fillStyle = `rgb(${PLACES[place].seam.join(",")})`;
+        if (number) {
+          ctx.font = `600 200px ${FONT}`;
+          ctx.fillText(`STAGE ${number}`, FW / 2, FH * 0.5);
+        }
+        ctx.fillStyle = "#ffffff";
+        const name = PLACES[place].name.toUpperCase();
+        ctx.font = `700 330px ${FONT}`;
+        const fits = Math.min(1, (FW - 600) / Math.max(1, ctx.measureText(name).width));
+        if (fits < 1) ctx.font = `700 ${Math.floor(330 * fits)}px ${FONT}`;
+        ctx.fillText(name, FW / 2, FH * 0.5 + 380);
+        ctx.globalAlpha = 1;
+      }
+    } else if (view.over) titled = null;
     if (splats.length) drawSplats();
     if (flash > 0.01) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -585,6 +633,32 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ring(e.x, e.y, 60, 40, 14, "#ff8ad8");
             if (!quiet) sfx("shieldHit", 0.32, { rate: 1.15, jitter: 0.08, pan: side(e.x) });
             break;
+          case "hazard": {
+            // What the stage throws in: the alarm, and a word for it.
+            const what = HAZARD_ART[e.text ?? ""];
+            if (!quiet) sfx("alarm", 0.3, { jitter: 0, gap: 0.6 });
+            if (what && words.length < 40) words.push({ x: FW / 2, y: FH * 0.3, text: what.words.toUpperCase(), life: 110, max: 110, big: true, colour: "#ff8a8a" });
+            break;
+          }
+          case "burst":
+            ring(e.x, e.y, 120, (e.amount ?? 900) / 14, 14, "#ffd166");
+            burst(e.x, e.y, 34, "#ff9f43", 170, 26);
+            shake = Math.max(shake, 12);
+            if (!quiet) sfx("explodeBoss", 0.3, { rate: 1.5, jitter: 0.06, pan: side(e.x) });
+            break;
+          case "shield":
+            ring(e.x, e.y, 520, -18, 14, "#7fe9ff");
+            if (!quiet) sfx("recharge", 0.35, { jitter: 0, pan: side(e.x) });
+            break;
+          case "shield-down":
+            ring(e.x, e.y, 200, 40, 16, "#7fe9ff");
+            burst(e.x, e.y, 22, "#7fe9ff", 150, 22);
+            flash = Math.max(flash, 0.2);
+            if (!quiet) sfx("shieldHit", 0.5, { rate: 0.8, jitter: 0, pan: side(e.x) });
+            break;
+          case "repair":
+            if (!quiet) sfx("comboUp", 0.35, { jitter: 0 });
+            break;
           case "implode":
             // A well going, and the bullets round it with it.
             ring(e.x, e.y, e.amount ?? 1700, -((e.amount ?? 1700) / 22), 20, "#c9a0ff");
@@ -714,7 +788,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         }
         // Someone else's refusal is theirs to read.
         if (e.kind === "nope" && e.seat !== me) continue;
-        if (e.text && words.length < 40 && e.kind !== "boom") {
+        if (e.text && words.length < 40 && e.kind !== "boom" && e.kind !== "hazard") {
           const big = e.kind === "perfect" || e.kind === "extend" || e.kind === "medal-lost";
           const colour = e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" ? "#ffd166" : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" ? "#ff8a8a" : "#ffffff";
           const slow = big || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "nope" || e.kind === "frenzy" || e.kind === "lucky" || e.kind === "cashout";
@@ -839,7 +913,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         felt.addColorStop(1, "#143628");
         ctx.fillStyle = felt;
         ctx.fillRect(0, 0, FW, FH);
-      } else if (canyon?.ready() && stormPlace(view.stage, stormLook().place) === "canyon") {
+      } else if (canyon?.ready(stormPlace(view.stage, stormLook().place))) {
         // The canyon, with the fan on going by faster; you slide across it as you fly.
         const passed = Math.max(0, Math.min(3, frame - canyonFrame));
         canyonFrame = frame;
@@ -849,7 +923,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           canyonSlide += ((mine ? (mine.x / FW) * 2 - 1 : 0) - canyonSlide) * 0.08;
         }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        canyon.draw(ctx, W, H, canyonRun, canyonSlide);
+        canyon.draw(ctx, W, H, canyonRun, canyonSlide, stormPlace(view.stage, stormLook().place));
         ctx.setTransform(scale, 0, 0, scale, sx, sy);
       } else {
         for (const st of stars) {
@@ -898,12 +972,27 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
           ctx.stroke();
           ctx.globalAlpha = 1;
+        } else if (t.kind === "shield") {
+          // An umbrella up.
+          ctx.globalAlpha = 0.5 + (frozen() ? 0 : 0.15 * Math.sin(frame / 7));
+          ctx.strokeStyle = "#7fe9ff";
+          ctx.lineWidth = 34;
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 0.1;
+          ctx.fillStyle = "#7fe9ff";
+          ctx.fill();
+          ctx.globalAlpha = 1;
         } else if (t.kind.startsWith("drop:")) {
           const bob = frozen() ? 0 : Math.sin(frame / 8 + t.id) * 20;
+          const art = storm ? DROP_ART[t.kind.slice(5)] : undefined;
+          const drawn = art ? cutout(art) : null;
           ctx.drawImage(stamp(colour, true), t.x - 260, t.y - 260 + bob, 520, 520);
           ctx.fillStyle = "#0b1020";
           ctx.font = `700 190px ${FONT}`;
-          ctx.fillText(t.kind === "drop:medal" ? "★" : t.kind === "drop:power" ? "P" : t.kind === "drop:bomb" ? "B" : "?", t.x, t.y + bob + 8);
+          if (drawn) ctx.drawImage(drawn, t.x - 300, t.y - 300 + bob, 600, (600 * drawn.naturalHeight) / drawn.naturalWidth);
+          else ctx.fillText(t.kind === "drop:medal" ? "★" : t.kind === "drop:power" ? "P" : t.kind === "drop:bomb" ? "B" : "?", t.x, t.y + bob + 8);
         } else if (t.kind.startsWith("foe:")) {
           const kind = t.kind.slice(4);
           if (kind === "drone") solid(DRONE, t.x, t.y, t.r, colour);
@@ -918,6 +1007,28 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             solid(CARRIER, t.x, t.y, t.r, colour);
             solid(HEX, t.x - t.r * 0.55, t.y, t.r * 0.22, "#ff9f43");
             solid(HEX, t.x + t.r * 0.55, t.y, t.r * 0.22, "#ff9f43");
+          } else if (storm && HAZARD_ART[kind] && cutout(HAZARD_ART[kind]!.src)) {
+            const { src, size, onSide } = HAZARD_ART[kind]!;
+            const image = cutout(src)!;
+            const wide = t.r * size * Math.min(1, image.naturalWidth / image.naturalHeight);
+            const tall = (wide * image.naturalHeight) / image.naturalWidth;
+            ctx.save();
+            ctx.translate(t.x, t.y);
+            if (onSide) {
+              ctx.rotate(Math.PI / 2);
+              ctx.globalCompositeOperation = "lighter";
+            }
+            ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
+            ctx.restore();
+          } else if (kind === "boss" && storm && bossCutout(view)) {
+            const { image, turns } = bossCutout(view)!;
+            const wide = t.r * 2.9 * Math.min(1, image.naturalWidth / image.naturalHeight);
+            const tall = (wide * image.naturalHeight) / image.naturalWidth;
+            ctx.save();
+            ctx.translate(t.x, t.y);
+            if (turns && !frozen()) ctx.rotate(frame * 0.012);
+            ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
+            ctx.restore();
           } else if (kind === "boss") {
             solid(BOSS, t.x, t.y, t.r, colour);
             solid(STAR, t.x, t.y, t.r * 0.38, "#ffd166", -frame / 20);

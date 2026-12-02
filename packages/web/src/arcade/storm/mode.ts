@@ -12,7 +12,7 @@
 // fetch it from: nothing else here would change.
 import { STORM_SOUNDS, type StormSound } from "./assets";
 import file from "./mode.json";
-import type { StormPlace } from "./place";
+import { STORM_PLACES, type StormPlace } from "./place";
 
 /** The id the mode's rules go by: not one of the game's own, and not "custom" (which the setup page uses for rules changed by hand). */
 export const HOUSE_MODE = "house-mode";
@@ -24,10 +24,10 @@ export const SOUND_ROLES = ["shot", "kill", "bigKill", "flush", "hit", "pickup",
 export type SoundRole = (typeof SOUND_ROLES)[number];
 
 export interface StormLook {
-  /** Flown over both places by turns, or over one all the way through. */
+  /** Flown through the five stages in turn ("both", from when there were two places), or over one place all the way through. */
   place: "both" | StormPlace;
   bullets: "droppings" | "orbs";
-  /** The song for each moment; null for none. */
+  /** The song for each moment; null for none. The stages take the first two by turns: "canyon" on the first, third and fifth, "town" on the second and fourth. */
   songs: Record<"canyon" | "town" | "boss", StormSongId | null>;
   /** A recording for a moment, where the host chose one that isn't the game's own. */
   sounds: Partial<Record<SoundRole, StormSound>>;
@@ -64,6 +64,7 @@ export function readStormMode(over: unknown): StormMode | null {
   set(tuning, "toughness", waves.toughness);
   set(tuning, "fireRate", waves.fireRate);
   set(tuning, "ramp", waves.ramp);
+  set(tuning, "hazards", waves.hazards);
   set(tuning, "bossEvery", boss.every);
   set(tuning, "bossHealth", boss.health);
   set(tuning, "bossStays", boss.stays);
@@ -95,7 +96,7 @@ export function readStormMode(over: unknown): StormMode | null {
       ...(Object.keys(tuning).length ? { tuning } : {}),
     },
     look: {
-      place: picked(look.place, ["both", "canyon", "town"] as const, "both"),
+      place: picked(look.place, ["both", ...STORM_PLACES] as const, "both"),
       bullets: picked(look.bullets, ["droppings", "orbs"] as const, "droppings"),
       songs: { canyon: song(songs.canyon, "one-more-wave"), town: song(songs.town, "velvet-orbit"), boss: song(songs.boss, "system-synchron") },
       sounds: chosen,
