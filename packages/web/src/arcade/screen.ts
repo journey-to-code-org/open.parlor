@@ -7,7 +7,7 @@ import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { paintRoad } from "./road";
 import { blip, crash, notes, loadSamples, sample } from "./sounds";
-import { BOSS_ART, DROP_ART, STORM_SOUNDS, hazardArt, paintErrorWindow, type StormSound } from "./storm/assets";
+import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook, type SoundRole } from "./storm/mode";
@@ -117,8 +117,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   const turn = placeTurn();
   let flecks: { x: number; y: number; vx: number; vy: number; turn: number; spin: number; size: number; colour: string }[] = [];
   /** A painted boss's life: where it was last, how lately it was hit and fired, how angry it is; and the newest bullet seen. */
-  const bossNow = { x: 0, y: 0, r: 0, there: false, hit: 0, firing: 0, anger: 0, seen: -1 };
-  let errorWindow: HTMLCanvasElement | null = null;
+  const bossNow = { x: 0, y: 0, r: 0, there: false, hit: 0, anger: 0, doing: "", pose: 0 };
   /** A wave with nothing left: a line of gold goes up the field. And the edge of the field, red, while a boss is warned of. */
   let sweep = 0;
   /** The place the flat backdrop is showing, which lags the game's by the moment it takes to get there. */
@@ -142,10 +141,16 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     canyon = canyonBackdrop();
   }
   /** The picture of the boss met where this game has got to, once it has arrived. */
-  const bossCutout = (view: ArcadeView) => {
+  const bossCutout = (view: ArcadeView, health: number) => {
     const art = BOSS_ART[stormPlace(view.stage, stormLook().place)];
-    const image = art ? cutout(art.src) : null;
-    return image && art ? { image, turns: !!art.turns, art } : null;
+    if (!art) return null;
+    // Every picture is asked for, so a pose is there by the time it is wanted; the one for now is drawn if it has come, else the one at rest.
+    const rest = cutout(art.rest.src);
+    for (const name of ["a", "b", "hurt"] as const) cutout(art[name].src);
+    if (!rest) return null;
+    const which = bossPicture(art, bossNow.pose > 0 ? bossNow.doing : null, health);
+    const image = cutout(art[which].src);
+    return image ? { image, rest, art, size: art[which].size } : { image: rest, rest, art, size: 1 };
   };
   /** A recorded sound of the storm's. False when it isn't the storm, or the sound isn't ready: make it the old way. */
   const sfx = (name: StormSound, vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
@@ -449,7 +454,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   }
   /** What is written across the field: the banner, the boss's bar, and the white of a flash. */
   function hud(view: ArcadeView, frame: number) {
-    if (!view.boss) Object.assign(bossNow, { there: false, firing: 0, anger: 0 });
+    if (!view.boss) Object.assign(bossNow, { there: false, pose: 0, anger: 0 });
     const W = canvas.width;
     const H = canvas.height;
     if (storm && view.banner === "Warning" && !view.over && !frozen()) {
@@ -550,7 +555,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       newestBullet = -1;
       flecks = [];
       sweep = 0;
-      Object.assign(bossNow, { there: false, hit: 0, firing: 0, anger: 0, seen: -1 });
+      Object.assign(bossNow, { there: false, hit: 0, pose: 0, anger: 0 });
       beams = [];
       sparks = [];
       rings = [];
@@ -669,6 +674,22 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ring(e.x, e.y, 60, 40, 14, "#ff8ad8");
             if (!quiet) sfx("shieldHit", 0.32, { rate: 1.15, jitter: 0.08, pan: side(e.x) });
             break;
+          case "boss-pose": {
+            // What the boss is doing, as the game says: the pose is held, and some of them are heard.
+            bossNow.doing = e.text ?? "";
+            bossNow.pose = e.amount ?? 30;
+            const audit = turning?.place === "redtape";
+            if (e.text === "slam") {
+              ring(e.x, e.y, 300, 110, 24, "#ff1e42");
+              burst(e.x, e.y, 40, "#ff5e7e", 240, 30);
+              shake = Math.max(shake, 26);
+              if (!quiet && !(audit && sfx("auditStamp", 0.6, { jitter: 0, pan: side(e.x) }))) sfx("explodeBoss", 0.35, { rate: 0.8, jitter: 0, pan: side(e.x) });
+            } else if (!quiet && audit && (e.text === "stamp" || e.text === "charge")) sfx("auditShredder", 0.4, { jitter: 0, pan: side(e.x) });
+            else if (!quiet && audit && e.text === "laser") sfx("auditPurge", 0.55, { jitter: 0 });
+            else if (!quiet && (e.text === "charge" || e.text === "drill" || e.text === "bank" || e.text === "dash")) sfx("dash", 0.35, { jitter: 0.05, pan: side(e.x) });
+            else if (!quiet && (e.text === "burst" || e.text === "storm" || e.text === "overdrive")) sfx("emp", 0.3, { jitter: 0.05 });
+            break;
+          }
           case "hazard": {
             // What the stage throws in: the alarm, and a word for it.
             const what = hazardArt(e.text ?? "", turning?.place);
@@ -825,7 +846,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         }
         // Someone else's refusal is theirs to read.
         if (e.kind === "nope" && e.seat !== me) continue;
-        if (e.text && words.length < 40 && e.kind !== "boom" && e.kind !== "hazard") {
+        if (e.text && words.length < 40 && e.kind !== "boom" && e.kind !== "hazard" && e.kind !== "boss-pose") {
           const big = e.kind === "perfect" || e.kind === "extend" || e.kind === "medal-lost";
           const colour = e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" ? "#ffd166" : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" ? "#ff8a8a" : "#ffffff";
           const slow = big || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "nope" || e.kind === "frenzy" || e.kind === "lucky" || e.kind === "cashout";
@@ -1112,10 +1133,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
             }
             ctx.restore();
-          } else if (kind === "boss" && storm && bossCutout(view)) {
-            const { image, turns, art } = bossCutout(view)!;
+          } else if (kind === "boss" && storm && bossCutout(view, t.health ?? 1000)) {
+            const { image, rest, art, size } = bossCutout(view, t.health ?? 1000)!;
             const still = frozen();
-            // It hovers, flashes when it is hit, looks different as it fires, and is angrier at each third.
+            // It hovers, flashes when it is hit, strikes the pose the game says, and is angrier at each third.
             const health = t.health ?? 1000;
             const anger = health < 334 ? 2 : health < 667 ? 1 : 0;
             if (anger > bossNow.anger && bossNow.there) {
@@ -1123,50 +1144,45 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               burst(t.x, t.y, 50, anger > 1 ? "#ff3355" : "#ffb347", 260, 34);
               shake = Math.max(shake, 20);
               bossNow.hit = 1;
+              if (anger === 2 && art.ribbons) sfx("auditOverload", 0.5, { jitter: 0 });
             }
-            let fired = false;
-            let newest = bossNow.seen;
-            for (const b of view.things) {
-              if (b.kind !== "bullet" || b.id <= bossNow.seen) continue;
-              if (b.id > newest) newest = b.id;
-              if ((b.x - t.x) * (b.x - t.x) + (b.y - t.y) * (b.y - t.y) < t.r * t.r * 2.2) fired = true;
-            }
-            if (fired && bossNow.there) bossNow.firing = 16;
-            Object.assign(bossNow, { x: t.x, y: t.y, r: t.r, there: true, anger, seen: newest });
-            const firing = bossNow.firing > 0;
-            const pose = firing && art.fire ? cutout(art.fire.src) : null;
-            const shown = pose ?? image;
-            const big = pose ? art.fire!.size : 1;
-            const wide = t.r * 2.9 * Math.min(1, image.naturalWidth / image.naturalHeight) * big * (still ? 1 : 1 + Math.sin(frame / 23) * 0.02 + (firing ? 0.05 : 0));
-            const tall = (wide * shown.naturalHeight) / shown.naturalWidth;
+            Object.assign(bossNow, { x: t.x, y: t.y, r: t.r, there: true, anger });
+            const posing = image !== rest;
+            const wide = t.r * 2.9 * Math.min(1, art.rest.shape) * size * (still ? 1 : 1 + Math.sin(frame / 23) * 0.02 + (posing ? 0.04 : 0));
+            const tall = (wide * image.naturalHeight) / image.naturalWidth;
             const hover = still ? 0 : Math.sin(frame / (18 - anger * 4) + t.id) * t.r * 0.05;
+            // Badly hurt, it twitches.
+            const twitch = !still && anger === 2 && Math.floor(frame / 5) % 3 === 0 ? t.r * 0.03 : 0;
             ctx.save();
-            ctx.translate(t.x, t.y + hover);
-            if (turns && !still) ctx.rotate(frame * 0.012 * (1 + anger));
-            ctx.drawImage(shown, -wide / 2, -tall / 2, wide, tall);
-            const glare = Math.min(1, bossNow.hit * 0.8 + anger * 0.12);
+            ctx.translate(t.x + (Math.random() - 0.5) * twitch, t.y + hover + (Math.random() - 0.5) * twitch);
+            if (art.turns && !still) ctx.rotate(frame * 0.012 * (1 + anger));
+            ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
+            const glare = Math.min(1, bossNow.hit * 0.8 + anger * 0.1);
             if (glare > 0.02) {
               // Lit up: white for a hit, and redder the angrier it is.
               ctx.globalCompositeOperation = "lighter";
               ctx.globalAlpha = glare;
-              ctx.drawImage(shown, -wide / 2, -tall / 2, wide, tall);
+              ctx.drawImage(image, -wide / 2, -tall / 2, wide, tall);
               ctx.globalCompositeOperation = "source-over";
               ctx.globalAlpha = 1;
             }
             ctx.restore();
-            if (art.orbit) {
-              // What goes round it.
-              const piece = art.orbit.src === "error" ? (errorWindow ??= paintErrorWindow(document.createElement("canvas"))) : cutout(art.orbit.src);
-              if (piece)
-                for (let i = 0; i < art.orbit.count; i++) {
-                  const a = (still ? 0 : frame / (44 - anger * 12)) + (i * Math.PI * 2) / art.orbit.count;
-                  const w = t.r * art.orbit.size * 0.95;
-                  ctx.drawImage(piece, t.x + Math.cos(a) * t.r * 1.75 - w / 2, t.y + hover + Math.sin(a) * t.r * 1.2 - w / art.orbit.shape / 2, w, w / art.orbit.shape);
-                }
+            if (art.ribbons && !still) {
+              // Red tape, going round it.
+              for (let i = 0; i < 3; i++) {
+                const phase = (frame / 27) * (anger === 2 ? 2 : 1) + (i * Math.PI * 2) / 3;
+                ctx.strokeStyle = i % 2 ? "#ff5e7e" : "#ff1e42";
+                ctx.lineWidth = 34;
+                ctx.beginPath();
+                ctx.ellipse(t.x, t.y + hover, t.r * 1.5, t.r * 0.45, 0.18 * i, phase - 0.6, phase + 0.6);
+                ctx.stroke();
+                ctx.fillStyle = "#ffd166";
+                ctx.fillRect(t.x + Math.cos(phase) * t.r * 1.5 - 26, t.y + hover + Math.sin(phase) * t.r * 0.45 - 26, 52, 52);
+              }
             }
             if (!still) {
               bossNow.hit *= 0.8;
-              if (bossNow.firing > 0) bossNow.firing--;
+              if (bossNow.pose > 0) bossNow.pose--;
             }
           } else if (kind === "boss") {
             solid(BOSS, t.x, t.y, t.r, colour);

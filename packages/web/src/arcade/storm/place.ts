@@ -93,7 +93,7 @@ export const PLACES: Record<StormPlace, PlaceLook> = {
   crash: { name: "Market Crash", boss: "The Golden Bull", haze: [40, 12, 14], seam: [90, 255, 120], sky: [1, 1], motion: { pulse: 0.9, flash: 0.6, glitch: 0.5, motes: ["#ffd166", 8] } },
   suburbia: { name: "HOA Violation", boss: "The Lawn Enforcer", haze: [70, 40, 60], seam: [255, 170, 110], sky: [1, 1], dim: 0.62, motion: { pulse: 0.25, drift: 0.008, weather: ["#d9772b", 4, 1.2, 0.6] } },
   fryer: { name: "Deep Fried Inferno", boss: "The Fry Cook", haze: [72, 30, 16], seam: [255, 150, 50], sky: [1, 1], dim: 0.5, motion: { pulse: 0.8, shimmer: 1.3, motes: ["#ffb347", 18] } },
-  redtape: { name: "Red Tape Vortex", boss: "The Department", haze: [40, 10, 40], seam: [255, 60, 100], sky: [1, 1], motion: { pulse: 0.7, drift: 0.01, glitch: 0.3, motes: ["#ff5a8a", 5], weather: ["#bfe3ff", 4, 1.3, 0.8] } },
+  redtape: { name: "Red Tape Vortex", boss: "The Final Audit", haze: [40, 10, 40], seam: [255, 60, 100], sky: [1, 1], motion: { pulse: 0.7, drift: 0.01, glitch: 0.3, motes: ["#ff5a8a", 5], weather: ["#bfe3ff", 4, 1.3, 0.8] } },
   casino: { name: "The House Always Wins", boss: "The One-Armed Bandit", haze: [10, 44, 30], seam: [255, 215, 120], sky: [1, 1], dim: 0.72, motion: { pulse: 0.5, drift: 0.003, motes: ["#ffd166", 10], weather: ["#f4f1e8", 2.5, 1.2, 0.8] } },
   canyon: { name: "The canyon", boss: null, haze: [30, 20, 56], seam: [255, 128, 77], sky: [0.8, 0.5] },
   town: { name: "Where It All Began", boss: null, haze: [12, 16, 27], seam: [255, 80, 80], sky: [1, 1] },

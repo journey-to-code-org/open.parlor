@@ -796,8 +796,9 @@ its own **3D** switch, remembered for that game; `?flat` in the address turns it
   and The House Always Wins. The twelfth is the town at night the game began with, which the game
   makes all but impossible (open.games 0.1.47).
   Each painted one is a floor going away to a horizon under a sky, and each has its boss by name
-  and by picture (`storm/art/`, cut from Mikey's sheets), bar Red Tape Vortex, whose boss is the
-  fan. A stage may dress a hazard as something of its own (the casino's commuters are clockwork
+  and four pictures of it (`storm/art/`, cut from Mikey's sheets): at rest, hurt, and two of it
+  doing something, shown when the game says it is (open.games 0.1.47's `boss-pose`). Each stage
+  has its song (`STAGE_SONG` in `storm/mode.ts`); the sixth's is "Twelve Levels of Madness". A stage may dress a hazard as something of its own (the casino's commuters are clockwork
   horses). A golden plunger is a flush to pick up and a triple espresso is more guns. The
   Each stage throws in a hazard of its own (open.games 0.1.46, which this waits for: traffic, a
   sludge skimmer, canisters that go off, a wall of fire with a way through), drawn from its

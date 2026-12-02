@@ -124,9 +124,9 @@ const STORM_FOES: readonly [kind: string, label: string, from: number][] = [
   ["well", "Wells", 6],
 ];
 /** The recordings a sound can be taken from (packages/web/src/arcade/storm/assets.ts has the files). */
-const STORM_SOUNDS = ["shoot", "spread", "railgun", "plasma", "explodeSmall", "explodeBoss", "hull", "shieldHit", "emp", "overdrive", "drain", "pickup", "recharge", "start", "comboUp", "fanfare", "lock", "dash", "alarm", "bossRoar", "pause", "gameOver", "flyby"] as const;
+const STORM_SOUNDS = ["shoot", "spread", "railgun", "plasma", "explodeSmall", "explodeBoss", "hull", "shieldHit", "emp", "overdrive", "drain", "pickup", "recharge", "start", "comboUp", "fanfare", "lock", "dash", "alarm", "bossRoar", "pause", "gameOver", "flyby", "auditStamp", "auditShredder", "auditPurge", "auditOverload"] as const;
 const sound = (own: string, label: string, hint: string): Shape => ({ type: "enum", of: [own, ...STORM_SOUNDS.filter((id) => id !== own)], label, hint });
-const SONGS = ["one-more-wave", "velvet-orbit", "system-synchron", "none"] as const;
+const SONGS = ["one-more-wave", "velvet-orbit", "system-synchron", "knuckles-white", "shuriken-in-the-rain", "twelve-levels-of-madness", "kimi-to-game-no-naka-de", "none"] as const;
 const song = (own: string, label: string): Shape => ({ type: "enum", of: [own, ...SONGS.filter((id) => id !== own)], label, hint: "Which song plays, or none." });
 
 /**

@@ -17,8 +17,28 @@ import { STORM_PLACES, type StormPlace } from "./place";
 /** The id the mode's rules go by: not one of the game's own, and not "custom" (which the setup page uses for rules changed by hand). */
 export const HOUSE_MODE = "house-mode";
 
-export const STORM_SONG_IDS = ["one-more-wave", "velvet-orbit", "system-synchron"] as const;
+export const STORM_SONG_IDS = ["one-more-wave", "velvet-orbit", "system-synchron", "knuckles-white", "shuriken-in-the-rain", "twelve-levels-of-madness", "kimi-to-game-no-naka-de"] as const;
 export type StormSongId = (typeof STORM_SONG_IDS)[number];
+/**
+ * The song of each place in the game's own modes: six songs over twelve stages, so each is heard
+ * twice on the way round. "Twelve Levels of Madness" is the sixth stage's (Mikey's ask: far enough in
+ * to be earned, near enough that somebody who plays often gets there), and the twelfth's.
+ */
+export const STAGE_SONG: Record<StormPlace, StormSongId> = {
+  gridlock: "one-more-wave",
+  sewage: "velvet-orbit",
+  dumpster: "knuckles-white",
+  server: "shuriken-in-the-rain",
+  apocalypse: "kimi-to-game-no-naka-de",
+  airport: "twelve-levels-of-madness",
+  crash: "one-more-wave",
+  suburbia: "velvet-orbit",
+  fryer: "knuckles-white",
+  redtape: "shuriken-in-the-rain",
+  casino: "kimi-to-game-no-naka-de",
+  town: "twelve-levels-of-madness",
+  canyon: "one-more-wave",
+};
 /** The moments a sound can be chosen for. */
 export const SOUND_ROLES = ["shot", "kill", "bigKill", "flush", "hit", "pickup", "boss"] as const;
 export type SoundRole = (typeof SOUND_ROLES)[number];
@@ -143,6 +163,15 @@ export function loadStormMode(): Promise<StormMode | null> {
 // The look in force: the mode's while its rules are the ones being played, and the game's own otherwise.
 let look: StormLook = OWN_LOOK;
 export const stormLook = (): StormLook => look;
+/**
+ * The song for this moment of a game: the boss's while it is there, and otherwise the place's. In the
+ * game's own modes each stage has its song (STAGE_SONG); the house's mode has the two it chose, by turns.
+ */
+export function stormSongNow(moment: "canyon" | "town" | "boss" | null, place: StormPlace): StormSongId | null {
+  if (!moment) return null;
+  if (moment === "boss") return look.songs.boss;
+  return look === OWN_LOOK ? STAGE_SONG[place] : look.songs[moment];
+}
 /** Say which rules are being played: call it when a game of Shitstorm starts. */
 export function playingStormRules(rules: { id?: unknown } | null | undefined) {
   look = rules?.id === HOUSE_MODE && current ? current.look : OWN_LOOK;
