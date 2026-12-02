@@ -23,8 +23,8 @@ import { createArcadeScreen, type ArcadePointer } from "./screen";
 import { lookMotion } from "./bulwark-look";
 import { notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
-import { loadStormMode, playingStormRules, stormLook } from "./storm/mode";
-import { stormSong } from "./storm/place";
+import { loadStormMode, playingStormRules, stormLook, stormSongNow } from "./storm/mode";
+import { stormPlace, stormSong } from "./storm/place";
 import NumberTicker from "@open-parlor/ui/zubra-ui/number-ticker.zb";
 
 /** What the server's room says of an arcade game played live (see the server's arcade.ts). */
@@ -429,7 +429,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         const moment = stormSong(view, stormLook().place);
         if (!moment && sung) sample("gameOver", 0.5, { jitter: 0 });
         sung = !!moment;
-        stormMusic(moment ? stormLook().songs[moment] : null);
+        stormMusic(stormSongNow(moment, stormPlace(view.stage, stormLook().place)));
       }
       const me = view.pilots[mySeat] ?? view.pilots[0];
       const market = view.market;

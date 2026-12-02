@@ -124,9 +124,9 @@ const STORM_FOES: readonly [kind: string, label: string, from: number][] = [
   ["well", "Wells", 6],
 ];
 /** The recordings a sound can be taken from (packages/web/src/arcade/storm/assets.ts has the files). */
-const STORM_SOUNDS = ["shoot", "spread", "railgun", "plasma", "explodeSmall", "explodeBoss", "hull", "shieldHit", "emp", "overdrive", "drain", "pickup", "recharge", "start", "comboUp", "fanfare", "lock", "dash", "alarm", "bossRoar", "pause", "gameOver", "flyby"] as const;
+const STORM_SOUNDS = ["shoot", "spread", "railgun", "plasma", "explodeSmall", "explodeBoss", "hull", "shieldHit", "emp", "overdrive", "drain", "pickup", "recharge", "start", "comboUp", "fanfare", "lock", "dash", "alarm", "bossRoar", "pause", "gameOver", "flyby", "auditStamp", "auditShredder", "auditPurge", "auditOverload"] as const;
 const sound = (own: string, label: string, hint: string): Shape => ({ type: "enum", of: [own, ...STORM_SOUNDS.filter((id) => id !== own)], label, hint });
-const SONGS = ["one-more-wave", "velvet-orbit", "system-synchron", "none"] as const;
+const SONGS = ["one-more-wave", "velvet-orbit", "system-synchron", "knuckles-white", "shuriken-in-the-rain", "twelve-levels-of-madness", "kimi-to-game-no-naka-de", "none"] as const;
 const song = (own: string, label: string): Shape => ({ type: "enum", of: [own, ...SONGS.filter((id) => id !== own)], label, hint: "Which song plays, or none." });
 
 /**
@@ -191,20 +191,26 @@ const SKYFIRE: Shape = {
       fields: {
         place: {
           type: "enum",
-          of: ["both", "gridlock", "sewage", "dumpster", "server", "apocalypse", "canyon", "town"],
+          of: ["both", "gridlock", "sewage", "dumpster", "server", "apocalypse", "airport", "crash", "suburbia", "fryer", "redtape", "casino", "canyon", "town"],
           control: "cards",
           fallback: "both",
           label: "Where it is flown",
           hint: "The picture behind the game.",
           cards: [
-            { id: "both", title: "The five stages", detail: "Each in turn, changing every five waves, and round again." },
+            { id: "both", title: "All twelve stages", detail: "Each in turn, changing every five waves, and round again." },
             { id: "gridlock", title: "Monday Morning Gridlock", detail: "Stage 1: over the motorway at rush hour, all the way through." },
             { id: "sewage", title: "Sewage & Skyline", detail: "Stage 2: over the storm drains in a green thunderstorm." },
             { id: "dumpster", title: "Dumpster Fire Canyon", detail: "Stage 3: over burning scrap and molten trenches." },
             { id: "server", title: "Server Meltdown", detail: "Stage 4: over a motherboard that is overheating." },
             { id: "apocalypse", title: "Category 5 Apocalypse", detail: "Stage 5: over torn-up road hanging in the storm." },
+            { id: "airport", title: "Final Boarding Call", detail: "Stage 6: over the runways of a wrecked airport." },
+            { id: "crash", title: "Market Crash", detail: "Stage 7: over cracked coins and falling charts." },
+            { id: "suburbia", title: "HOA Violation", detail: "Stage 8: over the lawns and hedges of the suburbs." },
+            { id: "fryer", title: "Deep Fried Inferno", detail: "Stage 9: over a car park flooded with fryer oil." },
+            { id: "redtape", title: "Red Tape Vortex", detail: "Stage 10: over marble offices coming apart round a vortex." },
+            { id: "casino", title: "The House Always Wins", detail: "Stage 11: over the card tables." },
             { id: "canyon", title: "The canyon", detail: "The game's first place: a floor going away to a sunset." },
-            { id: "town", title: "The town at night", detail: "Over the rooftops in the storm, all the way through." },
+            { id: "town", title: "Where It All Began", detail: "Stage 12: the town at night the game began with. In the game's own modes this is the stage that isn't meant to be beaten." },
           ],
         },
         bullets: {
