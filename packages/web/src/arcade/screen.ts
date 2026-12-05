@@ -3,11 +3,13 @@
 // like. It also keeps what is only for show and never part of the game: the stars going by, the
 // sparks and rings of an explosion, the words that float up from a pickup, the shake of a hit. Those
 // come from the view's events, one tick's worth at a time.
+import { siegeGround } from "./tower/ground";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
 import { paintRoad } from "./road";
 import { blip, crash, notes, loadSamples, sample } from "./sounds";
 import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
+import { TOWER_SOUNDS, type TowerSound } from "./tower/sounds";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook, type SoundRole } from "./storm/mode";
@@ -109,6 +111,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   let run = 0;
   let runLeft = 0;
   const storm = game === "skyfire";
+  /** Tower of Ryan: some of the storm's recordings, for its own moments (tower/sounds.ts). */
+  const tower = game === "bulwark";
   // The storm's recorded sounds and its canyon are fetched when a game of it is opened.
   let canyon: CanyonBackdrop | null = null;
   let canyonRun = 0;
@@ -136,6 +140,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     }
     return image.complete && image.naturalWidth ? image : null;
   };
+  if (tower) loadSamples(TOWER_SOUNDS);
   if (storm) {
     loadSamples(STORM_SOUNDS);
     canyon = canyonBackdrop();
@@ -156,6 +161,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   const sfx = (name: StormSound, vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
   /** The recording for a moment: the game's own, unless the mode being played chose another. */
   const voice = (role: SoundRole, own: StormSound): StormSound => stormLook().sounds[role] ?? own;
+  /** A recorded sound of Tower of Ryan's. False when it isn't that game, or the sound isn't ready: make it the old way. */
+  const tsfx = (name: TowerSound, vol: number, how?: Parameters<typeof sample>[2]) => tower && sample(name, vol, how);
   /** Where on the screen something is, for which ear hears it: -0.6 at the left edge to 0.6 at the right. */
   const side = (x: number) => Math.max(-0.6, Math.min(0.6, ((x / FW) * 2 - 1) * 0.6));
 
@@ -342,7 +349,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   let ground: HTMLCanvasElement | null = null;
   let groundKey = "";
   function groundFor(build: NonNullable<ArcadeView["build"]>) {
-    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}`;
+    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",") ?? ""}`;
     if (ground && key === groundKey) return ground;
     groundKey = key;
     ground = document.createElement("canvas");
@@ -370,6 +377,15 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       stone: "#6e5a40",
       grass: "#2f6a38",
     });
+    // Road the waves laid (Tower of Ryan's Siege): packed dirt, a square at a time.
+    for (const cell of siegeGround(build).laid) {
+      const x = (cell % build.cols) * build.cell;
+      const y = Math.floor(cell / build.cols) * build.cell;
+      g.fillStyle = "#5b4a33";
+      g.fillRect(x + 20, y + 20, build.cell - 40, build.cell - 40);
+      g.fillStyle = "#b39a70";
+      g.fillRect(x + 50, y + 50, build.cell - 100, build.cell - 100);
+    }
     return ground;
   }
 
@@ -766,15 +782,16 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           // A game that builds: shots go from a tower to what it hit.
           case "shot":
             beam(e, "line", 5);
-            if (!quiet) blip(880, 0.025, "square", 0.006, -300);
+            // Darts fire all the time: short, quiet, never more than about sixteen a second.
+            if (!quiet && !tsfx("shoot", 0.06, { hold: 0.07, gap: 0.06, cut: 4000, voices: 3, pan: side(e.x) })) blip(880, 0.025, "square", 0.006, -300);
             break;
           case "snipe":
             beam(e, "line", 12);
-            if (!quiet) blip(240, 0.14, "sawtooth", 0.035, -150);
+            if (!quiet && !tsfx("railgun", 0.2, { gap: 0.15, pan: side(e.x) })) blip(240, 0.14, "sawtooth", 0.035, -150);
             break;
           case "zap":
             beam(e, "bolt", 7);
-            if (!quiet) blip(1500, 0.05, "sawtooth", 0.008, 600);
+            if (!quiet && !tsfx("drain", 0.1, { rate: 1.4, hold: 0.18, gap: 0.08, voices: 2, pan: side(e.x) })) blip(1500, 0.05, "sawtooth", 0.008, 600);
             break;
           case "shell":
             beam(e, "lob", 9, e.amount ?? 500);
@@ -782,34 +799,63 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               ring(e.to[0], e.to[1], 60, (e.amount ?? 500) / 9, 9, "#ffb347");
               burst(e.to[0], e.to[1], 7, "#ffb347", 60, 16);
             } else if (e.to) shake = Math.max(shake, 8);
-            if (!quiet) crash(0.22, 0.06);
+            if (!quiet && !tsfx("plasma", 0.18, { gap: 0.1, voices: 3, pan: side(e.x) })) crash(0.22, 0.06);
             break;
           case "frost":
             if (rings.length < 60) ring(e.x, e.y, 80, (e.amount ?? 1000) / 14, 14, "#8fe9ff");
+            if (!quiet) tsfx("recharge", 0.06, { rate: 1.3, hold: 0.3, gap: 0.4, voices: 1, pan: side(e.x) });
             break;
           case "pop":
             if (!bang(e.x, e.y, 0.62)) burst(e.x, e.y, 6, toneOf(e.tone), 55, 16);
-            if (!quiet) blip(520, 0.05, "triangle", 0.02, -200);
+            if (!quiet && !tsfx("explodeSmall", 0.16, { jitter: 0.14, gap: 0.035, voices: 4, pan: side(e.x) })) blip(520, 0.05, "triangle", 0.02, -200);
             break;
           case "leak":
             bang(e.x, e.y, 0.85);
             flash = Math.max(flash, 0.35);
             shake = Math.max(shake, 12);
-            if (!quiet) blip(160, 0.35, "sawtooth", 0.08, -80);
+            if (!quiet && !tsfx("hull", 0.5, { jitter: 0 })) blip(160, 0.35, "sawtooth", 0.08, -80);
             break;
           case "built":
           case "upgraded":
             ring(e.x, e.y, 60, 30, 12, toneOf(e.tone));
-            if (!quiet) notes(e.kind === "built" ? [440, 660] : [520, 780, 1040], 60, 0.09);
+            if (!quiet && !tsfx(e.kind === "built" ? "start" : "comboUp", 0.35, { jitter: 0 })) notes(e.kind === "built" ? [440, 660] : [520, 780, 1040], 60, 0.09);
             break;
           case "sold":
-            if (!quiet) notes([660, 440], 60, 0.09);
+            if (!quiet && !tsfx("pickup", 0.35, { rate: 0.85, jitter: 0 })) notes([660, 440], 60, 0.09);
             break;
           case "nope":
-            if (!quiet && e.seat === me) blip(140, 0.12, "square", 0.04);
+            if (!quiet && e.seat === me && !tsfx("lock", 0.18, { jitter: 0 })) blip(140, 0.12, "square", 0.04);
             break;
           case "wave":
-            if (!quiet) notes([330, 330, 440], 120, 0.12);
+            // A boss every tenth wave: the siren for that one.
+            if (!quiet && !tsfx((e.amount ?? 0) % 10 === 0 ? "bossRoar" : "alarm", (e.amount ?? 0) % 10 === 0 ? 0.5 : 0.3, { jitter: 0 })) notes([330, 330, 440], 120, 0.12);
+            break;
+          case "over":
+            if (!quiet) tsfx("gameOver", 0.5, { jitter: 0 });
+            break;
+          // Tower of Ryan's Siege: towers hit and knocked down, and road laid.
+          case "struck":
+            if (e.to) burst(e.to[0], e.to[1], 5, "#ffd9a0", 60, 14);
+            if (!quiet && !tsfx("shieldHit", 0.28, { rate: 0.8, gap: 0.1, pan: side(e.x) })) blip(200, 0.08, "square", 0.03, -80);
+            break;
+          case "tower-down":
+            bang(e.x, e.y, 0.9);
+            burst(e.x, e.y, 24, toneOf(e.tone), 110, 30);
+            ring(e.x, e.y, 120, 50, 18, "#ffd9a0");
+            shake = Math.max(shake, 14);
+            if (!quiet) {
+              const played = tsfx("hull", 0.45, { jitter: 0 });
+              tsfx("explodeSmall", 0.4, { rate: 0.7, jitter: 0 });
+              if (!played) crash(0.5, 0.14);
+            }
+            break;
+          case "roadworks":
+            if (rings.length < 60) ring(e.x, e.y, 60, 20, 18, "#cdb48a");
+            if (!quiet && !tsfx("lock", 0.14, { rate: 0.7, gap: 0.3, pan: side(e.x) })) blip(330, 0.1, "triangle", 0.02, -60);
+            break;
+          case "laid":
+            burst(e.x, e.y, 10, "#cdb48a", 70, 18);
+            if (!quiet && !tsfx("auditStamp", 0.3, { jitter: 0.05, pan: side(e.x) })) crash(0.12, 0.05);
             break;
           // A game with a market: taps, purchases, and the golden chip.
           case "tap":
@@ -841,14 +887,14 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           case "send":
           case "pay":
           case "interest":
-            if (!quiet) blip(990, 0.08, "triangle", 0.04);
+            if (!quiet && !tsfx(e.kind === "send" ? "dash" : e.kind === "pay" ? "fanfare" : "pickup", e.kind === "pay" ? 0.4 : 0.28, { jitter: 0, rate: e.kind === "interest" ? 1.2 : 1 })) blip(990, 0.08, "triangle", 0.04);
             break;
         }
         // Someone else's refusal is theirs to read.
         if (e.kind === "nope" && e.seat !== me) continue;
         if (e.text && words.length < 40 && e.kind !== "boom" && e.kind !== "hazard" && e.kind !== "boss-pose") {
           const big = e.kind === "perfect" || e.kind === "extend" || e.kind === "medal-lost";
-          const colour = e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" ? "#ffd166" : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" ? "#ff8a8a" : "#ffffff";
+          const colour = e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" ? "#ffd166" : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" || e.kind === "tower-down" ? "#ff8a8a" : "#ffffff";
           const slow = big || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "nope" || e.kind === "frenzy" || e.kind === "lucky" || e.kind === "cashout";
           words.push({ x: e.x, y: e.y, text: says(e.text), life: slow ? 110 : 46, max: slow ? 110 : 46, big, colour });
         }
@@ -908,7 +954,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       for (const t of view.things) {
         if (t.health === undefined || t.health >= 1000) continue;
         const foe = t.kind.startsWith("foe:");
-        if ((!foe && !t.kind.startsWith("creep:")) || t.kind.endsWith(":boss")) continue;
+        if ((!foe && !t.kind.startsWith("creep:") && !t.kind.startsWith("tower:")) || t.kind.endsWith(":boss")) continue;
         const [x, y] = project(t.x, t.y - (foe ? t.r : 0), foe ? 300 : t.kind === "creep:flyer" ? 900 : t.r * 3);
         const w = Math.max(170, t.r * 1.7);
         ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -944,6 +990,16 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         ctx.setTransform(1, 0, 0, 1, sx, sy);
         ctx.drawImage(groundFor(build), 0, 0);
         ctx.setTransform(scale, 0, 0, scale, sx, sy);
+        // Road being laid: a square marked out, its edge crawling.
+        for (const cell of siegeGround(build).works) {
+          ctx.save();
+          ctx.setLineDash([60, 40]);
+          ctx.lineDashOffset = frozen() ? 0 : -frame * 3;
+          ctx.strokeStyle = "#cdb48a";
+          ctx.lineWidth = 22;
+          ctx.strokeRect((cell % build.cols) * build.cell + 40, Math.floor(cell / build.cols) * build.cell + 40, build.cell - 80, build.cell - 80);
+          ctx.restore();
+        }
         if (pointer?.cell) {
           const [col, row] = pointer.cell;
           const x = col * build.cell + build.cell / 2;
@@ -1311,6 +1367,13 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           // A pip for each level, in the colour of whoever built it.
           ctx.fillStyle = toneOf(TONES_BY_SEAT[(t.seat ?? 0) % TONES_BY_SEAT.length]);
           for (let i = 0; i < (t.level ?? 1); i++) ctx.fillRect(t.x - 160 + i * 70, t.y + 140, 50, 34);
+          // Hurt (Tower of Ryan's Siege): what is left of it, over it.
+          if (t.health !== undefined && t.health < 1000) {
+            ctx.fillStyle = "rgba(0,0,0,0.55)";
+            ctx.fillRect(t.x - 180, t.y - 260, 360, 32);
+            ctx.fillStyle = t.health > 500 ? "#5ee6a0" : t.health > 250 ? "#ffd166" : "#ff5a6e";
+            ctx.fillRect(t.x - 180, t.y - 260, (360 * t.health) / 1000, 32);
+          }
         } else if (t.kind.startsWith("creep:")) {
           const kind = t.kind.slice(6);
           const tint = t.mark === "slowed" ? "#8fe9ff" : colour;
