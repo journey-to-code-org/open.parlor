@@ -626,8 +626,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     if (build && pick === null && !chosen) setPick(build.shop[0]?.key ?? null);
   }, [build === null]);
 
-  // Paused, the storm's music waits too.
+  // Paused, the storm's music waits too. Tower of Ryan has the same recording for it (tower/sounds.ts).
   useEffect(() => {
+    if (id === "bulwark" && paused) sample("pause", 0.35, { jitter: 0 });
     if (id !== "skyfire") return;
     holdStormMusic(paused);
     if (paused) sample("pause", 0.35, { jitter: 0 });

@@ -10,6 +10,7 @@
 // field's y). The camera is tipped back from straight overhead and set so that the whole field is
 // in the picture; `pick` and `project` turn a spot of the canvas into a spot of the field and back,
 // which is all the table needs to know about it.
+import { siegeGround } from "./tower/ground";
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -781,6 +782,15 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         bulwarkLook().roadBend,
         { shoulder: "#4d3c27", dirt: "#b99a6b", crown: "#c9ac7c", rut: "rgba(77,60,39,0.45)", stone: "#6e5a40", grass: "#2f6a33" },
       );
+      // Road the waves laid (Tower of Ryan's Siege): packed dirt, a square at a time.
+      for (const cell of siegeGround(build).laid) {
+        const x = (cell % build.cols) * px;
+        const y = Math.floor(cell / build.cols) * px;
+        g.fillStyle = "#4d3c27";
+        g.fillRect(x + 6, y + 6, px - 12, px - 12);
+        g.fillStyle = "#b99a6b";
+        g.fillRect(x + 14, y + 14, px - 28, px - 28);
+      }
     });
     const board = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map, roughness: 1 }));
     board.receiveShadow = true;
@@ -953,13 +963,22 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           case "sold":
             fx.burst(x, 0.2, z, 10, "#ffd166", 0.035, 20, 0.04);
             break;
+          // Tower of Ryan's Siege: a tower knocked down, and road laid.
+          case "tower-down":
+            if (!bang(x, 0.2, z, 0.9)) fx.burst(x, 0.2, z, 24, colour, 0.05, 30, 0.05);
+            fx.burst(x, 0.1, z, 12, "#5b4a33", 0.04, 26, 0.05);
+            shaking = Math.max(shaking, 0.05);
+            break;
+          case "laid":
+            fx.burst(x, 0.05, z, 10, "#b99a6b", 0.03, 18, 0.04);
+            break;
         }
       }
     },
     show({ view, frame, pointer, still }) {
       const build = view.build;
       if (!build) return;
-      const key = `${build.cols}x${build.rows}:${bulwarkLook().roadBend}:${build.closed.join(",")}`;
+      const key = `${build.cols}x${build.rows}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",") ?? ""}`;
       if (key !== landKey) {
         landKey = key;
         buildLand(build);
