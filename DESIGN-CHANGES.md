@@ -46,7 +46,7 @@ This is the screen half. The game half (Siege mode, enemies that smash towers, r
 - **Laid road** is painted as packed dirt squares, on the flat board and on the 3-D one. **Road being laid** has a crawling outline on the flat board.
 - **A hurt tower** shows a health bar on both boards.
 - **A tower knocked down** gets a burst on both boards. It is gone from the view, so both boards drop it as they drop a sold tower.
-- The new view fields (`build.laid`, `build.works`) are read through `arcade/tower/ground.ts`. The screen then builds against the published `@journey-to-code/games` 0.1.46 as well as the new 0.1.48. **The dependency range was not raised**: 0.1.48 is not on npm yet, and raising it would break `npm ci`. Until it is published and the range and lockfile updated, Siege is not offered here, because the installed games package has no such mode.
+- The new view fields (`build.laid`, `build.works`) are read through `arcade/tower/ground.ts`. The screen then builds against the published `@journey-to-code/games` 0.1.46 as well as the new 0.1.48. The range is now `^0.1.48` in web and server (raised once 0.1.48 was published), so Siege is offered here.
 
 ## Not verified
 
