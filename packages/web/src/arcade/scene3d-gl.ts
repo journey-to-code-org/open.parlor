@@ -79,6 +79,8 @@ import { outlineBuildable, paintLaidRoad, paintRoads, reachOut, roadLines, wallS
 import { toneOf } from "./screen";
 
 const K = 0.001;
+/** Tower of Ryan's grass, board and land round about alike. */
+const TURF = "#37733a";
 /** How far past the field's top and bottom edges Tower of Ryan's roads are painted (field units). */
 const REACH_OUT = 1500;
 const UP = new Vector3(0, 1, 0);
@@ -1089,15 +1091,38 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     // (FW and FH are the field in scene units here; the texture is painted in field units × s.)
     const tw = Math.round((FW / K) * s);
     const th = Math.round((FH / K) * s);
-    const map = canvasTexture(tw, th, (g, noise) => {
-      g.fillStyle = "#3f7d3c";
-      g.fillRect(0, 0, tw, th);
-      for (let i = 0; i < 9000; i++) {
+    /**
+     * Turf, the same wherever it is laid: the board, the ground past its edges, and the land round
+     * about, so none of it shows as a patch. One base colour, flecks of grass the same size on the
+     * ground whatever the texture's resolution (`perUnit`: its pixels to a scene unit), and soft light
+     * and dark patches a couple of hexes across.
+     */
+    const turf = (g: CanvasRenderingContext2D, w: number, h: number, noise: () => number, perUnit: number) => {
+      const z = perUnit / 250;
+      g.fillStyle = TURF;
+      g.fillRect(0, 0, w, h);
+      const patches = Math.round((w * h) / (perUnit * perUnit) * 1.6);
+      for (let i = 0; i < patches; i++) {
+        const x = noise() * w;
+        const y = noise() * h;
+        const r = (0.35 + noise() * 0.6) * perUnit;
+        const glow = g.createRadialGradient(x, y, 0, x, y, r);
+        const light = noise() < 0.5;
+        glow.addColorStop(0, light ? "rgba(92,150,80,0.22)" : "rgba(30,72,36,0.22)");
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = glow;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      const flecks = Math.round(w * h * 0.0031);
+      for (let i = 0; i < flecks; i++) {
         g.globalAlpha = 0.2 + noise() * 0.25;
-        g.fillStyle = noise() < 0.5 ? "#356f35" : "#4f9146";
-        g.fillRect(noise() * tw, noise() * th, 2, 3 + noise() * 4);
+        g.fillStyle = noise() < 0.5 ? "#2e6430" : "#4f9146";
+        g.fillRect(noise() * w, noise() * h, Math.max(1, 2 * z), Math.max(1.5, (3 + noise() * 4) * z));
       }
       g.globalAlpha = 1;
+    };
+    const map = canvasTexture(tw, th, (g, noise) => {
+      turf(g, tw, th, noise, s / K);
       const scaled = (pts: [number, number][]) => pts.map(([x, y]) => [x * s, y * s] as [number, number]);
       const zones = (build as { zones?: number[] }).zones;
       const lanes = (build as { lanes?: number[] }).lanes;
@@ -1173,18 +1198,11 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     const board = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map, roughness: 1 }));
     board.receiveShadow = true;
     put(land, board, FW / 2, 0, FH / 2);
-    // The table it stands on: darker turf running off under the edge of the picture.
-    const grass = canvasTexture(128, 128, (g, noise) => {
-      g.fillStyle = "#2f6a33";
-      g.fillRect(0, 0, 128, 128);
-      for (let i = 0; i < 900; i++) {
-        g.globalAlpha = 0.3;
-        g.fillStyle = noise() < 0.5 ? "#28592c" : "#3b7c3c";
-        g.fillRect(noise() * 128, noise() * 128, 2, 4);
-      }
-    });
+    // The land it stands on, running off under the edge of the picture: the very same turf, tiled.
+    const tiles = 29;
+    const grass = canvasTexture(512, 512, (g, noise) => turf(g, 512, 512, noise, (512 * tiles) / 60), 5);
     grass.wrapS = grass.wrapT = RepeatWrapping;
-    grass.repeat.set(30, 30);
+    grass.repeat.set(tiles, tiles);
     const outer = new Mesh(new PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: grass, roughness: 1 }));
     outer.receiveShadow = true;
     put(land, outer, FW / 2, -0.012, FH / 2);
@@ -1216,14 +1234,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       const strip = (from: number, to: number) => {
         const sh = Math.round((to - from) * s);
         const tex = canvasTexture(tw, sh, (g, noise) => {
-          g.fillStyle = "#3f7d3c";
-          g.fillRect(0, 0, tw, sh);
-          for (let i = 0; i < 2500; i++) {
-            g.globalAlpha = 0.2 + noise() * 0.25;
-            g.fillStyle = noise() < 0.5 ? "#356f35" : "#4f9146";
-            g.fillRect(noise() * tw, noise() * sh, 2, 3 + noise() * 4);
-          }
-          g.globalAlpha = 1;
+          turf(g, tw, sh, noise, s / K);
           g.translate(0, -from * s);
           paintRoads(
             g,

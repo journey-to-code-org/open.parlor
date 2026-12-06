@@ -29,6 +29,16 @@ Asked for, after a first try with kerbs: no hard joins between the road and the 
   - The flat board draws the runs from above, a row thicker at level 2 and a coping at level 3. The 3-D board lays its stones again whenever its shape changes, for example when a wall beside it is built or sold.
   - Tests check the joins and the line-up on a real field.
 
+### One turf, board and land alike (3-D)
+
+Asked for: the board's grass and the grass round it met at a hard edge. It did: the board was a lighter green (#3f7d3c, flecked finely) on darker land (#2f6a33, flecked coarsely, tiled small), so it showed as a bright rectangle. Now the board, the ground past its top and bottom edges, and the land round about are painted by one `turf`:
+
+- the same base colour (`TURF`);
+- flecks of grass the same size on the ground whatever each texture's resolution;
+- soft light and dark patches a couple of hexes across.
+
+The land's texture is tiled so its pixels to a scene unit match the board's. Measured in a render, the land beside the board and the board's own edge now come out the same colour. What still darkens the ground down the left is the trees' shade, under a sun from that side.
+
 ### Where roads meet the caves, and where they are laid or tunnelled
 
 Asked for: better graphics where the caves meet the roads, and where roads are built or tunnelled.
