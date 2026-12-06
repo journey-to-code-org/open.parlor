@@ -29,6 +29,22 @@ Asked for, after a first try with kerbs: no hard joins between the road and the 
   - The flat board draws the runs from above, a row thicker at level 2 and a coping at level 3. The 3-D board lays its stones again whenever its shape changes, for example when a wall beside it is built or sold.
   - Tests check the joins and the line-up on a real field.
 
+### Laid road, tunnels and roadworks, drawn again
+
+Asked for: "the graphics for the saboteur roads and what not are very poorly done." They were:
+- laid road was a fat, pale cross of round-ended ribbons painted over the road, so it read as a spill, not a road;
+- a tunnel was a brown disc;
+- a saboteur underground was a blob.
+
+- **Laid road is a side road, freshly dug** (`paintLaidRoad`):
+  - as wide as the road, in darker earth than its cobbles, with wheel ruts and clods of spoil along both edges;
+  - painted *under* the road, so where they meet the road runs on unbroken and the new one comes in as a side road does.
+- **Tunnels:**
+  - **Pits** (`paintPit`): where a saboteur goes down or comes up there's a pit, dark going down, with a ragged rim of broken earth and the spoil heaped to one side, fading after 20 seconds.
+  - **Mole runs** (`paintMoleRun`): while it is underground the earth heaves over it, cracked, and behind it runs a raised ridge of cracked earth along the line it went, as a mole leaves, fading 15 seconds after it comes up. The screen keeps the line from where it draws the saboteur each frame. The old dotted line from hole to hole is gone, since the ridge shows the way it really went.
+  - **3-D:** the pits are a dark hole, a rim of broken lumps and a heap of spoil. The ridge is a line of low lumps laid behind it as it goes, sinking away.
+- **Roadworks:** besides the stakes and their flags, a line strung between them, a trench begun down the middle and a heap of spoil beside it, on both boards.
+
 ### Painting the ground again only where it changed, and what the 3-D board leaked
 
 - **What it was doing:** every hex of road the waves laid rebuilt the 3-D board's whole land:

@@ -244,10 +244,11 @@ export interface RoadGrid {
 }
 
 /**
- * Road the waves laid (Tower of Ryan's Siege and Wild), so it reads as a branch of the road: smooth
- * ribbons of fresh earth from the middle of each laid hex to the middle of every road or laid hex
- * beside it, layer by layer with round ends, so they run together like the road does and never show
- * the hex they stand on. `half`: the road's half width; `k` scales field units to the canvas.
+ * Road the waves laid (Tower of Ryan's Siege and Wild): a side road, freshly dug. As wide as the
+ * road, in darker earth than its cobbles, with wheel ruts and clods of spoil along its edges. Each
+ * stretch runs from the middle of a laid hex to the middle of a road or laid hex beside it; painted
+ * under the road (call it before `paintRoads`), so where it meets the road the road runs on over it
+ * and the new one comes in as a side road does. `half`: the road's half width; `k` scales.
  */
 export function paintLaidRoad(g: CanvasRenderingContext2D, laid: readonly number[], isRoad: (cell: number) => boolean, grid: RoadGrid, half: number, k = 1): void {
   const own = new Set(laid);
@@ -257,41 +258,148 @@ export function paintLaidRoad(g: CanvasRenderingContext2D, laid: readonly number
     let any = false;
     for (const n of grid.across(cell)) {
       if (n < 0 || !(isRoad(n) || (own.has(n) && n > cell))) continue;
-      const to = grid.centre(n);
-      runs.push([from, to]);
+      runs.push([from, grid.centre(n)]);
       any = true;
     }
     if (!any) runs.push([from, from]);
   }
-  const layers: [number, string][] = [
-    [1.14, "#5b4a33"],
-    [0.9, "#b39a70"],
-    [0.46, "#c9ae80"],
-  ];
   g.lineCap = "round";
   g.lineJoin = "round";
-  for (const [width, colour] of layers) {
+  const stroke = (width: number, colour: string, dash: number[] = []) => {
     g.strokeStyle = colour;
-    g.lineWidth = half * 2 * width * k;
+    g.lineWidth = width * k;
+    g.setLineDash(dash.map((d) => d * k));
     for (const [[ax, ay], [bx, by]] of runs) {
       g.beginPath();
       g.moveTo(ax * k, ay * k);
       g.lineTo(bx * k, by * k);
       g.stroke();
     }
-  }
-  // Tamped: a few darker marks on each, the same for a hex every time.
-  g.fillStyle = "rgba(91,74,51,0.35)";
-  for (const cell of laid) {
-    const [cx, cy] = grid.centre(cell);
-    for (let i = 0; i < 4; i++) {
-      const a = ((cell * 37 + i * 71) % 360) * (Math.PI / 180);
-      const r = ((cell * 13 + i * 29) % 100) / 100;
+    g.setLineDash([]);
+  };
+  stroke(half * 2.24, "#3b2e20");
+  stroke(half * 1.8, "#6f5236");
+  stroke(half * 0.9, "rgba(140,106,70,0.55)");
+  // Wheel ruts, a little in from each edge.
+  g.strokeStyle = "rgba(40,30,20,0.55)";
+  g.lineWidth = Math.max(1, half * 0.07 * k);
+  for (const [[ax, ay], [bx, by]] of runs) {
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 1) continue;
+    const nx = -(by - ay) / len;
+    const ny = (bx - ax) / len;
+    for (const side of [-0.42, 0.42]) {
       g.beginPath();
-      g.ellipse((cx + Math.cos(a) * r * half * 0.6) * k, (cy + Math.sin(a) * r * half * 0.6) * k, 26 * k, 14 * k, a, 0, Math.PI * 2);
-      g.fill();
+      g.moveTo((ax + nx * half * side) * k, (ay + ny * half * side) * k);
+      g.lineTo((bx + nx * half * side) * k, (by + ny * half * side) * k);
+      g.stroke();
     }
   }
+  // Clods of spoil thrown up along both edges, the same for a stretch every time.
+  runs.forEach(([[ax, ay], [bx, by]], i) => {
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 1) return;
+    const nx = -(by - ay) / len;
+    const ny = (bx - ax) / len;
+    for (let j = 0; j < 7; j++) {
+      const t = ((i * 37 + j * 53) % 100) / 100;
+      const side = j % 2 ? 1 : -1;
+      const out = half * (1.05 + ((i + j * 7) % 5) * 0.05);
+      const x = ax + (bx - ax) * t + nx * out * side;
+      const y = ay + (by - ay) * t + ny * out * side;
+      const r = half * (0.1 + ((i * 3 + j) % 4) * 0.03);
+      g.fillStyle = j % 3 ? "#5b4630" : "#8a6a44";
+      g.beginPath();
+      g.ellipse(x * k, y * k, r * k, r * 0.7 * k, (i + j) * 0.7, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+}
+
+/**
+ * Where a saboteur went down or came up (Tower of Ryan's Wild): a pit with a ragged rim and the earth
+ * it threw out heaped on one side. `fade` 0 to 1; `k` scales; `size`: the pit's radius in field units.
+ */
+export function paintPit(g: CanvasRenderingContext2D, x: number, y: number, fade: number, seed: number, k = 1, size = 110): void {
+  const X = x * k;
+  const Y = y * k;
+  const r = size * k;
+  g.save();
+  g.globalAlpha = Math.max(0, Math.min(1, fade));
+  // The heap of spoil, off to one side.
+  const a = (seed % 6) * (Math.PI / 3);
+  const [hx, hy] = [X + Math.cos(a) * r * 1.5, Y + Math.sin(a) * r * 1.5];
+  for (let i = 0; i < 5; i++) {
+    g.fillStyle = i % 2 ? "#6f5236" : "#8a6a44";
+    g.beginPath();
+    g.ellipse(hx + Math.cos(i * 2.1) * r * 0.35, hy + Math.sin(i * 2.1) * r * 0.25, r * (0.55 - i * 0.06), r * (0.4 - i * 0.04), a, 0, Math.PI * 2);
+    g.fill();
+  }
+  // A ragged rim of broken earth, and the dark going down.
+  g.fillStyle = "#5b4630";
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const t = (i / 10) * Math.PI * 2;
+    const rr = r * (1.25 + (((seed + i * 7) % 5) - 2) * 0.06);
+    i ? g.lineTo(X + Math.cos(t) * rr, Y + Math.sin(t) * rr * 0.8) : g.moveTo(X + Math.cos(t) * rr, Y + Math.sin(t) * rr * 0.8);
+  }
+  g.closePath();
+  g.fill();
+  const deep = g.createRadialGradient(X, Y + r * 0.1, r * 0.1, X, Y, r);
+  deep.addColorStop(0, "#050302");
+  deep.addColorStop(1, "#2a1d12");
+  g.fillStyle = deep;
+  g.beginPath();
+  g.ellipse(X, Y, r * 0.9, r * 0.68, 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+
+/**
+ * A saboteur's way underground (Wild): a raised ridge of cracked earth along the line it went, as a
+ * mole leaves, fading. `pts`: the line, in field units; `fade` 0 to 1; `k` scales.
+ */
+export function paintMoleRun(g: CanvasRenderingContext2D, pts: readonly (readonly [number, number])[], fade: number, k = 1): void {
+  if (pts.length < 2) return;
+  g.save();
+  g.globalAlpha = Math.max(0, Math.min(1, fade));
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  const line = () => {
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+  };
+  line();
+  g.strokeStyle = "rgba(60,44,28,0.75)";
+  g.lineWidth = 70 * k;
+  g.stroke();
+  line();
+  g.strokeStyle = "rgba(138,106,68,0.85)";
+  g.lineWidth = 44 * k;
+  g.stroke();
+  // Cracks across the top of it.
+  g.strokeStyle = "rgba(40,28,16,0.8)";
+  g.lineWidth = 5 * k;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1]!;
+    const [bx, by] = pts[i]!;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 1) continue;
+    const nx = -(by - ay) / len;
+    const ny = (bx - ax) / len;
+    for (let s = 0; s < len; s += 60) {
+      const t = s / len;
+      const cx = ax + (bx - ax) * t;
+      const cy = ay + (by - ay) * t;
+      const w = 18 + ((i * 13 + s) % 3) * 6;
+      g.beginPath();
+      g.moveTo((cx - nx * w) * k, (cy - ny * w) * k);
+      g.lineTo((cx + (bx - ax) / len * 10) * k, (cy + (by - ay) / len * 10) * k);
+      g.lineTo((cx + nx * w) * k, (cy + ny * w) * k);
+      g.stroke();
+    }
+  }
+  g.restore();
 }
 
 /**

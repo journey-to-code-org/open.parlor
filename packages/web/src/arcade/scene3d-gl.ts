@@ -1141,7 +1141,12 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   let worksKey = "";
   const holes = new Group();
   scene.add(holes);
-  const holeRim = paint("#7a5a36", 0.95);
+  const holeRim = paint("#6f5236", 0.95);
+  const holeSpoil = paint("#8a6a44", 0.95);
+  // Wild's saboteurs underground: the ridge each leaves (bumps of earth, laid as it goes, sinking away).
+  const moles = new Group();
+  scene.add(moles);
+  const moleLast = new Map<number, [number, number]>();
   const fogged = new Fog("#c8d2dc", 11, 26);
 
   // Where the player is pointing: a frame round the square, and the reach of what stands or would stand there.
@@ -1249,10 +1254,11 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           g.fill();
         }
       }
-      // The road over the stone, smooth (on hexes the buildable ones are outlined over it, below).
-      road();
-      // Road the waves laid (Tower of Ryan's Siege and Wild): new road joined on to the old (see road.ts).
+      // Road the waves laid (Tower of Ryan's Siege and Wild), under the road so the road runs on over
+      // where they meet (see road.ts); then the road over the stone, smooth (on hexes the buildable
+      // ones are outlined over it, below).
       if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid, roadHalf(build.cell, bulwarkLook().roadBend), s);
+      road();
       if (grid.hex) {
         // Every hex that can be built on, outlined over the road where it swings over one.
         const free: number[] = [];
@@ -1483,6 +1489,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       ryan = null;
       landKey = "";
       for (const h of [...holes.children]) scrapModel(h);
+      for (const m of [...moles.children]) m.removeFromParent();
+      moleLast.clear();
       for (const w of [...works.children]) scrap(w);
       worksKey = "";
       scene.fog = null;
@@ -1498,6 +1506,12 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           if (m && !m.userData.shared) m.opacity = left;
         });
         if (h.userData.life <= 0) scrapModel(h);
+      }
+      for (const m of [...moles.children]) {
+        m.userData.life--;
+        const left = Math.min(1, m.userData.life / 180);
+        m.scale.set(left, left * 0.9, left);
+        if (m.userData.life <= 0) m.removeFromParent();
       }
       for (const e of events) {
         const colour = toneOf(e.tone);
@@ -1572,10 +1586,13 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           case "surface": {
             // A hole in the ground, left a while.
             if (holes.children.length < 30) {
+              // A pit: dark going down, a ragged rim of broken earth, and the spoil heaped to one side.
               const hole = new Group();
-              put(hole, new Mesh(new CircleGeometry(0.15, 16).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#7a5a36", transparent: true })), 0, 0.006, 0);
-              put(hole, new Mesh(new CircleGeometry(0.1, 16).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#120a06", transparent: true })), 0, 0.008, 0);
-              for (let k = 0; k < 5; k++) put(hole, orb(0.035, holeRim), Math.cos(k * 1.3) * 0.15, 0.015, Math.sin(k * 1.3) * 0.15);
+              put(hole, new Mesh(new CircleGeometry(0.13, 10).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#5b4630", transparent: true })), 0, 0.006, 0);
+              put(hole, new Mesh(new CircleGeometry(0.085, 14).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#060403", transparent: true })), 0, 0.009, 0);
+              for (let k = 0; k < 8; k++) put(hole, orb(0.026 + (k % 3) * 0.006, holeRim, 1.3, 0.55, 1), Math.cos(k * 0.8) * 0.115, 0.012, Math.sin(k * 0.8) * 0.095);
+              const side = ((Math.round(x * 100) + Math.round(z * 100)) % 6) * (Math.PI / 3);
+              for (let k = 0; k < 4; k++) put(hole, orb(0.05 - k * 0.008, k % 2 ? holeRim : holeSpoil, 1.2, 0.55, 1), Math.cos(side) * 0.2 + Math.cos(k * 2) * 0.03, 0.01 + k * 0.008, Math.sin(side) * 0.2 + Math.sin(k * 2) * 0.03);
               hole.userData.life = 60 * 20;
               put(holes, hole, x, 0, z);
             }
@@ -1767,6 +1784,22 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             if (c.mound) c.mound.visible = under;
           }
           if (under && c.mound) c.mound.scale.set(1, 0.6 + (still ? 0 : Math.abs(Math.sin(frame / 3 + t.id)) * 0.3), 1);
+          if (under) {
+            // The ridge it pushes up as it goes: a bump of cracked earth every so often behind it.
+            const last = moleLast.get(t.id);
+            if (!last || Math.hypot(t.x - last[0], t.y - last[1]) > 70) {
+              moleLast.set(t.id, [t.x, t.y]);
+              if (moles.children.length < 240) {
+                const bump = solid(UNIT_SPHERES[1]!, holeRim, false);
+                bump.scale.set(1, 0.9, 1);
+                const lump = new Group();
+                lump.add(bump);
+                bump.scale.set(0.055, 0.03, 0.055);
+                lump.userData.life = 60 * 15;
+                put(moles, lump, t.x * K, 0.004, t.y * K);
+              }
+            }
+          } else moleLast.delete(t.id);
           // The nemesis: a top hat for every time it got through, and its name.
           const hats = labelOf(t) ? Math.max(1, Math.min(5, t.level ?? 1)) : 0;
           if (hats !== (c.hats ?? 0)) {
@@ -1833,8 +1866,19 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             put(works, stake, px * K, 0, py * K);
           }
           const [cx, cy] = g2.centre(cellNo);
-          const scar = new Mesh(new CircleGeometry(g2.radius * K * 0.7, 6, Math.PI / 2).rotateX(-Math.PI / 2), paint("#8b6a44", 1));
+          const scar = new Mesh(new CircleGeometry(g2.radius * K * 0.7, 6, Math.PI / 2).rotateX(-Math.PI / 2), paint("#6f5236", 1));
           put(works, scar, cx * K, 0.005, cy * K);
+          // A line strung between the stakes, a trench begun down the middle, and the spoil heaped beside it.
+          const corners = g2.corners(cellNo, 40);
+          corners.forEach(([ax, ay], i) => {
+            const [bx, by] = corners[(i + 1) % corners.length]!;
+            const len = Math.hypot(bx - ax, by - ay) * K;
+            const rope = put(works, box(len, 0.004, 0.004, paint("#f2e6c8", 0.9)), ((ax + bx) / 2) * K, 0.11, ((ay + by) / 2) * K);
+            rope.rotation.y = -Math.atan2(by - ay, bx - ax);
+          });
+          const trench = put(works, new Mesh(new CircleGeometry(0.1, 14).rotateX(-Math.PI / 2), paint("#3b2e20", 1)), cx * K, 0.007, cy * K);
+          trench.scale.set(1.6, 1, 0.7);
+          for (let k = 0; k < 3; k++) put(works, orb(0.05 - k * 0.01, k % 2 ? holeRim : holeSpoil, 1.2, 0.6, 1), cx * K + 0.13 + k * 0.02, 0.012 + k * 0.01, cy * K - 0.08);
         }
       }
       // Wild's fog: the far side of the field goes grey.
