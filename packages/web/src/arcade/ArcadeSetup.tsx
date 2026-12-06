@@ -1,7 +1,7 @@
 // The setup screen for an arcade game: the rules, whether computer players join you, how the
 // controls work, your best score, then Play. An arcade game is played against the game itself, so
 // there is no table to open and nobody to name.
-import { arcadeGame, bulwarkDaily, points, type ArcadeGameId, type TableGame } from "@journey-to-code/games";
+import { arcadeGame, points, type ArcadeGameId, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
 import { KitRulesFields, KitRulesSheet } from "../kit/KitRules";
@@ -12,7 +12,7 @@ import { arcadeSays, arcadeTagline } from "./flavour";
 import { loadArcadeBest, loadArcadeCrew, loadArcadeHouse, loadArcadeRules, loadAutofire, loadMyHouses, saveArcadeCrew, saveArcadeHouse, saveArcadeRules, saveAutofire, type ArcadeRules } from "../storage";
 import { boardOf, fetchRuns, type HouseRun } from "./scores";
 import { HOUSE_MODE, loadStormMode, stormMode } from "./storm/mode";
-import { ascensionCleared, ascensionOpen, today } from "./tower/climb";
+import { ascensionCleared, ascensionOpen, dailyRules, today } from "./tower/climb";
 
 interface Props {
   game: ArcadeGameId;
@@ -75,7 +75,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   // Tower of Ryan: the day's run is one more set of rules, everybody's field the same today.
   const day = today();
   const presets: ArcadeRules[] = useMemo(() => {
-    if (id === "bulwark") return [...game.presets, bulwarkDaily(day) as unknown as ArcadeRules];
+    if (id === "bulwark") return [...game.presets, (game.normalize(dailyRules(day)) as ArcadeRules)];
     if (!houseMode) return game.presets;
     const mode = game.normalize(houseMode.rules) as ArcadeRules;
     // A mode that changes the game needs a game that can be changed: one from before that drops what it is told, and the mode would be offered as something it isn't.
@@ -119,7 +119,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
             }}
           />
           {id === "bulwark" && rules.id !== "daily" && (
-            <button type="button" className="secondary arcade-daily" onClick={() => (setRules(bulwarkDaily(day) as unknown as ArcadeRules), setCrew(1))}>
+            <button type="button" className="secondary arcade-daily" onClick={() => (setRules((game.normalize(dailyRules(day)) as ArcadeRules)), setCrew(1))}>
               Today's run · {day}
             </button>
           )}

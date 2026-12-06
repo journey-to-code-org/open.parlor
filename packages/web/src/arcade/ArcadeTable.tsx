@@ -25,6 +25,7 @@ import { lookMotion } from "./bulwark-look";
 import { arcadeAudio, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { createTowerSfx, setTowerVolume, towerVolume } from "./tower/sfx";
 import { clearAscension } from "./tower/climb";
+import { wildBuild, type WildBuild } from "./tower/ground";
 import { roomNamed } from "../room/names";
 
 import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
@@ -105,7 +106,7 @@ interface Hud {
   stage: string;
   lives: number;
   stats: ArcadeView["pilots"][number]["stats"];
-  build: ArcadeBuild | null;
+  build: WildBuild | null;
   market: ArcadeMarket | null;
 }
 interface Ending {
@@ -412,7 +413,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         frame++;
       }
       const view = onRoad(game.view(state));
-      const build = view.build;
+      const build = wildBuild(view.build);
       // Tower of Ryan: a level of ascension cleared (wave 30) is remembered here, and the next one opens.
       if (id === "bulwark") for (const e of view.events) if (e.kind === "cleared" && typeof e.amount === "number") clearAscension(e.amount);
       let pointer: ArcadePointer | undefined;
@@ -479,7 +480,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(key)) e.preventDefault();
       if (down) wake();
       if (down && !e.repeat && over && key === "enter" && !shared) return setRun((n) => n + 1);
-      const build = game.view(state).build;
+      const build = wildBuild(game.view(state).build);
       if (build && down && !e.repeat && !over) {
         // Building by keyboard: a number picks from the shop, U and S are for the tower picked out, Space sends the wave.
         const { chosen: at, pick: picked } = pointing.current;

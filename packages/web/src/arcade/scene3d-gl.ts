@@ -11,7 +11,7 @@
 // in the picture; `pick` and `project` turn a spot of the canvas into a spot of the field and back,
 // which is all the table needs to know about it.
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
-import { siegeGround } from "./tower/ground";
+import { labelOf, siegeGround } from "./tower/ground";
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -1419,7 +1419,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           }
           if (under && c.mound) c.mound.scale.set(1, 0.6 + (still ? 0 : Math.abs(Math.sin(frame / 3 + t.id)) * 0.3), 1);
           // The nemesis: a top hat for every time it got through, and its name.
-          const hats = t.label ? Math.max(1, Math.min(5, t.level ?? 1)) : 0;
+          const hats = labelOf(t) ? Math.max(1, Math.min(5, t.level ?? 1)) : 0;
           if (hats !== (c.hats ?? 0)) {
             for (const old of c.body.children.filter((o) => o.name === "hat")) scrap(old);
             for (let k = 0; k < hats; k++) {
@@ -1432,8 +1432,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             }
             c.hats = hats;
           }
-          if (t.label && !c.tag) {
-            c.tag = nameTag(t.label);
+          if (labelOf(t) && !c.tag) {
+            c.tag = nameTag(labelOf(t)!);
             c.group.add(c.tag);
           }
           if (c.tag) {

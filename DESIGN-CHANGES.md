@@ -37,7 +37,7 @@ The game half is in open.games (its DESIGN-CHANGES.md). This is what the parlor 
 
 - **Checked in headless Chrome:** a Wild field set out with every new creep, tower, combo, the nemesis, Ryan, an offer and mutators, drawn by the real flat and 3-D boards, clear, in fog, and as shared roads with two seats: no errors.
 - **Not checked:** the new table controls (offer row, raid buttons, badges) are typechecked but not clicked in a browser. The sounds pass the sound tests with a fake context but nobody has listened to them.
-- **Release order:** this branch needs `@journey-to-code/games` 0.1.51 published first, then the range and lockfile raised here.
+- **Builds before and after games 0.1.51.** Everything new in the view is read through `tower/ground.ts` (`wildBuild`, `labelOf`), and the daily run's rules are written in `tower/climb.ts` (a test checks they match the game's own), so the parlor builds and typechecks against the published 0.1.50 as well. With 0.1.50 none of it shows; with 0.1.51 all of it does. Raise the range and lockfile once 0.1.51 is out.
 
 
 ## Sounds made as they play, and the hex board (branch `feat/bulwark-hex`, for games 0.1.49)

@@ -3,7 +3,7 @@
 // like. It also keeps what is only for show and never part of the game: the stars going by, the
 // sparks and rings of an explosion, the words that float up from a pickup, the shake of a hit. Those
 // come from the view's events, one tick's worth at a time.
-import { siegeGround } from "./tower/ground";
+import { labelOf, siegeGround } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
@@ -653,9 +653,9 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     ctx.textBaseline = "middle";
     ctx.lineWidth = 22;
     ctx.strokeStyle = "rgba(0,0,0,0.75)";
-    ctx.strokeText(t.label!, t.x, y);
+    ctx.strokeText(labelOf(t)!, t.x, y);
     ctx.fillStyle = "#ff8a8a";
-    ctx.fillText(t.label!, t.x, y);
+    ctx.fillText(labelOf(t)!, t.x, y);
   }
 
   /** The weather of the wave (Wild): fog over everything, or a gold rush glinting at the edges. */
@@ -2054,7 +2054,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.fillStyle = "#3a0d12";
             ctx.fillRect(t.x - r * 0.3, t.y - r * 0.45 + bob / 3, r * 0.6, r * 0.14);
           }
-          if (t.label) drawNemesis(t, frame);
+          if (labelOf(t)) drawNemesis(t, frame);
           if (t.health !== undefined && t.health < 1000 && kind !== "boss" && t.mark !== "under") {
             const w = Math.max(160, t.r * 1.8);
             ctx.fillStyle = "rgba(0,0,0,0.55)";

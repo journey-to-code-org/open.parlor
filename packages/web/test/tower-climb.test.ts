@@ -31,3 +31,13 @@ describe("Tower of Ryan: the day and the climb", () => {
     expect(ascensionCleared()).toBe(3);
   });
 });
+
+describe("Tower of Ryan: the day's rules", () => {
+  it("are the game's own daily rules", async () => {
+    const { bulwarkDaily } = (await import("@journey-to-code/games")) as unknown as { bulwarkDaily?: (day: string) => unknown };
+    const { dailyRules } = await import("../src/arcade/tower/climb");
+    // Against a games package that has them (0.1.51 and on): the same.
+    if (bulwarkDaily) expect(dailyRules("2026-12-06")).toEqual(bulwarkDaily("2026-12-06"));
+    expect(dailyRules("2026-12-06")).toMatchObject({ id: "daily", mode: "wild", day: "2026-12-06" });
+  });
+});

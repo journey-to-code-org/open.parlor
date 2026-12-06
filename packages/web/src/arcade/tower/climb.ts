@@ -31,3 +31,9 @@ export function clearAscension(level: number) {
 
 /** The levels open to play: everything up to one past the highest cleared (level 0 is always open, and so is 1 once 0 is cleared). */
 export const ascensionOpen = (cleared = ascensionCleared()) => Math.max(0, cleared + 1);
+
+/**
+ * The daily run's rules for a day, as the game's own `bulwarkDaily` gives them (games 0.1.51): written
+ * here so the parlor builds against an older games package too, which simply plays them as Standard.
+ */
+export const dailyRules = (day: string) => ({ id: "daily", name: `Daily ${day}`, lives: 20, gold: 300, toughness: 100, interest: true, mode: "wild", ascension: 0, crew: "together", day });
