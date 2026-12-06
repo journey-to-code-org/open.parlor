@@ -2854,6 +2854,19 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 .arcade-btn.item[data-tone="teal"] { border-bottom-color: #3fe0d0; }
 .arcade-btn.item[data-tone="purple"] { border-bottom-color: #b08cff; }
 .arcade-btn.item[data-tone="gold"] { border-bottom-color: #ffd166; }
+.arcade-btn.item[data-tone="red"] { border-bottom-color: #ff6b6b; }
+/* Tower of Ryan's shop has a dozen things in it: it wraps rather than squeezing them unreadable. */
+.arcade-shop { flex-wrap: wrap; }
+.arcade-shop .arcade-btn.item { flex: 1 1 64px; }
+/* Not in this game: shown, dimmed, so players know it exists. */
+.arcade-btn.item[data-locked] { opacity: 0.5; border-bottom-style: dashed; }
+.arcade-btn.item[data-locked] small { color: rgba(255, 255, 255, 0.7); }
+/* What the thing picked does and where it goes, under the shop. */
+.arcade-tip { margin: 0; padding: 6px 14px 8px; background: #0e1530; font-size: 0.8rem; line-height: 1.35; color: rgba(255, 255, 255, 0.82); }
+.arcade-tip b { color: #fff; margin-right: 4px; }
+.arcade-tip[data-tone="red"] b { color: #ff8a8a; }
+.arcade-tip[data-tone="gold"] b { color: #ffd166; }
+.arcade-tip[data-tone="teal"] b { color: #3fe0d0; }
 .arcade-btn.item[aria-pressed="true"] { background: rgba(76, 201, 255, 0.18); border-color: var(--arc-cyan); }
 .arcade-btn.buy { border-color: #5ee6a0; color: #5ee6a0; }
 .arcade-btn.send { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; border-color: var(--gold); text-align: left; }

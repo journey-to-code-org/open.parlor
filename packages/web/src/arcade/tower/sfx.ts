@@ -19,7 +19,9 @@ export type Cue =
   | "pop" | "bossDown" | "nope" | "ui"
   // Wild
   | "burrow" | "heal" | "steal" | "split" | "slam" | "grumble" | "quake" | "fog" | "rush" | "mum"
-  | "mutator" | "offer" | "nemesis" | "nemesisDown" | "raid" | "out" | "cleared";
+  | "mutator" | "offer" | "nemesis" | "nemesisDown" | "raid" | "out" | "cleared"
+  // Structures and elites (games 0.1.52)
+  | "spikes" | "mined" | "unshield";
 
 export interface CueHow {
   /** Left to right, -1 to 1. */
@@ -73,6 +75,9 @@ export const CUE_LIMITS: Record<Cue, { cooldown: number; voices: number }> = {
   raid: { cooldown: 0.5, voices: 1 },
   out: { cooldown: 1, voices: 1 },
   cleared: { cooldown: 2, voices: 1 },
+  spikes: { cooldown: 0.09, voices: 2 },
+  mined: { cooldown: 0.08, voices: 2 },
+  unshield: { cooldown: 0.1, voices: 2 },
 };
 /** The most sounds at once, all cues together. */
 export const MAX_VOICES = 24;
@@ -413,6 +418,22 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
         tone("square", 620, 760, 0.04, 0.004, 0.05, t0 + 0.06);
         tone("square", 760, 560, 0.04, 0.004, 0.06, t0 + 0.12);
         break;
+      case "spikes":
+        // Iron punching up: a short metallic snick and a scrape.
+        tone("square", 2400, 1600, 0.05, 0.001, 0.04);
+        hiss("highpass", 4000, 2500, 2, 0.12, 0.001, 0.07);
+        break;
+      case "mined":
+        // A pick on rock, then coins dropping into the cart.
+        hiss("bandpass", 2200, 1800, 4, 0.12, 0.001, 0.05);
+        tone("sine", 1568, 1568, 0.07, 0.002, 0.1, t0 + 0.08);
+        tone("sine", 2093, 2093, 0.06, 0.002, 0.12, t0 + 0.14);
+        break;
+      case "unshield":
+        // Glass going: a bright shatter falling away.
+        hiss("highpass", 6000, 3000, 1, 0.18, 0.001, 0.25);
+        tone("triangle", 2600, 900, 0.07, 0.001, 0.2);
+        break;
       case "split":
         // A wet pop, twice.
         tone("sine", 500, 180, 0.14, 0.002, 0.08);
@@ -544,6 +565,9 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
           case "steal": play("steal", how); break;
           case "pouch": play("interest", how); break;
           case "splitter": play("split", how); break;
+          case "spikes": play("spikes", how); break;
+          case "mined": if (e.seat === undefined || e.seat === me) play("mined", how); break;
+          case "unshield": play("unshield", how); break;
           case "slam": play("slam", how); break;
           case "grumble": play("grumble", how); break;
           case "quake": play("quake", how); break;

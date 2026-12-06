@@ -11,7 +11,7 @@
 // in the picture; `pick` and `project` turn a spot of the canvas into a spot of the field and back,
 // which is all the table needs to know about it.
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
-import { buildableOf, labelOf, siegeGround } from "./tower/ground";
+import { buildableOf, labelOf, siegeGround, type RoadPlacing } from "./tower/ground";
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -76,7 +76,7 @@ import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
 import { CANYON, PLACES, placeFlash, placeTurn, stormNextPlace, stormPlace, type StormPlace } from "./storm/place";
 import { outlineBuildable, paintLaidRoad, paintRoads, reachOut, roadHalf, roadLines, wallShape, type WallShape } from "./road";
-import { toneOf } from "./screen";
+import { ELITE_COLOURS, toneOf } from "./screen";
 
 const K = 0.001;
 /** Tower of Ryan's grass, board and land round about alike. */
@@ -658,6 +658,22 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
     g.scale.setScalar(1.22);
     return { group: g, head };
   }
+  if (kind === "trap") {
+    // Spikes: an iron plate set in the road, rows of spikes through it (more each level). No plinth:
+    // it is walked over.
+    put(g, drum(0.22, 0.23, 0.02, iron, 6), 0, 0.01, 0).rotation.y = Math.PI / 6;
+    const steel = paint("#d5dae2", 0.3, 0.8);
+    const rows = 2 + level;
+    for (let r = 0; r < rows; r++)
+      for (let k = 0; k < 4; k++) {
+        const x = -0.12 + k * 0.08 + (r % 2) * 0.04 - 0.02;
+        const z = -0.11 + (r * 0.22) / Math.max(1, rows - 1);
+        put(g, solid(new ConeGeometry(0.018, 0.08, 6), steel), x, 0.06, z);
+      }
+    g.add(head);
+    g.scale.setScalar(1.22);
+    return { group: g, head };
+  }
   // The plinth: a dark hex, rimmed in the builder's colour, a cyan light for each level on its front.
   put(g, drum(0.255, 0.27, 0.1, slate, 6), 0, 0.05, 0);
   // The rim shows round the edge only: the slate top sits a little higher, inside it.
@@ -741,6 +757,24 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
     const scope = put(head, drum(0.022, 0.022, 0.12, dark, 10), 0.03, 0.07, 0);
     scope.rotation.z = Math.PI / 2;
     put(head, ball(0.018, lit("#64f0ff")), 0.095, 0.07, 0);
+  } else if (kind === "mine") {
+    // A gold mine: a timbered shaft into a mound, and a cart of gold in front (fuller each level).
+    const earth = paint("#6b4f33", 0.9);
+    put(g, orb(0.17, earth, 1, 0.65, 1), -0.03, 0.12, -0.04);
+    put(g, box(0.1, 0.12, 0.02, paint("#1a1410", 0.9)), 0, 0.18, 0.1);
+    for (const x of [-0.06, 0.06]) put(g, box(0.02, 0.16, 0.02, wood), x, 0.2, 0.11);
+    put(g, box(0.15, 0.02, 0.02, wood), 0, 0.28, 0.11);
+    put(g, box(0.14, 0.06, 0.09, iron), 0.06, 0.15, 0.17);
+    for (let i = 0; i < 1 + level; i++) put(g, ball(0.028, gold), 0.02 + (i % 3) * 0.035, 0.19 + Math.floor(i / 3) * 0.02, 0.17);
+  } else if (kind === "beacon") {
+    // A beacon: a stone pillar with a lantern of its own colour on top, lit.
+    const stone = paint("#8b8f99", 0.8);
+    put(g, drum(0.06, 0.075, 0.3, stone, 6), 0, 0.27, 0);
+    put(g, drum(0.09, 0.09, 0.03, paint("#c4c8d0", 0.6), 6), 0, 0.43, 0);
+    head.position.y = 0.5;
+    const flame = solid(new OctahedronGeometry(0.06 + level * 0.008), new MeshStandardMaterial({ color: "#ffffff", emissive: colour, emissiveIntensity: 1.8, roughness: 0.2 }), false);
+    flame.name = "pulse";
+    head.add(flame);
   } else if (kind === "bait") {
     // Wild's bait: a fat wedge of cheese on a plate, and a pink sign on a post that says FREE.
     put(g, drum(0.2, 0.2, 0.025, paint("#e9edf2", 0.4), 20), 0, 0.14, 0);
@@ -780,6 +814,8 @@ interface Creep {
   last: [number, number];
   turn: number;
   slowed: boolean;
+  /** What it glows: slowed, or an elite's gift (Wild). */
+  glow?: string;
   /** Wild's nemesis: how many hats it has on, and its name over it. */
   hats?: number;
   tag?: Sprite;
@@ -987,7 +1023,7 @@ function ryanModel(r: number) {
 }
 
 /** A name on a card, as a sprite over a creep (the nemesis). */
-function nameTag(text: string): Sprite {
+function nameTag(text: string, colour = "#ff8a8a"): Sprite {
   const w = 512;
   const h = 128;
   const map = canvasTexture(w, h, (g) => {
@@ -997,7 +1033,7 @@ function nameTag(text: string): Sprite {
     g.lineWidth = 14;
     g.strokeStyle = "rgba(0,0,0,0.8)";
     g.strokeText(text, w / 2, h / 2);
-    g.fillStyle = "#ff8a8a";
+    g.fillStyle = colour;
     g.fillText(text, w / 2, h / 2);
   });
   const s = new Sprite(new SpriteMaterial({ map, transparent: true, depthWrite: false }));
@@ -1134,6 +1170,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   let sheetNow: ArcadeBuild | null = null;
   let groundKey = "";
   let sheetKey = "";
+  /** How what is being placed goes on the road, for the sheet. */
+  let sheetRoad: RoadPlacing = "never";
   let groundScale = { s: 1, reach: 1000 };
   // Roadworks (stakes round the hex being dug), and Wild's tunnel holes, which fade.
   const works = new Group();
@@ -1295,7 +1333,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       const oh = Math.round(th / 2);
       // Painted again whenever towers or road change while it is showing, so a tower's hex isn't lit.
       sheet = liveTexture(ow, oh, (g) => {
-        const { free, road: roadFree } = buildableOf(sheetNow ?? build, grid);
+        const { free, road: roadFree } = buildableOf(sheetNow ?? build, grid, sheetRoad);
         outlineBuildable(g, free, grid, s / 2, "bright");
         if (roadFree.length) outlineBuildable(g, roadFree, grid, s / 2, "dashed");
       });
@@ -1801,7 +1839,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             }
           } else moleLast.delete(t.id);
           // The nemesis: a top hat for every time it got through, and its name.
-          const hats = labelOf(t) ? Math.max(1, Math.min(5, t.level ?? 1)) : 0;
+          const hats = labelOf(t) && t.mark !== "elite" ? Math.max(1, Math.min(5, t.level ?? 1)) : 0;
           if (hats !== (c.hats ?? 0)) {
             for (const old of c.body.children.filter((o) => o.name === "hat")) scrap(old);
             for (let k = 0; k < hats; k++) {
@@ -1815,7 +1853,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             c.hats = hats;
           }
           if (labelOf(t) && !c.tag) {
-            c.tag = nameTag(labelOf(t)!);
+            c.tag = nameTag(labelOf(t)!, t.mark === "elite" ? ELITE_COLOURS[labelOf(t)!] : undefined);
             c.group.add(c.tag);
           }
           if (c.tag) {
@@ -1823,11 +1861,12 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             c.tag.position.set(0, 3.2 + hats * 0.6, 0);
             c.tag.scale.set(0.9 / s, 0.225 / s, 1);
           }
-          const slowed = t.mark === "slowed";
-          if (slowed !== c.slowed) {
-            c.slowed = slowed;
-            c.skin.emissive.set(slowed ? "#3aa9d6" : "#000000");
-            c.skin.emissiveIntensity = slowed ? 0.7 : 0;
+          // Slowed: a cold glow. Wild's elites glow the colour of their gift.
+          const glow = t.mark === "slowed" ? "#3aa9d6" : t.mark === "elite" ? (ELITE_COLOURS[labelOf(t) ?? ""] ?? null) : null;
+          if ((glow ?? "") !== (c.glow ?? "")) {
+            c.glow = glow ?? "";
+            c.skin.emissive.set(glow ?? "#000000");
+            c.skin.emissiveIntensity = glow ? (t.mark === "elite" ? 0.45 : 0.7) : 0;
           }
         }
       }
@@ -1844,9 +1883,10 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       if (placing) {
         placing.visible = !!pointer?.building;
         // Painted again for the towers and road as they are, but only while it is being looked at.
-        const want = `${landKey}|${laidNow.join(",")}|${build.built.map((b) => b.row * build.cols + b.col).join(",")}`;
+        const want = `${landKey}|${laidNow.join(",")}|${build.built.map((b) => b.row * build.cols + b.col).join(",")}|${pointer?.onRoad ?? "never"}`;
         if (placing.visible && sheet && want !== sheetKey) {
           sheetKey = want;
+          sheetRoad = pointer?.onRoad ?? "never";
           sheetNow = build;
           sheet.repaint();
         }

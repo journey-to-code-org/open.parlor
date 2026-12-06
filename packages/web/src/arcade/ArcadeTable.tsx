@@ -25,7 +25,7 @@ import { lookMotion } from "./bulwark-look";
 import { arcadeAudio, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { createTowerSfx, setTowerVolume, towerVolume } from "./tower/sfx";
 import { clearAscension } from "./tower/climb";
-import { wildBuild, type WildBuild } from "./tower/ground";
+import { buildableOf, roadPlacing, wildBuild, type WildBuild } from "./tower/ground";
 import { roomNamed } from "../room/names";
 
 import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
@@ -423,9 +423,15 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         const item = picked ? build.shop.find((i) => i.key === picked) : undefined;
         if (standing) pointer = { cell: [standing.col, standing.row], range: standing.range, tone: "white" };
         // Ryan (Tower of Ryan's Wild) goes anywhere; a tower only where nothing is.
-        else if (item && hover) pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!build.closed.includes(hover[1] * build.cols + hover[0]) && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])), building: item.key !== "ryan" };
+        else if (item && hover) {
+          // Where it may go: walls also on the road, spikes only there (whatever the mode); nothing locked.
+          const onRoad = roadPlacing(item);
+          const cell = hover[1] * build.cols + hover[0];
+          const fits = onRoad === "never" ? !build.closed.includes(cell) : onRoad === "also" || buildableOf(build as ArcadeBuild, gridOf(build as ArcadeBuild), "only").road.includes(cell);
+          pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!item.locked && fits && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])), building: item.key !== "ryan", onRoad };
+        }
         // Something picked to build and nothing chosen: the screens show where it may go, hover or not.
-        else if (item && item.key !== "ryan") pointer = { building: true };
+        else if (item && item.key !== "ryan" && !item.locked) pointer = { building: true, onRoad: roadPlacing(item) };
       }
       // In three dimensions where the scene is up and wanted: its canvas has the field and what is
       // on it, and this one only what is written over it. Everywhere else it is drawn flat as ever.
@@ -653,6 +659,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const myBank = build ? (build.banks?.[meSeat] ?? build.bank) : 0;
   const myLives = build ? (build.livesBy?.[meSeat] ?? build.lives) : 0;
   const secret = build?.secrets?.find((x) => x.seat === meSeat);
+  const pickedItem = build && pick ? build.shop.find((i) => i.key === pick) : undefined;
   const nameOf = (seat: number) => (table ?? stream)?.names[seat] ?? (seat === 0 ? "You" : `Computer ${seat}`);
   // The first thing in the shop is picked to begin with, so the first tap on the field builds.
   useEffect(() => {
@@ -831,13 +838,21 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
               </>
             ) : (
               build.shop.map((item, i) => (
-                <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} aria-pressed={pick === item.key} disabled={item.cost > myBank} title={`${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
+                // A thing not in this game stays in the shop, locked, so players know it's there to be had (tapping it says where).
+                <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} data-locked={item.locked ? "" : undefined} aria-pressed={pick === item.key} aria-disabled={item.locked ? true : undefined} disabled={!item.locked && item.cost > myBank} title={`${item.locked ? `${item.locked}. ` : ""}${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
                   <b>{item.label}</b>
-                  <small>{item.key === "ryan" ? "Send" : item.cost}</small>
+                  <small>{item.locked ? "🔒" : item.key === "ryan" ? "Send" : item.cost}</small>
                 </button>
               ))
             )}
           </div>
+        )}
+        {/* What the thing picked does, and where it goes: on the page, not only in a tooltip, so it reads on a phone too. */}
+        {build && !standing && !ending && pickedItem && (
+          <p className="arcade-tip" data-tone={pickedItem.tone}>
+            <b>{pickedItem.label}{pickedItem.road ? " · goes on the road" : ""}</b> {pickedItem.locked ? `🔒 ${pickedItem.locked}. ` : ""}
+            {pickedItem.hint}
+          </p>
         )}
         <div className="arcade-rail low">
           {build ? (
