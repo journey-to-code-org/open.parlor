@@ -16,7 +16,10 @@ export type Cue =
   | "build" | "upgrade" | "sell" | "send" | "wave" | "interest" | "over"
   | "dart" | "mortar" | "splash" | "frost" | "tesla" | "sniper"
   | "struck" | "towerDown" | "roadworks" | "laid" | "leak"
-  | "pop" | "bossDown" | "nope" | "ui";
+  | "pop" | "bossDown" | "nope" | "ui"
+  // Wild
+  | "burrow" | "heal" | "steal" | "split" | "slam" | "grumble" | "quake" | "fog" | "rush" | "mum"
+  | "mutator" | "offer" | "nemesis" | "nemesisDown" | "raid" | "out" | "cleared";
 
 export interface CueHow {
   /** Left to right, -1 to 1. */
@@ -53,6 +56,23 @@ export const CUE_LIMITS: Record<Cue, { cooldown: number; voices: number }> = {
   bossDown: { cooldown: 0.4, voices: 1 },
   nope: { cooldown: 0.12, voices: 1 },
   ui: { cooldown: 0.04, voices: 2 },
+  burrow: { cooldown: 0.12, voices: 2 },
+  heal: { cooldown: 0.15, voices: 2 },
+  steal: { cooldown: 0.12, voices: 2 },
+  split: { cooldown: 0.06, voices: 3 },
+  slam: { cooldown: 0.2, voices: 1 },
+  grumble: { cooldown: 1.5, voices: 1 },
+  quake: { cooldown: 2, voices: 1 },
+  fog: { cooldown: 2, voices: 1 },
+  rush: { cooldown: 2, voices: 1 },
+  mum: { cooldown: 2, voices: 1 },
+  mutator: { cooldown: 1, voices: 1 },
+  offer: { cooldown: 1, voices: 1 },
+  nemesis: { cooldown: 1, voices: 1 },
+  nemesisDown: { cooldown: 1, voices: 1 },
+  raid: { cooldown: 0.5, voices: 1 },
+  out: { cooldown: 1, voices: 1 },
+  cleared: { cooldown: 2, voices: 1 },
 };
 /** The most sounds at once, all cues together. */
 export const MAX_VOICES = 24;
@@ -375,6 +395,107 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
       case "ui":
         tone("sine", 1200, 1100, 0.07, 0.001, 0.03);
         break;
+
+      // ---- Wild
+      case "burrow":
+        // Earth giving way: a crunch, and a muffled thud under it.
+        hiss("bandpass", 900, 300, 1.5, 0.22, 0.004, 0.22);
+        tone("sine", 110, 60, 0.18, 0.005, 0.18);
+        break;
+      case "heal":
+        // A soft rising chime.
+        tone("sine", 660, 990, 0.08, 0.02, 0.3);
+        tone("sine", 990, 1320, 0.05, 0.02, 0.3, t0 + 0.05);
+        break;
+      case "steal":
+        // Coins snatched, and a little cackle (two quick notes, up and down).
+        tone("sine", 1760, 1760, 0.1, 0.002, 0.06);
+        tone("square", 620, 760, 0.04, 0.004, 0.05, t0 + 0.06);
+        tone("square", 760, 560, 0.04, 0.004, 0.06, t0 + 0.12);
+        break;
+      case "split":
+        // A wet pop, twice.
+        tone("sine", 500, 180, 0.14, 0.002, 0.08);
+        tone("sine", 620, 220, 0.12, 0.002, 0.08, t0 + 0.06);
+        break;
+      case "slam":
+        // A hammer on the ground: thud, and a ring of iron.
+        tone("sine", 90, 40, 0.42, 0.002, 0.3);
+        hiss("lowpass", 1200, 100, 0.9, 0.3, 0.002, 0.2);
+        tone("triangle", 880, 860, 0.05, 0.002, 0.4, t0 + 0.01);
+        break;
+      case "grumble": {
+        // Ryan muttering: a low voice, its vowel wandering, in three or four lumps.
+        const lumps = 3 + Math.floor(rand() * 2);
+        for (let i = 0; i < lumps; i++) {
+          const at = t0 + i * (0.13 + rand() * 0.05);
+          const f = 95 + rand() * 25;
+          const o = ctx.createOscillator();
+          o.type = "sawtooth";
+          o.frequency.setValueAtTime(f * pitch, at);
+          o.frequency.linearRampToValueAtTime(f * pitch * (0.85 + rand() * 0.2), at + 0.12);
+          const vowel = ctx.createBiquadFilter();
+          vowel.type = "bandpass";
+          vowel.Q.setValueAtTime(5, at);
+          vowel.frequency.setValueAtTime((500 + rand() * 400) * bright, at);
+          vowel.frequency.linearRampToValueAtTime((700 + rand() * 500) * bright, at + 0.12);
+          const g = env(0.22, 0.02, 0.12, at);
+          o.connect(vowel).connect(g).connect(dest);
+          o.start(at);
+          o.stop(at + 0.2);
+        }
+        break;
+      }
+      case "quake":
+        // The ground going: a long low rumble that swells and settles.
+        hiss("lowpass", 160, 60, 0.7, 0.5, 0.3, 1.8);
+        tone("sine", 45, 32, 0.35, 0.3, 1.6);
+        break;
+      case "fog":
+        // A cold breath rolling in.
+        hiss("bandpass", 400, 1200, 0.8, 0.12, 0.6, 1.4);
+        break;
+      case "rush":
+        // Coins pouring.
+        for (let i = 0; i < 8; i++) tone("sine", 1400 + rand() * 900, 1400 + rand() * 900, 0.07, 0.002, 0.08, t0 + i * 0.045 + rand() * 0.02);
+        break;
+      case "mum":
+        // The doorbell: ding-dong.
+        tone("sine", 659, 659, 0.2, 0.004, 0.6);
+        tone("sine", 523, 523, 0.2, 0.004, 0.9, t0 + 0.35);
+        break;
+      case "mutator":
+      case "cleared": {
+        // Something changed for good: an arpeggio up (a longer one for a cleared level).
+        const steps = cue === "cleared" ? [0, 4, 7, 12, 16, 19, 24] : [0, 3, 7, 10, 14];
+        steps.forEach((st, i) => tone("triangle", 392 * Math.pow(2, st / 12), 392 * Math.pow(2, st / 12), 0.12, 0.004, 0.2, t0 + i * 0.07));
+        hiss("highpass", 5000, 8000, 0.7, 0.05, 0.02, 0.5, t0 + steps.length * 0.07);
+        break;
+      }
+      case "offer":
+        // A question: three notes, the last left hanging up.
+        [523, 659, 880].forEach((f, i) => tone("triangle", f, f, 0.12, 0.004, i === 2 ? 0.5 : 0.15, t0 + i * 0.12));
+        break;
+      case "nemesis":
+        // It's back: a low sting, a half step that doesn't resolve.
+        tone("sawtooth", 110, 104, 0.12, 0.02, 0.8);
+        tone("sawtooth", 116.5, 110, 0.1, 0.02, 0.8);
+        hiss("lowpass", 500, 120, 1, 0.08, 0.05, 0.7);
+        break;
+      case "nemesisDown":
+        // Got it: a rising fifth, bright.
+        tone("square", 392, 392, 0.08, 0.004, 0.18);
+        tone("square", 587, 587, 0.08, 0.004, 0.35, t0 + 0.14);
+        hiss("highpass", 4000, 7000, 0.7, 0.06, 0.01, 0.3, t0 + 0.14);
+        break;
+      case "raid":
+        // A war horn, short.
+        for (const mult of [1, 1.5]) tone("sawtooth", 165 * mult, 175 * mult, 0.08, 0.06, 0.5);
+        break;
+      case "out":
+        // Someone out: three notes down.
+        [440, 349, 262].forEach((f, i) => tone("triangle", f, f * 0.98, 0.12, 0.004, 0.25, t0 + i * 0.16));
+        break;
     }
     endsAt.push({ cue, end: end + 0.05 });
     return true;
@@ -416,6 +537,27 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
           case "pop": play("pop", how); break;
           case "boss-down": play("bossDown", how); break;
           case "nope": if (e.seat === undefined || e.seat === me) play("nope", how); break;
+          // Wild
+          case "burrow":
+          case "surface": play("burrow", how); break;
+          case "heal": play("heal", how); break;
+          case "steal": play("steal", how); break;
+          case "pouch": play("interest", how); break;
+          case "splitter": play("split", how); break;
+          case "slam": play("slam", how); break;
+          case "grumble": play("grumble", how); break;
+          case "quake": play("quake", how); break;
+          case "fog": play("fog", how); break;
+          case "rush": play("rush", how); break;
+          case "mum": play("mum", how); break;
+          case "mutator": play("mutator", how); break;
+          case "offer": play("offer", how); break;
+          case "nemesis": play("nemesis", how); break;
+          case "nemesis-down": play("nemesisDown", how); break;
+          case "raid": play("raid", how); break;
+          case "out": play("out", how); break;
+          case "cleared": play("cleared", how); break;
+          case "upkeep": play("sell", how); break;
         }
       }
     },

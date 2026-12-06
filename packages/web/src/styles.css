@@ -2828,6 +2828,22 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 .arcade-cost { min-width: 62px; text-align: right; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
 /* A game that builds: the shop under the field, or what is known about the tower picked out. */
 .arcade-shop { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: #0e1530; border-top: 1px solid var(--arc-line); min-height: 62px; }
+/* Tower of Ryan's Wild: the mutator draft, raids, and the traitor's line. */
+.arcade-offer { display: flex; align-items: stretch; gap: 8px; padding: 8px 14px; background: #1a1240; border-top: 1px solid var(--arc-line); }
+.arcade-offer > small { align-self: center; color: var(--gold); font-weight: 700; max-width: 7.5em; line-height: 1.2; }
+.arcade-offer .arcade-btn.item small { color: rgba(255, 255, 255, 0.72); font-size: 0.7rem; line-height: 1.25; white-space: normal; text-align: center; }
+.arcade-btn.raid { border-bottom: 3px solid var(--arc-hot); display: flex; flex-direction: column; align-items: center; padding: 5px 10px; }
+.arcade-btn.raid small { color: var(--gold); }
+.arcade-secret { font-size: 0.78rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(255, 90, 110, 0.18); white-space: nowrap; }
+.arcade-badge[data-tone="grey"] { background: #b9c4d6; color: #10141c; }
+.arcade-badge[data-tone="brown"] { background: #a0703f; color: #1d1208; }
+.arcade-badge[data-tone="pink"] { background: #ff6ad5; color: #2a0820; }
+.arcade-badge[data-tone="orange"] { background: #ff9f43; color: #241302; }
+.arcade-badge[data-tone="teal"] { background: #3fe0d0; color: #04201c; }
+.arcade-badge[data-tone="blue"] { background: #4cc9ff; color: #04162a; }
+.arcade-badge[data-tone="green"] { background: #5ee6a0; color: #04210f; }
+.arcade-btn.item[data-tone="pink"] { border-bottom-color: #ff6ad5; }
+.arcade-btn.item[data-tone="grey"] { border-bottom-color: #b9c4d6; }
 .arcade-btn:disabled { opacity: 0.4; cursor: default; }
 .arcade-btn:disabled:hover { border-color: var(--arc-line); }
 .arcade-btn.item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 4px; border-bottom-width: 3px; }

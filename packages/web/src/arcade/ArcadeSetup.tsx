@@ -1,7 +1,7 @@
 // The setup screen for an arcade game: the rules, whether computer players join you, how the
 // controls work, your best score, then Play. An arcade game is played against the game itself, so
 // there is no table to open and nobody to name.
-import { arcadeGame, points, type ArcadeGameId, type TableGame } from "@journey-to-code/games";
+import { arcadeGame, bulwarkDaily, points, type ArcadeGameId, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
 import { KitRulesFields, KitRulesSheet } from "../kit/KitRules";
@@ -12,6 +12,7 @@ import { arcadeSays, arcadeTagline } from "./flavour";
 import { loadArcadeBest, loadArcadeCrew, loadArcadeHouse, loadArcadeRules, loadAutofire, loadMyHouses, saveArcadeCrew, saveArcadeHouse, saveArcadeRules, saveAutofire, type ArcadeRules } from "../storage";
 import { boardOf, fetchRuns, type HouseRun } from "./scores";
 import { HOUSE_MODE, loadStormMode, stormMode } from "./storm/mode";
+import { ascensionCleared, ascensionOpen, today } from "./tower/climb";
 
 interface Props {
   game: ArcadeGameId;
@@ -71,12 +72,15 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
     if (JSON.stringify(now) !== JSON.stringify(rules)) setRules(now);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [houseMode, id]);
+  // Tower of Ryan: the day's run is one more set of rules, everybody's field the same today.
+  const day = today();
   const presets: ArcadeRules[] = useMemo(() => {
+    if (id === "bulwark") return [...game.presets, bulwarkDaily(day) as unknown as ArcadeRules];
     if (!houseMode) return game.presets;
     const mode = game.normalize(houseMode.rules) as ArcadeRules;
     // A mode that changes the game needs a game that can be changed: one from before that drops what it is told, and the mode would be offered as something it isn't.
     return houseMode.rules.tuning && !("tuning" in mode) ? game.presets : [...game.presets, mode];
-  }, [game, houseMode]);
+  }, [game, houseMode, id, day]);
   const preset = presets.find((p) => p.id === rules.id && JSON.stringify(p) === JSON.stringify(rules));
   const errors: string[] = game.validate(rules);
   const best = loadArcadeBest(id, rules, crew);
@@ -84,7 +88,10 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   // The rules sheet and editor only read a game's fields and its rules in words, which an arcade game has too.
   // They are worded the way the parlor words this game (see flavour.ts).
   const says = (text: string) => arcadeSays(id, text);
-  const asTable = { ...game, fields: game.fields.map((f) => ({ ...f, label: says(f.label), ...(f.hint ? { hint: says(f.hint) } : {}) })), describe: (r: ArcadeRules) => game.describe(r).map(says) } as unknown as TableGame<any, any, any, any>;
+  // Tower of Ryan's ascension: only as high as one past the highest cleared on this device.
+  const open = ascensionOpen();
+  const fields = game.fields.map((f) => (id === "bulwark" && f.key === "ascension" && f.kind === "choice" ? { ...f, options: f.options.filter((o) => Number(o[0]) <= open), hint: `${f.hint ?? ""}. Cleared here: ${ascensionCleared() < 0 ? "none yet" : `up to ${ascensionCleared()}`}` } : f));
+  const asTable = { ...game, fields: fields.map((f) => ({ ...f, label: says(f.label), ...(f.hint ? { hint: says(f.hint) } : {}) })), describe: (r: ArcadeRules) => game.describe(r).map(says) } as unknown as TableGame<any, any, any, any>;
 
   // Air hockey is one against another: no score to beat or post, and a second seat is a second person at this screen.
   const versus = id === "airhockey";
@@ -111,6 +118,12 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
               if (next) setRules(next);
             }}
           />
+          {id === "bulwark" && rules.id !== "daily" && (
+            <button type="button" className="secondary arcade-daily" onClick={() => (setRules(bulwarkDaily(day) as unknown as ArcadeRules), setCrew(1))}>
+              Today's run · {day}
+            </button>
+          )}
+          {id === "bulwark" && rules.id === "daily" && <p className="arcade-best-line">The same field and waves for everyone who plays today. Post it to a house to see who held out longest.</p>}
           {crews.length > 1 && <Choice label={versus ? "Play" : "Crew"} value={crew} options={crews} onChange={(v) => setCrew(Number(v))} />}
           {versus && <p className="arcade-best-line">{crew > 1 ? "Lay the screen flat between you: blue has the near end, red the far end, a finger each." : "You have the near end. The house has the far end."}</p>}
           <p className="arcade-best-line" hidden={versus}>
