@@ -3,11 +3,11 @@
 // like. It also keeps what is only for show and never part of the game: the stars going by, the
 // sparks and rings of an explosion, the words that float up from a pickup, the shake of a hit. Those
 // come from the view's events, one tick's worth at a time.
-import { labelOf, siegeGround } from "./tower/ground";
+import { buildableOf, labelOf, siegeGround } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
-import { paintRoads } from "./road";
+import { outlineBuildable, paintCaveMouth, paintLaidRoad, paintMoleRun, paintPit, paintRoads, reachOut, roadHalf, roadLines, wallShape, type WallShape } from "./road";
 import { arcadeAudio, blip, crash, notes, loadSamples, sample } from "./sounds";
 import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
 import { createTowerSfx } from "./tower/sfx";
@@ -71,6 +71,8 @@ export interface ArcadePointer {
   /** Whether something could be built there. */
   open?: boolean;
   tone?: string;
+  /** Something is being placed (Tower of Ryan: a tower or Ryan picked, nothing chosen): show where it may go. */
+  building?: boolean;
 }
 
 export interface ArcadeScreen {
@@ -190,6 +192,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   // the plasma cannon for a whole ring of them at once.
   let newestBullet = -1;
   let mySeat = 0;
+  /** Wild's tunnels: where saboteurs went down (and, for a hole they came up by, where from). */
+  let holes: { x: number; y: number; life: number; seed: number }[] = [];
+  /** Wild's saboteurs underground: the line each is going along (by id while it is under), fading once it's up. */
+  let moleRuns: { id: number; pts: [number, number][]; life: number }[] = [];
   function hearBullets(view: ArcadeView) {
     if (!storm) return;
     let fresh = 0;
@@ -349,17 +355,45 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   /** The ground of a game that builds on a grid: grass, the roads, and the cells that can be built on. */
   let ground: HTMLCanvasElement | null = null;
   let groundKey = "";
+  /** The laid road the ground was last painted with. */
+  let groundLaid: number[] = [];
   function groundFor(build: NonNullable<ArcadeView["build"]>) {
     const grid = gridOf(build);
     const zones = (build as { zones?: number[] }).zones;
     const lanes = (build as { lanes?: number[] }).lanes;
-    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${grid.hex}:${grid.entries.join(",")}:${zones ? `${zones.join("")}:${lanes?.join(",")}:${mySeat}` : ""}`;
-    if (ground && key === groundKey) return ground;
+    // Road the waves lay (Siege, Wild) paints the ground again only round what was laid; anything else
+    // that changes it (the size, the field, the sides of shared roads) paints it all.
+    const laidNow = siegeGround(build).laid;
+    const laidKey = laidNow.join(",");
+    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${grid.hex}:${grid.entries.join(",")}:${zones ? `${zones.join("")}:${lanes?.join(",")}:${mySeat}` : ""}`;
+    if (ground && key === groundKey && laidKey === groundLaid.join(",")) return ground;
+    let clip: [number, number, number, number] | null = null;
+    if (ground && key === groundKey && grid.hex) {
+      const before = new Set(groundLaid);
+      const changed = laidNow.filter((c) => !before.has(c)).concat(groundLaid.filter((c) => !laidNow.includes(c)));
+      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+      // A laid hex's road reaches its neighbours' middles: a couple of hexes round it.
+      const reach = build.cell * 2;
+      for (const c of changed) {
+        const [cx, cy] = grid.centre(c);
+        [x0, y0, x1, y1] = [Math.min(x0, cx - reach), Math.min(y0, cy - reach), Math.max(x1, cx + reach), Math.max(y1, cy + reach)];
+      }
+      if (changed.length) clip = [Math.floor(x0 * scale), Math.floor(y0 * scale), Math.ceil((x1 - x0) * scale) + 2, Math.ceil((y1 - y0) * scale) + 2];
+    } else {
+      ground = document.createElement("canvas");
+      ground.width = canvas.width;
+      ground.height = canvas.height;
+    }
     groundKey = key;
-    ground = document.createElement("canvas");
-    ground.width = canvas.width;
-    ground.height = canvas.height;
-    const g = ground.getContext("2d", { alpha: false })!;
+    groundLaid = [...laidNow];
+    const g = ground!.getContext("2d", { alpha: false })!;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    if (clip) {
+      g.beginPath();
+      g.rect(...clip);
+      g.clip();
+    }
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = "high";
     g.scale(scale, scale);
@@ -374,8 +408,15 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     }
     const closed = new Set(build.closed);
     const laid = new Set(siegeGround(build).laid);
+    // The road's own hexes: where the waves walk, whatever the paint does at a bend.
+    const roadCells = new Set<number>();
+    for (const r of build.roads ?? [build.road]) for (const [x, y] of r) {
+      const c = grid.cellAt(x, y);
+      if (c >= 0) roadCells.add(c);
+    }
+    const tiles = () => {
     for (let cell = 0; cell < build.cols * build.rows; cell++) {
-      if (closed.has(cell) || laid.has(cell)) continue;
+      if (closed.has(cell) || laid.has(cell) || (grid.hex && roadCells.has(cell))) continue;
       if (grid.hex) {
         // A stone hex to build on: a dark edge, a lit face, a little worn.
         tracePath(g, grid.corners(cell, 10));
@@ -408,25 +449,52 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         g.fillRect(x, y, build.cell - 24, build.cell - 24);
       }
     }
+    };
     // Cobbles on hexes; the dirt road it always had on the Original's squares.
     const ink = grid.hex
       ? { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.5)", stone: "#5c5348", grass: "#2f6a38" }
       : { shoulder: "#5b4a33", dirt: "#cdb48a", crown: "#e4d2ae", rut: "rgba(91,74,51,0.5)", stone: "#6e5a40", grass: "#2f6a38" };
     // Every road, the lanes of a split too, layer by layer so junctions and branches run together.
     // A road that starts inside the field leaves another; one that doesn't run out past the bottom joins another.
-    paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
-    // Road the waves laid (Tower of Ryan's Siege): packed dirt, a hex at a time.
-    for (const cell of laid) {
-      tracePath(g, grid.corners(cell, 14));
-      g.fillStyle = "#5b4a33";
-      g.fill();
-      tracePath(g, grid.corners(cell, 60));
-      g.fillStyle = "#b39a70";
-      g.fill();
+    if (grid.hex) {
+      // On hexes: the stone first, then the road over it, smooth, carried on off the top into the
+      // caves and off the bottom under the gate. The hexes to build on are outlined over it all below.
+      tiles();
+      // Road the waves laid goes under the road, so the road runs on over where they meet.
+      if (laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid, roadHalf(build.cell, bulwarkLook().roadBend));
+      paintRoads(g, reachOut(grid.roads, FH, 1500), build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
+    } else {
+      tiles();
+      paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
     }
-    // The ways in: a portal over each, lettered A, B, C.
+    if (grid.hex) {
+      // Every hex that can be built on, outlined over the road where it swings over one, so which
+      // they are is never in doubt.
+      const free: number[] = [];
+      for (let cell = 0; cell < build.cols * build.rows; cell++) if (!closed.has(cell) && !laid.has(cell) && !roadCells.has(cell)) free.push(cell);
+      outlineBuildable(g, free, grid);
+    } else
+      for (const cell of laid) {
+        tracePath(g, grid.corners(cell, 14));
+        g.fillStyle = "#5b4a33";
+        g.fill();
+        tracePath(g, grid.corners(cell, 60));
+        g.fillStyle = "#b39a70";
+        g.fill();
+      }
+    // The ways in: on hexes, a cave each at the top, the road running up into it, lettered A, B, C;
+    // on the Original's squares, the portal it always had.
     grid.entries.forEach((cell, i) => {
       const [x, y] = grid.centre(cell);
+      if (grid.hex) {
+        // Small enough to sit whole in the strip above the first row, on the field.
+        g.save();
+        g.translate(x, Math.max(300, y - grid.radius * 0.35));
+        g.scale(0.56, 0.56);
+        paintCaveMouth(g, 0, 0, String.fromCharCode(65 + i), x > FW / 2);
+        g.restore();
+        return;
+      }
       const py = Math.max(150, y - grid.radius - 40);
       const glow = g.createRadialGradient(x, py, 20, x, py, 260);
       glow.addColorStop(0, "rgba(190,120,255,0.75)");
@@ -466,16 +534,61 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         g.fillStyle = "#9b2c2c";
         g.fillRect(x + side * 560 - 50, top + 60, 100, 160);
       }
-      g.fillStyle = "#2a1d12";
-      g.beginPath();
-      g.moveTo(x - 200, FH);
-      g.lineTo(x - 200, top + 140);
-      g.arc(x, top + 140, 200, Math.PI, 0);
-      g.lineTo(x + 200, FH);
-      g.fill();
-      g.fillStyle = "#ffb347";
-      for (const side of [-1, 1]) g.fillRect(x + side * 290 - 18, top + 120, 36, 60);
+      if (grid.hex) {
+        // A doorway the road runs on into: the arch shaded, not filled, so the road shows through
+        // it, the portcullis up in its slot, timber round it and a torch each side.
+        g.save();
+        g.beginPath();
+        g.moveTo(x - 220, FH);
+        g.lineTo(x - 220, top + 150);
+        g.arc(x, top + 150, 220, Math.PI, 0);
+        g.lineTo(x + 220, FH);
+        g.closePath();
+        g.clip();
+        paintRoads(g, reachOut(grid.roads, FH, 1500), build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
+        const shade = g.createLinearGradient(x, top - 80, x, FH);
+        shade.addColorStop(0, "rgba(10,8,6,0.85)");
+        shade.addColorStop(1, "rgba(10,8,6,0.35)");
+        g.fillStyle = shade;
+        g.fillRect(x - 240, top - 100, 480, FH - top + 100);
+        // The portcullis' teeth, up.
+        g.fillStyle = "#2c3038";
+        for (let i = -3; i <= 3; i++) g.fillRect(x + i * 56 - 9, top - 70, 18, 150);
+        g.fillRect(x - 210, top + 60, 420, 22);
+        g.restore();
+        g.strokeStyle = "#8a5a2c";
+        g.lineWidth = 34;
+        g.beginPath();
+        g.moveTo(x - 220, FH);
+        g.lineTo(x - 220, top + 150);
+        g.arc(x, top + 150, 220, Math.PI, 0);
+        g.lineTo(x + 220, FH);
+        g.stroke();
+        for (const side of [-1, 1]) {
+          const tx = x + side * 310;
+          const glow = g.createRadialGradient(tx, top + 140, 6, tx, top + 140, 150);
+          glow.addColorStop(0, "rgba(255,200,110,0.8)");
+          glow.addColorStop(1, "rgba(255,160,60,0)");
+          g.fillStyle = glow;
+          g.fillRect(tx - 150, top - 10, 300, 300);
+          g.fillStyle = "#3a2a1a";
+          g.fillRect(tx - 12, top + 150, 24, 80);
+          g.fillStyle = "#ffb347";
+          g.fillRect(tx - 18, top + 115, 36, 45);
+        }
+      } else {
+        g.fillStyle = "#2a1d12";
+        g.beginPath();
+        g.moveTo(x - 200, FH);
+        g.lineTo(x - 200, top + 140);
+        g.arc(x, top + 140, 200, Math.PI, 0);
+        g.lineTo(x + 200, FH);
+        g.fill();
+        g.fillStyle = "#ffb347";
+        for (const side of [-1, 1]) g.fillRect(x + side * 290 - 18, top + 120, 36, 60);
+      }
     }
+    g.restore();
     return ground;
   }
 
@@ -724,17 +837,21 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       ctx.globalAlpha = 1;
     }
     if (view.boss) {
+      // Tower of Ryan's caves are along the top: its bar goes a little lower, clear of them.
+      const by = tower ? 760 : 330;
+      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      if (tower) ctx.fillRect(470, by - 40, FW - 940, 300);
       ctx.fillStyle = "rgba(255,255,255,0.14)";
-      ctx.fillRect(500, 330, FW - 1000, 90);
+      ctx.fillRect(500, by, FW - 1000, 90);
       ctx.fillStyle = "#ff3355";
-      ctx.fillRect(500, 330, ((FW - 1000) * view.boss.health) / 1000, 90);
+      ctx.fillRect(500, by, ((FW - 1000) * view.boss.health) / 1000, 90);
       ctx.fillStyle = "rgba(255,255,255,0.5)";
-      for (const mark of [1 / 3, 2 / 3]) ctx.fillRect(500 + (FW - 1000) * mark - 8, 310, 16, 130);
+      for (const mark of [1 / 3, 2 / 3]) ctx.fillRect(500 + (FW - 1000) * mark - 8, by - 20, 16, 130);
       ctx.fillStyle = "#ffffff";
       ctx.font = `600 170px ${FONT}`;
       ctx.textAlign = "left";
       const theirs = storm ? PLACES[stormPlace(view.stage, stormLook().place)].boss : null;
-      ctx.fillText((theirs ?? says(view.boss.name)).toUpperCase(), 500, 540);
+      ctx.fillText((theirs ?? says(view.boss.name)).toUpperCase(), 500, by + 210);
     }
     if (storm && !view.over) {
       // A new place: its name, for a few seconds, under where a banner goes.
@@ -795,6 +912,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       words = [];
       fuses = [];
       splats = [];
+      holes = [];
+      moleRuns = [];
       shake = flash = streak = run = runLeft = 0;
     },
     hear(events, quiet, me = 0) {
@@ -1102,6 +1221,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           // Tower of Ryan's Wild: everything new shows here; its sounds are tower/sfx.ts's.
           case "burrow":
           case "surface":
+            if (holes.length < 40) holes.push({ x: e.x, y: e.y, life: 60 * 20, seed: Math.round(e.x * 7 + e.y * 3) });
             burst(e.x, e.y, 14, "#8a6a44", 90, 22);
             ring(e.x, e.y, 80, 24, 14, "#a0703f");
             break;
@@ -1169,6 +1289,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       }
     },
     settle() {
+      holes = holes.filter((h) => --h.life > 0);
+      moleRuns = moleRuns.filter((r) => --r.life > 0);
       sparks = sparks.filter((p) => {
         p.x += p.vx;
         p.y += p.vy;
@@ -1259,8 +1381,17 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         ctx.drawImage(groundFor(build), 0, 0);
         ctx.setTransform(scale, 0, 0, scale, sx, sy);
         const grid = gridOf(build);
-        // Whose tower is whose: its hex rimmed in the builder's colour.
+        // Placing something: every hex it may go on, bright (and in Siege and Wild the road it may go
+        // on, dashed), whatever stands near.
+        if (pointer?.building && grid.hex) {
+          const { free, road } = buildableOf(build, grid);
+          outlineBuildable(ctx, free, grid, 1, "bright");
+          if (road.length) outlineBuildable(ctx, road, grid, 1, "dashed");
+        }
+        // Whose tower is whose: its hex rimmed in the builder's colour (a wall draws its own, fainter
+        // rim, so a line of walls reads as one wall).
         for (const b of build.built) {
+          if (b.key === "wall") continue;
           tracePath(ctx, grid.corners(b.row * build.cols + b.col, 22));
           ctx.strokeStyle = toneOf(TONES_BY_SEAT[b.seat % TONES_BY_SEAT.length]);
           ctx.globalAlpha = 0.85;
@@ -1270,15 +1401,42 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         }
         // Road being laid: a cell marked out, its edge crawling.
         for (const cell of siegeGround(build).works) {
+          // Being dug: staked out with a line between the stakes, a trench begun down the middle, and
+          // the spoil heaped beside it.
           ctx.save();
+          tracePath(ctx, grid.corners(cell, 60));
+          ctx.fillStyle = "rgba(111,82,54,0.45)";
+          ctx.fill();
+          const [wx, wy] = grid.centre(cell);
+          ctx.fillStyle = "#3b2e20";
+          ctx.beginPath();
+          ctx.ellipse(wx, wy, 150, 70, -0.4, 0, Math.PI * 2);
+          ctx.fill();
+          for (let i = 0; i < 4; i++) {
+            ctx.fillStyle = i % 2 ? "#6f5236" : "#8a6a44";
+            ctx.beginPath();
+            ctx.ellipse(wx + 120 + i * 18, wy - 90 + i * 10, 70 - i * 10, 45 - i * 6, 0.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.setLineDash([60, 40]);
           ctx.lineDashOffset = frozen() ? 0 : -frame * 3;
-          ctx.strokeStyle = "#cdb48a";
-          ctx.lineWidth = 22;
+          ctx.strokeStyle = "#e9d5a6";
+          ctx.lineWidth = 14;
           tracePath(ctx, grid.corners(cell, 40));
           ctx.stroke();
+          ctx.setLineDash([]);
+          for (const [sx, sy] of grid.corners(cell, 40)) {
+            ctx.fillStyle = "#5a3b1c";
+            ctx.fillRect(sx - 14, sy - 60, 28, 70);
+            ctx.fillStyle = "#ff8a3d";
+            ctx.fillRect(sx - 16, sy - 66, 32, 16);
+          }
           ctx.restore();
         }
+        // Wild's tunnels: the ridges of cracked earth saboteurs push up going along underground, and
+        // the pits they went down and came up by, fading.
+        for (const run of moleRuns) paintMoleRun(ctx, run.pts, Math.min(1, run.life / 120));
+        for (const h of holes) paintPit(ctx, h.x, h.y, Math.min(1, h.life / 120), h.seed);
         if (pointer?.cell) {
           const [col, row] = pointer.cell;
           const cell = row * build.cols + col;
@@ -1387,6 +1545,21 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
+      // Which way each wall runs (Tower of Ryan's Wild): along the road beside it, or across the road under it.
+      const walled = view.build && view.things.some((t) => t.kind === "tower:wall") ? view.build : null;
+      const wallGrid = walled ? gridOf(walled) : null;
+      const wallRoad = new Set<number>();
+      if (walled && wallGrid) {
+        for (const r of walled.roads ?? [walled.road]) for (const [x, y] of r) {
+          const c = wallGrid.cellAt(x, y);
+          if (c >= 0) wallRoad.add(c);
+        }
+        for (const c of siegeGround(walled).laid) wallRoad.add(c);
+      }
+      const wallCells = new Set(wallGrid ? view.things.filter((t) => t.kind === "tower:wall").map((t) => wallGrid.cellAt(t.x, t.y)) : []);
+      const wallLines = walled && wallGrid ? roadLines(wallGrid.roads, walled.cell, bulwarkLook().roadBend) : [];
+      const wallOf = (t: { x: number; y: number }): WallShape =>
+        wallGrid?.hex ? wallShape(wallGrid.cellAt(t.x, t.y), (c) => wallCells.has(c), (c) => wallRoad.has(c), wallGrid, wallLines) : { runs: [{ angle: 0, length: 220 }, { angle: Math.PI, length: 220 }], pier: false };
       for (const t of view.things) {
         const colour = toneOf(t.tone);
         if (t.kind === "bullet") {
@@ -1656,12 +1829,25 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           };
           // A dark hex plinth with a light at its foot, the same under every tower.
           const plinth = Array.from({ length: 6 }, (_, k) => [t.x + Math.cos(((60 * k - 90) * Math.PI) / 180) * 230, t.y + Math.sin(((60 * k - 90) * Math.PI) / 180) * 230] as const);
-          shape("#2a3140", () => {
+          if (kind === "wall") {
+            // A wall stands on the ground, not a plinth, so walls side by side run together: only a
+            // thin rim in its builder's colour says whose it is.
+            ctx.strokeStyle = toneOf(TONES_BY_SEAT[(t.seat ?? 0) % TONES_BY_SEAT.length]);
+            ctx.globalAlpha = 0.45;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
             plinth.forEach(([px, py], k) => (k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
             ctx.closePath();
-          }, 16);
-          ctx.fillStyle = "#64f0ff";
-          ctx.fillRect(t.x - 40, t.y + 170, 80, 20);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          } else {
+            shape("#2a3140", () => {
+              plinth.forEach(([px, py], k) => (k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+              ctx.closePath();
+            }, 16);
+            ctx.fillStyle = "#64f0ff";
+            ctx.fillRect(t.x - 40, t.y + 170, 80, 20);
+          }
           if (t.mark === "combo") {
             // Working with the tower beside it (Wild's combos): a ring that breathes.
             ctx.strokeStyle = "#7df9ff";
@@ -1706,11 +1892,48 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.textBaseline = "middle";
             ctx.fillText("FREE", 115, -219);
           } else if (kind === "wall") {
-            // Stone blocks, a course higher each level.
-            for (let k = 0; k < level + 1; k++) {
-              const y = 90 - k * 80;
-              const off = k % 2 ? 50 : 0;
-              for (let b = 0; b < 3; b++) shape(k % 2 ? "#8b8f99" : "#9da2ab", () => ctx.roundRect(-170 + off + b * 105 - (off ? 50 : 0), y - 70, 100, 72, 10), 9);
+            // Seen from above: runs of stone blocks out from the middle, along the road as it is drawn
+            // (or across the road it stands on), or to meet the walls beside it halfway; thicker at
+            // level 2, a coping at level 3, and a pier where runs meet.
+            const wall = wallOf(t);
+            const thick = 56 + (level > 1 ? 26 : 0);
+            for (const run of wall.runs) {
+              ctx.save();
+              ctx.rotate(run.angle);
+              const long = run.length / grow;
+              ctx.fillStyle = "rgba(0,0,0,0.28)";
+              ctx.fillRect(0, -thick + 16, long, thick * 2);
+              const blocks = Math.max(1, Math.round(long / 95));
+              const each = long / blocks;
+              for (let row = 0; row < 2; row++)
+                for (let b = 0; b < blocks; b++) shape((b + row) % 2 ? "#8b8f99" : "#9da2ab", () => ctx.rect(b * each, row ? 0 : -thick, each, thick), 7);
+              if (level === 3) shape("#c4c8d0", () => ctx.rect(0, -16, long, 32), 6);
+              ctx.restore();
+            }
+            if (wall.pier) {
+              shape("#7c818b", () => ctx.roundRect(-thick - 4, -thick - 4, (thick + 4) * 2, (thick + 4) * 2, 12), 8);
+              shape("#c4c8d0", () => ctx.roundRect(-thick + 12, -thick + 12, (thick - 12) * 2, (thick - 12) * 2, 8), 5);
+            }
+            if (wall.barricade) {
+              // Across the road: sharpened stakes out both faces, the way the road comes.
+              const across = wall.runs[0]!.angle;
+              ctx.save();
+              ctx.rotate(across);
+              for (let i = -2; i <= 2; i++) {
+                for (const face of [-1, 1]) {
+                  ctx.fillStyle = "#8a5a2c";
+                  ctx.strokeStyle = ink;
+                  ctx.lineWidth = 6;
+                  ctx.beginPath();
+                  ctx.moveTo(i * 80 - 14, face * thick);
+                  ctx.lineTo(i * 80, face * (thick + 110));
+                  ctx.lineTo(i * 80 + 14, face * thick);
+                  ctx.closePath();
+                  ctx.fill();
+                  ctx.stroke();
+                }
+              }
+              ctx.restore();
             }
           } else if (kind === "frost") {
             // A crystal spire: a tall shard, more round it each level, and a cold glow.
@@ -1812,16 +2035,32 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           };
           const r = t.r;
           if (t.mark === "under") {
-            // Underground: a mound of earth on the move, and dust.
-            const heave = frozen() ? 0 : Math.sin(frame / 3 + t.id) * 14;
-            ctx.fillStyle = "#5b4128";
+            // Underground: the earth heaving up over it, cracked, and the ridge it leaves behind.
+            let run = moleRuns.find((m) => m.id === t.id);
+            if (!run && moleRuns.length < 30) moleRuns.push((run = { id: t.id, pts: [[t.x, t.y]], life: 60 * 15 }));
+            if (run) {
+              const [lx, ly] = run.pts[run.pts.length - 1]!;
+              if (Math.hypot(t.x - lx, t.y - ly) > 60 && run.pts.length < 200) run.pts.push([t.x, t.y]);
+              run.life = 60 * 15;
+            }
+            const heave = frozen() ? 0 : Math.sin(frame / 3 + t.id) * 10;
+            ctx.fillStyle = "#6f5236";
             ctx.strokeStyle = "#2d1f12";
-            ctx.lineWidth = 10;
+            ctx.lineWidth = 8;
             ctx.beginPath();
-            ctx.ellipse(t.x, t.y + 40, r * 1.1, r * 0.5 + heave, 0, Math.PI, 0);
-            ctx.closePath();
+            ctx.ellipse(t.x, t.y + 20, r * 0.95, r * 0.6 + heave, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
+            ctx.strokeStyle = "rgba(30,20,10,0.8)";
+            ctx.lineWidth = 6;
+            for (let c = 0; c < 4; c++) {
+              const a = c * 1.6 + t.id;
+              ctx.beginPath();
+              ctx.moveTo(t.x, t.y + 20);
+              ctx.lineTo(t.x + Math.cos(a) * r * 0.5, t.y + 20 + Math.sin(a) * r * 0.32);
+              ctx.lineTo(t.x + Math.cos(a + 0.3) * r * 0.8, t.y + 20 + Math.sin(a + 0.3) * r * 0.5);
+              ctx.stroke();
+            }
             if (!frozen() && frame % 4 === 0 && sparks.length < 700) sparks.push({ x: t.x + (Math.random() - 0.5) * r * 2, y: t.y + 30, vx: (Math.random() - 0.5) * 6, vy: -4 - Math.random() * 4, life: 18, max: 18, colour: "#8a6a44", size: 30 });
           } else if (kind === "saboteur") {
             // A miner: helmet and lamp, a shovel over the shoulder.

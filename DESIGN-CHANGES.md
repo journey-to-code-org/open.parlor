@@ -3,6 +3,123 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## The road is its hexes (a fix)
+
+Reported: "I'm able to build on some road nodes." In Classic the game never lets a tower onto a road hex, so this was the drawing, not the rules. The road was painted as one wide smooth ribbon through the hex middles. On a slant and at a tight bend it swung across the corners of hexes beside it: in 30 maps, about two hexes a map that can be built on were a quarter to two fifths painted as road (the worst 42%), and some road hexes' own corners were left bare. From the board you couldn't tell which hexes were road.
+
+- **First fix:** each road hex was filled with cobbles, the road painted over, and the buildable hexes laid last, whole. That made the road jagged where buildable hexes cut into its curves. It was replaced by the outlines below ("One smooth road").
+- **The Original's squares** are drawn as they always were.
+- **Siege and Wild** still allow towers on road hexes by design, wherever every way in keeps a way to the gate. They now look like road, as they are.
+
+### One smooth road, out to the caves, with the buildable hexes outlined
+
+Asked for, after a first try with kerbs: no hard joins between the road and the caves' roads, and no hexes cutting into the road. "The road can overlap the hexes as long as it's apparent which hexes are buildable."
+
+- **The road is drawn once, smooth, over the stone.** The kerbs along hex edges and the hexes laid over the road made it jagged, so they are gone. Walls still turn (below).
+- **The road reaches the caves and the gate** (`reachOut` in `road.ts`): each road's point off the top or bottom of the field is carried straight on, further, along the line it was on. So the very road the board paints runs on into the cave mouth and under the gate.
+  - The 3-D board paints the ground past its top and bottom edges as two strips of turf the board's own colour. They hold the same roads, painted by the same `paintRoads`, so the road crosses the board's edge without a seam.
+  - The separate lanes are gone: the join between a lane and the road was the hard transition.
+- **Which hexes are buildable is shown, not left to the paint** (`outlineBuildable`): every hex you can build on gets a crisp rim (dark under, light over), drawn over everything, road included. Where the road swings over a corner of one, its rim still shows the whole hex. Road hexes have no rim.
+- **Walls follow the road as it is drawn, and join each other** (`wallShape` in `road.ts`), on both boards:
+  - **A lone wall** runs along the road beside it: the direction of the road's painted centre line (the same smoothing as `paintRoads`), taken across a stretch of a little over two hexes either side of the nearest point. So the road's small wobble through its hexes doesn't turn the wall. The first try lined walls up with the hex side they share with the road; hex sides only come in 60° steps, so beside a curve the wall sat clearly off it.
+  - **On a road hex** (Siege and Wild) a lone wall runs across the road, as a barricade. Call: across, not along. A wall running along the road it blocks would look like a lane divider.
+  - **Beside road the waves laid**, which isn't painted as a smooth line, it falls back on the side it shares (`wallAngle`).
+  - **Walls side by side join.** Each runs to the middle of the side it shares with each wall beside it, so runs meet halfway and a line of walls is one wall, with a low pier where runs meet. The end of a line carries on a little the way the line goes.
+  - **No plinth under a wall**, and no thick rim in its builder's colour, which boxed each one in. A faint rim still says whose it is.
+  - The flat board draws the runs from above, a row thicker at level 2 and a coping at level 3. The 3-D board lays its stones again whenever its shape changes, for example when a wall beside it is built or sold.
+  - Tests check the joins and the line-up on a real field.
+
+### Laid road, tunnels and roadworks, drawn again
+
+Asked for: "the graphics for the saboteur roads and what not are very poorly done." They were:
+- laid road was a fat, pale cross of round-ended ribbons painted over the road, so it read as a spill, not a road;
+- a tunnel was a brown disc;
+- a saboteur underground was a blob.
+
+- **Laid road is a side road, freshly dug** (`paintLaidRoad`):
+  - as wide as the road, in darker earth than its cobbles, with wheel ruts and clods of spoil along both edges;
+  - painted *under* the road, so where they meet the road runs on unbroken and the new one comes in as a side road does.
+- **Tunnels:**
+  - **Pits** (`paintPit`): where a saboteur goes down or comes up there's a pit, dark going down, with a ragged rim of broken earth and the spoil heaped to one side, fading after 20 seconds.
+  - **Mole runs** (`paintMoleRun`): while it is underground the earth heaves over it, cracked, and behind it runs a raised ridge of cracked earth along the line it went, as a mole leaves, fading 15 seconds after it comes up. The screen keeps the line from where it draws the saboteur each frame. The old dotted line from hole to hole is gone, since the ridge shows the way it really went.
+  - **3-D:** the pits are a dark hole, a rim of broken lumps and a heap of spoil. The ridge is a line of low lumps laid behind it as it goes, sinking away.
+- **Roadworks:** besides the stakes and their flags, a line strung between them, a trench begun down the middle and a heap of spoil beside it, on both boards.
+
+### Painting the ground again only where it changed, and what the 3-D board leaked
+
+- **What it was doing:** every hex of road the waves laid rebuilt the 3-D board's whole land:
+  - a new ground texture, a new placing sheet, and the strips past both edges;
+  - every tree, rock, cave and the gate.
+
+  Its old materials and textures were never freed (`scrap` frees geometry only). Measured over a Siege game in headless Chrome, textures on the graphics card went from 9 to 30 after four hexes laid. The flat board likewise painted its whole ground on a new canvas each time.
+- **Now:**
+  - **The land is built once for a field** (its size, roads, ways in and what is closed). Scenery is never rebuilt for road laid.
+  - **The 3-D ground is a `liveTexture`:** a canvas painted again in place and uploaded again, never made anew. Road laid repaints only a rectangle a couple of hexes round what changed. `draw` is handed the same dice every time, so what it paints there matches what was there.
+  - **A change to the sides of shared roads** repaints all of it.
+  - **The placing sheet** is a `liveTexture` too. It is painted again for the towers and road as they are, and only while it is showing. So a hex with a tower on it is no longer lit (that was a limitation of the first version).
+  - **When the land is rebuilt** (a new field), `scrapLand` frees materials and their textures as well as geometry. What is shared (the halo, the cave's dark) is marked so and kept.
+  - **The flat board** keeps its ground canvas and repaints a clipped rectangle round road laid.
+  - **Checked:**
+    - textures held at 10 through the same game (was 9 to 30);
+    - a flat board painted in part after three hexes laid matches one painted whole, but for 111 of 480,000 pixels: faint anti-aliasing along the edges of the repainted rectangle, at most 28 of 765 in colour;
+    - a 3-D board with road laid after its first frame shows it joined in, with no marks.
+- **The 3-D board losing its graphics context, which was there before this branch:**
+  - **The leak above was real but was not the cause:** with it fixed, the context was still lost at the same moment (a swarm wave at wave 6).
+  - **With shadows off it lasted to wave 15 and beyond.** It was not the creeps' own shadows (turned off: still lost), the blasts' lights (Tower of Ryan's have none), effects at all (turned off: lost a little later), the number of creeps (60 swarmers in a still scene: fine), soft shadow filtering, or the shadow map's size.
+  - **So it comes with shadows over a long, busy game in Chrome's software renderer.** Whether a real graphics chip does the same isn't known from here.
+  - **What is checked:** it recovers. The scene already gives way to the flat board when its context is lost. Chrome gave the context back about 1.3 s later, and the 3-D board drew again with nothing done by hand (three re-uploads what it holds, from the canvases kept here). A player sees the flat board for a moment, then 3-D again.
+  - **Call: shadows stay on**, and no other change was kept for this. Only the leak fix is in, and a `memory()` read-out on `Arcade3d` (geometries, textures, lost) for anyone looking into it on a real device.
+
+### Placing, laid road, the caves' room, the gate, piers and barricades, the board's edge
+
+Asked for: every improvement suggested after the transitions, the small polish included.
+
+- **Where something may go, while placing it.** The rims on buildable hexes are faint as part of the ground (they still show which hexes are buildable where the road clips one). While a tower is picked and nothing chosen, bright rims light every hex it may go on. In Siege and Wild, dashed gold rims light the road it may go on too, which nothing showed before.
+  - The table tells the screens it is placing (`building` on the pointer), with or without a hover, so a finger sees it too.
+  - The 3-D board paints the bright rims on a sheet over the board, with the ground, and shows it only while placing. A tower stands over its own hex's rim.
+  - `buildableOf` in `tower/ground.ts` says where; the game still refuses a build that would close a way.
+  - Picking Ryan doesn't light anything: he goes anywhere.
+- **Laid road is a branch of the road** (`paintLaidRoad`): smooth ribbons of fresh earth from each laid hex's middle to every road or laid hex beside it, layer by layer with round ends, so they run together like the road. The patches of hex-shaped earth and the timber edging are gone.
+- **The flat board's caves have room:** set a little lower and smaller, so they sit whole on the field. In Tower of Ryan the boss's bar moves down below them, on a dark band, so the two no longer overlap.
+- **The flat board's gate is a doorway:**
+  - the road runs on into it, seen through a shaded arch, not a black one;
+  - the portcullis is up in its slot;
+  - timber frames the arch, with a torch each side.
+
+  The Original keeps its gate.
+- **Walls:**
+  - the piers where walls meet are now only a little wider and higher than the wall;
+  - a lone wall on the road is drawn as a barricade, with sharpened stakes out of both faces the way the road comes, on both boards.
+- **The 3-D board's edge:** a low stone lip round it, open where a road crosses into the caves or under the gate, so the board sits in the land.
+- **Tests:** a new one for where something may be built (Classic, and Siege's road).
+
+### One turf, board and land alike (3-D)
+
+Asked for: the board's grass and the grass round it met at a hard edge. It did: the board was a lighter green (#3f7d3c, flecked finely) on darker land (#2f6a33, flecked coarsely, tiled small), so it showed as a bright rectangle. Now the board, the ground past its top and bottom edges, and the land round about are painted by one `turf`:
+
+- the same base colour (`TURF`);
+- flecks of grass the same size on the ground whatever each texture's resolution;
+- soft light and dark patches a couple of hexes across.
+
+The land's texture is tiled so its pixels to a scene unit match the board's. Measured in a render, the land beside the board and the board's own edge now come out the same colour. What still darkens the ground down the left is the trees' shade, under a sun from that side.
+
+### Where roads meet the caves, and where they are laid or tunnelled
+
+Asked for: better graphics where the caves meet the roads, and where roads are built or tunnelled.
+
+- **The caves.**
+  - **3-D:** each road now runs on off the board, over the grass and into its cave. The mouth is timbered like a mine (two posts and a lintel), with a lantern hung each side and rock piled over the tunnel. The purple glow of what is coming lights the floor just inside, where the camera can see it. It used to sit up in the rocks, a strip of grass from the road's end, with a purple glow painted on the board.
+  - **Flat board:** the floating purple ovals are now the same timbered cave mouth, small enough for the strip above the first row, with the road running up into it and the letter A, B or C beside it. The Original keeps its portals.
+- **Road the waves lay** (Siege and Wild) reads as new road joined on to the old, and is drawn the same in both boards (`paintLaidRoad` in `road.ts`):
+  - a lane of packed earth runs out to every road or laid hex beside it;
+  - the hex itself is tamped earth;
+  - timber edging runs along every side that faces open ground.
+
+  It used to be a loose hex of dirt with gaps round it.
+- **Roadworks** (a hex being dug): staked out at its corners with orange flags, the ground broken, and the dashed line between the stakes on the flat board. The 3-D board showed nothing before; now it has the stakes and the broken ground.
+- **Tunnels** (Wild's saboteurs): where one goes down and comes up there is a hole in the ground, rimmed with spoil, which fades after 20 seconds. On the flat board a dotted line joins a way down to its way up: the screen pairs each hole it came up by with the nearest one that went down and has no way out yet. The screen keeps these; the game doesn't.
+
+
 ## Wild, the daily run, ascension and playing together, on screen (needs games 0.1.51)
 
 The game half is in open.games (its DESIGN-CHANGES.md). This is what the parlor draws, plays and remembers.

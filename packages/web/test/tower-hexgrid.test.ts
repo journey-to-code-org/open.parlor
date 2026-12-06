@@ -93,3 +93,84 @@ describe("Tower of Ryan's hexes, on the screen", () => {
     expect(grid.roads).toEqual([build.road]);
   });
 });
+
+describe("Tower of Ryan: which way a wall runs", () => {
+  it("runs along the side it shares with the road beside it, across the road it stands on, and flat with no road near", async () => {
+    const { wallAngle } = await import("../src/arcade/road");
+    const { bulwark, BULWARK_PRESETS } = await import("@journey-to-code/games");
+    const s = bulwark.newGame(bulwark.normalize(BULWARK_PRESETS[0]), 1, 4);
+    const build = bulwark.view(s).build!;
+    const grid = gridOf(build);
+    const road = new Set<number>();
+    for (const r of build.roads ?? [build.road]) for (const [x, y] of r) road.add(grid.cellAt(x, y));
+    const isRoad = (c: number) => road.has(c);
+    const all = Array.from({ length: build.cols * build.rows }, (_, c) => c);
+    // Beside exactly one road hex: along the side between them.
+    const beside = all.find((c) => !road.has(c) && grid.across(c).filter((n) => n >= 0 && road.has(n)).length === 1)!;
+    const side = grid.across(beside).findIndex((n) => n >= 0 && road.has(n));
+    const pts = grid.corners(beside, 0);
+    const [ax, ay] = pts[side]!;
+    const [bx, by] = pts[(side + 1) % 6]!;
+    expect(wallAngle(beside, isRoad, grid)).toBeCloseTo(Math.atan2(by - ay, bx - ax));
+    // On the road: across the way to a road hex beside it.
+    const on = all.find((c) => road.has(c) && grid.across(c).some((n) => n >= 0 && road.has(n)))!;
+    const next = grid.across(on).find((n) => n >= 0 && road.has(n))!;
+    const [cx, cy] = grid.centre(on);
+    const [nx, ny] = grid.centre(next);
+    expect(wallAngle(on, isRoad, grid)).toBeCloseTo(Math.atan2(ny - cy, nx - cx) + Math.PI / 2);
+    // Nothing near: flat.
+    const alone = all.find((c) => !road.has(c) && grid.across(c).every((n) => n < 0 || !road.has(n)))!;
+    expect(wallAngle(alone, isRoad, grid)).toBe(0);
+  });
+});
+
+describe("Tower of Ryan: walls that join, and follow the road as drawn", () => {
+  it("joins walls side by side halfway, and lines a lone wall up with the road beside it", async () => {
+    const { wallShape, roadLines, nearestRun } = await import("../src/arcade/road");
+    const { bulwark, BULWARK_PRESETS } = await import("@journey-to-code/games");
+    const s = bulwark.newGame(bulwark.normalize(BULWARK_PRESETS[0]), 1, 4);
+    const build = bulwark.view(s).build!;
+    const grid = gridOf(build);
+    const road = new Set<number>();
+    for (const r of build.roads ?? [build.road]) for (const [x, y] of r) road.add(grid.cellAt(x, y));
+    const lines = roadLines(grid.roads, build.cell, 72);
+    const all = Array.from({ length: build.cols * build.rows }, (_, c) => c);
+    const ground = all.filter((c) => !road.has(c));
+    // Two walls side by side: each runs to the middle of the side between them, with a pier.
+    const a = ground.find((c) => grid.across(c).some((n) => n >= 0 && !road.has(n)))!;
+    const b = grid.across(a).find((n) => n >= 0 && !road.has(n))!;
+    const walls = new Set([a, b]);
+    const shape = wallShape(a, (c) => walls.has(c), (c) => road.has(c), grid, lines);
+    const [ax, ay] = grid.centre(a);
+    const [bx, by] = grid.centre(b);
+    expect(shape.pier).toBe(true);
+    expect(shape.runs[0]!.angle).toBeCloseTo(Math.atan2(by - ay, bx - ax));
+    expect(shape.runs[0]!.length).toBeCloseTo(Math.hypot(bx - ax, by - ay) / 2);
+    // A lone wall beside the road: along the road as drawn there, both ways.
+    const lone = ground.find((c) => grid.across(c).some((n) => n >= 0 && road.has(n)))!;
+    const [lx, ly] = grid.centre(lone);
+    const alone = wallShape(lone, () => false, (c) => road.has(c), grid, lines);
+    const run = nearestRun(lines, lx, ly, grid.radius * 2.2);
+    expect(alone.pier).toBe(false);
+    expect(alone.runs.map((r) => r.angle)).toEqual([run.angle, run.angle + Math.PI]);
+    expect(run.distance).toBeLessThan(grid.radius * 2.2);
+  });
+});
+
+describe("Tower of Ryan: where something may be built", () => {
+  it("is every hex off the road with nothing on it, and in Siege and Wild the road too", async () => {
+    const { buildableOf } = await import("../src/arcade/tower/ground");
+    const { bulwark, BULWARK_PRESETS } = await import("@journey-to-code/games");
+    for (const id of ["standard", "siege"]) {
+      const s = bulwark.newGame(bulwark.normalize(BULWARK_PRESETS.find((p) => p.id === id)), 1, 6);
+      const build = bulwark.view(s).build!;
+      const grid = gridOf(build);
+      const road = new Set<number>();
+      for (const r of build.roads ?? [build.road]) for (const [x, y] of r) if (grid.cellAt(x, y) >= 0) road.add(grid.cellAt(x, y));
+      const { free, road: onRoad } = buildableOf(build, grid);
+      expect(free.every((c) => !road.has(c))).toBe(true);
+      expect(free.length + road.size).toBe(build.cols * build.rows);
+      expect(onRoad.length).toBe(id === "siege" ? road.size : 0);
+    }
+  });
+});
