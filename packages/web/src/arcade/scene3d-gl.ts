@@ -90,7 +90,10 @@ const paints = new Map<string, MeshStandardMaterial>();
 function paint(color: string, rough = 0.8, metal = 0, glow = 0): MeshStandardMaterial {
   const key = `${color}/${rough}/${metal}/${glow}`;
   let m = paints.get(key);
-  if (!m) paints.set(key, (m = new MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive: glow ? color : "#000000", emissiveIntensity: glow })));
+  if (!m) {
+    paints.set(key, (m = new MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive: glow ? color : "#000000", emissiveIntensity: glow })));
+    m.userData.shared = true;
+  }
   return m;
 }
 const neons = new Map<string, MeshBasicMaterial>();
@@ -101,14 +104,20 @@ const neons = new Map<string, MeshBasicMaterial>();
 function neon(color: string, much = 1.7): MeshBasicMaterial {
   const key = `${color}/${much}`;
   let m = neons.get(key);
-  if (!m) neons.set(key, (m = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(much), toneMapped: false })));
+  if (!m) {
+    neons.set(key, (m = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(much), toneMapped: false })));
+    m.userData.shared = true;
+  }
   return m;
 }
 const lights = new Map<string, MeshBasicMaterial>();
 /** Something that glows by itself. */
 function lit(color: string): MeshBasicMaterial {
   let m = lights.get(color);
-  if (!m) lights.set(color, (m = new MeshBasicMaterial({ color })));
+  if (!m) {
+    lights.set(color, (m = new MeshBasicMaterial({ color })));
+    m.userData.shared = true;
+  }
   return m;
 }
 function put<T extends Object3D>(parent: Object3D, o: T, x = 0, y = 0, z = 0): T {
@@ -130,6 +139,18 @@ const ball = (r: number, m: Material, sx = 1, sy = 1, sz = 1) => {
   return o;
 };
 const spike = (r: number, h: number, m: Material, sides = 12) => solid(new ConeGeometry(r, h, sides), m);
+/**
+ * Spheres for the creeps, of which a wave can have hundreds: one sphere geometry each size of
+ * detail, shared and scaled, never freed (`scrap` leaves shared geometry alone). Small parts
+ * cast no shadow.
+ */
+const UNIT_SPHERES = [new SphereGeometry(1, 16, 12), new SphereGeometry(1, 8, 6)];
+for (const g of UNIT_SPHERES) g.userData.shared = true;
+const orb = (r: number, m: Material, sx = 1, sy = 1, sz = 1) => {
+  const o = solid(UNIT_SPHERES[r < 0.3 ? 1 : 0]!, m, r >= 0.3);
+  o.scale.set(r * sx, r * sy, r * sz);
+  return o;
+};
 function rng(seed: number) {
   let s = seed >>> 0;
   return () => {
@@ -151,11 +172,23 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D,
   t.anisotropy = 4;
   return t;
 }
+/**
+ * Free a Tower of Ryan tower or creep: its geometry, as `scrap` does, and its materials too, which
+ * its model made for itself alone (`scrap` leaves materials, which other scenes' models share).
+ */
+function scrapModel(o: Object3D) {
+  o.traverse((x) => {
+    const m = x as Mesh;
+    if (!m.isMesh) return;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) if (!mat.userData.shared) mat.dispose();
+  });
+  scrap(o);
+}
 /** Free what a group holds on the graphics card, and take it out of the scene. */
 function scrap(o: Object3D) {
   o.traverse((x) => {
     const m = x as Mesh;
-    if (m.isMesh) m.geometry.dispose();
+    if (m.isMesh && !m.geometry.userData.shared) m.geometry.dispose();
   });
   o.removeFromParent();
 }
@@ -546,82 +579,116 @@ interface World {
 const TOWER_TOP: Record<string, number> = { dart: 0.5, mortar: 0.36, frost: 0.56, tesla: 0.62, sniper: 0.78 };
 
 function towerModel(kind: string, colour: string, level: number, seat: number | undefined) {
+  // After the tower sheet: each its own silhouette and colour on a dark hex plinth with a cyan
+  // light at its foot, and more of it at each level.
   const g = new Group();
   const head = new Group();
-  const stone = paint("#9a9ca6", 0.9);
-  const darkStone = paint("#6f727c", 0.9);
+  const slate = paint("#2b3039", 0.7, 0.2);
+  const iron = paint("#3a3f48", 0.45, 0.6);
+  const dark = paint("#22262e", 0.5, 0.5);
   const wood = paint("#9b6b3c", 0.8);
-  const iron = paint("#2c3038", 0.45, 0.6);
-  const tone = paint(colour, 0.5, 0.1);
+  const tone = paint(colour, 0.45, 0.15);
   const gold = paint("#f2c14e", 0.35, 0.6);
-  // The footing every tower stands on, with a band of gold for each level it has been raised.
-  // A hex plinth, to sit on Tower of Ryan's hexes, rimmed in the builder's colour.
-  put(g, drum(0.255, 0.27, 0.1, darkStone, 6), 0, 0.05, 0);
-  put(g, drum(0.27, 0.27, 0.015, paint(seatColour(seat), 0.6), 6), 0, 0.105, 0);
-  for (let i = 0; i < level; i++) put(g, drum(0.205 - i * 0.012, 0.205 - i * 0.012, 0.022, gold, 20), 0, 0.115 + i * 0.03, 0);
-  // Whose it is: a pennant in the builder's colour.
-  put(g, drum(0.008, 0.008, 0.3, iron, 5), -0.17, 0.25, -0.17);
-  put(g, box(0.1, 0.06, 0.008, paint(seatColour(seat), 0.7)), -0.12, 0.36, -0.17);
-  const grow = 1 + (level - 1) * 0.14;
+  const cyan = new MeshStandardMaterial({ color: "#64f0ff", emissive: "#64f0ff", emissiveIntensity: 1.2, roughness: 0.3 });
+  // The plinth: a dark hex, rimmed in the builder's colour, a cyan light for each level on its front.
+  put(g, drum(0.255, 0.27, 0.1, slate, 6), 0, 0.05, 0);
+  // The rim shows round the edge only: the slate top sits a little higher, inside it.
+  put(g, drum(0.275, 0.275, 0.02, paint(seatColour(seat), 0.6), 6), 0, 0.1, 0);
+  put(g, drum(0.235, 0.24, 0.025, slate, 6), 0, 0.115, 0);
+  for (let i = 0; i < level; i++) put(g, box(0.045, 0.018, 0.012, cyan), 0.235, 0.06, (i - (level - 1) / 2) * 0.07).rotation.y = Math.PI / 2;
+  const grow = 1 + (level - 1) * 0.12;
+  /** Three legs splayed from a hub at height `h`. */
+  const tripod = (h: number, spread: number, m: MeshStandardMaterial) => {
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3 + Math.PI / 6;
+      const leg = put(g, box(0.03, h * 1.15, 0.03, m), Math.cos(a) * spread * 0.5, 0.1 + h / 2, Math.sin(a) * spread * 0.5);
+      leg.rotation.z = Math.cos(a) * 0.45;
+      leg.rotation.x = -Math.sin(a) * 0.45;
+    }
+    put(g, drum(0.06, 0.08, 0.06, m, 10), 0, 0.1 + h, 0);
+  };
   if (kind === "mortar") {
-    put(g, drum(0.17, 0.19, 0.14, stone, 12), 0, 0.17, 0);
-    head.position.y = 0.26;
-    const pot = put(head, drum(0.1, 0.12, 0.22, iron, 14), 0.03, 0.04, 0);
-    pot.rotation.z = -0.75;
-    const band = put(head, drum(0.125, 0.125, 0.04, tone, 14), 0.03, 0.04, 0);
-    band.rotation.z = -0.75;
-    put(head, drum(0.11, 0.11, 0.05, wood, 12), 0, -0.04, 0);
+    // An orange cannon on a wooden cradle, crates of shells round it (more each level), gears at the top level.
+    for (let i = 0; i < level + 1; i++) {
+      const a = (i * Math.PI * 2) / 4 + 0.4;
+      const crate = put(g, box(0.09, 0.08, 0.09, wood), Math.cos(a) * 0.17, 0.15, Math.sin(a) * 0.17);
+      crate.rotation.y = a;
+    }
+    put(g, box(0.2, 0.1, 0.16, wood), 0, 0.16, 0);
+    head.position.y = 0.25;
+    // The barrel lies out along +x, raised a little: a cannon, not a pot.
+    const tilt = -1.2;
+    const along = (d: number): [number, number] => [Math.sin(-tilt) * d, Math.cos(-tilt) * d];
+    const barrel = put(head, drum(0.075, 0.1, 0.36, tone, 16), ...along(0.08), 0);
+    barrel.rotation.z = tilt;
+    for (const at of [-0.05, 0.1]) {
+      const band = put(head, drum(0.105, 0.105, 0.025, paint("#b06a2c", 0.4, 0.5), 16), ...along(0.08 + at), 0);
+      band.rotation.z = tilt;
+    }
+    const mouth = put(head, drum(0.06, 0.06, 0.02, dark, 16), ...along(0.265), 0);
+    mouth.rotation.z = tilt;
+    put(head, ball(0.08, paint("#b06a2c", 0.4, 0.5)), -0.08, -0.02, 0);
+    if (level === 3) for (const side of [-1, 1]) put(head, solid(new TorusGeometry(0.045, 0.014, 6, 10), gold), -0.04, 0.0, side * 0.1);
   } else if (kind === "frost") {
-    put(g, drum(0.11, 0.16, 0.2, stone, 6), 0, 0.2, 0);
-    put(g, drum(0.14, 0.11, 0.03, paint("#dff6ff", 0.3), 6), 0, 0.31, 0);
-    head.position.y = 0.5;
-    const ice = new MeshStandardMaterial({ color: "#bff3ff", emissive: colour, emissiveIntensity: 0.55, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.92 });
-    const crystal = solid(new OctahedronGeometry(0.11, 0), ice);
-    crystal.scale.y = 1.7;
+    // A crystal spire: a tall shard in the middle, a crown of smaller ones round it, more each level.
+    const ice = new MeshStandardMaterial({ color: "#bff3ff", emissive: colour, emissiveIntensity: 0.55, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.9 });
+    put(g, drum(0.17, 0.2, 0.04, paint("#9fdcea", 0.3), 6), 0, 0.12, 0);
+    for (let i = 0; i < 3 + level * 2; i++) {
+      const a = (i * Math.PI * 2) / (3 + level * 2);
+      const shard = put(g, spike(0.035, 0.18 + (i % 2) * 0.06, ice, 5), Math.cos(a) * 0.15, 0.2, Math.sin(a) * 0.15);
+      shard.rotation.z = Math.cos(a) * 0.45;
+      shard.rotation.x = -Math.sin(a) * 0.45;
+    }
+    head.position.y = 0.42;
+    const crystal = solid(new OctahedronGeometry(0.1, 0), ice);
+    crystal.scale.y = 2.4;
     crystal.name = "spin";
     head.add(crystal);
-    for (let i = 1; i < level; i++) {
-      const shard = solid(new OctahedronGeometry(0.04, 0), ice);
-      shard.scale.y = 1.6;
-      shard.position.set(Math.cos(i * 2.6) * 0.17, -0.06, Math.sin(i * 2.6) * 0.17);
-      crystal.add(shard);
-    }
+    put(head, ball(0.04, lit("#ffffff")), 0, 0, 0);
   } else if (kind === "tesla") {
-    put(g, drum(0.1, 0.15, 0.1, iron, 10), 0, 0.15, 0);
-    put(g, drum(0.03, 0.04, 0.42, iron, 8), 0, 0.38, 0);
-    const copper = paint("#c9793a", 0.3, 0.8);
-    [0.13, 0.1, 0.075].forEach((r, i) => {
-      const coil = solid(new TorusGeometry(r, 0.018, 8, 20), copper);
-      coil.rotation.x = Math.PI / 2;
-      put(g, coil, 0, 0.27 + i * 0.11, 0);
-    });
-    head.position.y = 0.62;
-    const orb = solid(new SphereGeometry(0.07, 14, 10), new MeshStandardMaterial({ color: "#ffffff", emissive: colour, emissiveIntensity: 1.6, roughness: 0.2 }), false);
+    // A coil: a glass dome with a purple orb, posts round it, and a grey ring over the top.
+    put(g, drum(0.16, 0.19, 0.06, iron, 10), 0, 0.13, 0);
+    for (let i = 0; i < 2 + level; i++) {
+      const a = (i * Math.PI * 2) / (2 + level);
+      put(g, drum(0.016, 0.016, 0.22, paint("#7d5aa6", 0.4, 0.5), 6), Math.cos(a) * 0.14, 0.27, Math.sin(a) * 0.14);
+    }
+    const glass = new MeshStandardMaterial({ color: "#c9a8ff", roughness: 0.1, transparent: true, opacity: 0.35 });
+    put(g, solid(new SphereGeometry(0.11, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass, false), 0, 0.16, 0);
+    head.position.y = 0.2;
+    const orb = solid(new SphereGeometry(0.065, 14, 10), new MeshStandardMaterial({ color: "#ffffff", emissive: colour, emissiveIntensity: 1.6, roughness: 0.2 }), false);
     orb.name = "pulse";
     head.add(orb);
+    put(g, drum(0.022, 0.03, 0.2, iron, 8), 0, 0.34, 0);
+    const ring = solid(new TorusGeometry(0.11 + level * 0.012, 0.035, 10, 24), paint("#a9adb8", 0.3, 0.7));
+    ring.rotation.x = Math.PI / 2;
+    put(g, ring, 0, 0.47, 0);
   } else if (kind === "sniper") {
-    put(g, drum(0.085, 0.12, 0.52, stone, 10), 0, 0.36, 0);
-    put(g, drum(0.14, 0.1, 0.05, darkStone, 10), 0, 0.64, 0);
-    head.position.y = 0.72;
-    put(head, box(0.14, 0.08, 0.1, tone), 0, 0.02, 0);
-    const barrel = put(head, drum(0.014, 0.018, 0.5, iron, 8), 0.26, 0.03, 0);
+    // A long gold rifle with a scope, on a tripod: the barrel longer each level.
+    tripod(0.2, 0.3, iron);
+    head.position.y = 0.34;
+    put(head, box(0.18, 0.07, 0.08, gold), 0, 0, 0);
+    put(head, box(0.08, 0.06, 0.05, paint("#7a6224", 0.5, 0.4)), -0.12, -0.02, 0);
+    const barrel = put(head, drum(0.014, 0.018, 0.34 + level * 0.06, dark, 8), 0.24 + level * 0.03, 0.01, 0);
     barrel.rotation.z = Math.PI / 2;
-    put(head, box(0.1, 0.03, 0.03, gold), 0.05, 0.085, 0);
+    const scope = put(head, drum(0.022, 0.022, 0.12, dark, 10), 0.03, 0.07, 0);
+    scope.rotation.z = Math.PI / 2;
+    put(head, ball(0.018, lit("#64f0ff")), 0.095, 0.07, 0);
   } else {
-    // A dart tower, and anything this scene hasn't been taught yet.
-    put(g, drum(0.13, 0.15, 0.24, wood, 10), 0, 0.22, 0);
-    put(g, drum(0.17, 0.14, 0.05, stone, 10), 0, 0.365, 0);
-    for (let i = 0; i < 6; i++) put(g, box(0.05, 0.05, 0.05, stone), Math.cos((i * Math.PI) / 3) * 0.14, 0.415, Math.sin((i * Math.PI) / 3) * 0.14);
-    head.position.y = 0.46;
-    put(head, box(0.14, 0.08, 0.12, tone), 0, 0, 0);
-    const barrel = put(head, drum(0.022, 0.028, 0.26, iron, 8), 0.14, 0.01, 0);
-    barrel.rotation.z = Math.PI / 2;
-    // A crossbow's arms.
-    put(head, box(0.02, 0.02, 0.3, wood), 0.1, 0.02, 0);
+    // A dart turret on three legs: green, one barrel, two from the second level, a rack of darts at the third.
+    tripod(0.16, 0.32, paint("#2f5e2a", 0.6, 0.2));
+    head.position.y = 0.32;
+    put(head, box(0.16, 0.1, 0.13, tone), 0, 0, 0);
+    put(head, box(0.06, 0.05, 0.14, paint("#2f5e2a", 0.6, 0.2)), -0.06, 0.07, 0);
+    for (const off of level > 1 ? [-0.035, 0.035] : [0]) {
+      const barrel = put(head, drum(0.016, 0.02, 0.22, iron, 8), 0.17, 0.0, off);
+      barrel.rotation.z = Math.PI / 2;
+      put(head, ball(0.018, paint("#7fe07a", 0.4)), 0.28, 0.0, off);
+    }
+    if (level === 3) for (let i = 0; i < 3; i++) put(head, drum(0.012, 0.012, 0.08, paint("#9be37c", 0.4), 6), -0.02, 0.0 + i * 0.03, 0.1).rotation.z = Math.PI / 2;
   }
   head.scale.setScalar(grow);
   g.add(head);
-  // A little over life size, so that it fills its square.
+  // A little over life size, so that it fills its hex.
   g.scale.setScalar(1.22);
   return { group: g, head };
 }
@@ -629,73 +696,120 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
 interface Creep { group: Group; body: Object3D; wings: Object3D[]; skin: MeshStandardMaterial; kind: string; last: [number, number]; turn: number; slowed: boolean }
 
 function creepModel(kind: string, colour: string, r: number): Creep {
+  // After the creep sheet: each its own shape at its own size, in the game's colours.
   const g = new Group();
   const body = new Group();
   g.add(body);
   const skin = new MeshStandardMaterial({ color: colour, roughness: 0.65 });
   const dark = paint("#1b1e26", 0.8);
+  const steel = paint("#b8bec8", 0.35, 0.7);
+  const flesh = paint("#f0d9b5", 0.7);
   const white = lit("#ffffff");
   const wings: Object3D[] = [];
   // Every creep is modelled facing +x and about a unit wide, then scaled to its own size.
-  const eyes = (x: number, y: number, apart: number, size: number) => {
+  const eyes = (x: number, y: number, apart: number, size: number, iris: Material = dark) => {
     for (const side of [-1, 1]) {
-      put(body, ball(size, white), x, y, side * apart);
-      put(body, ball(size * 0.55, dark), x + size * 0.6, y, side * apart);
+      put(body, orb(size, white), x, y, side * apart);
+      put(body, orb(size * 0.55, iris), x + size * 0.6, y, side * apart);
     }
   };
+  const feet = (apart: number, size: number) => {
+    for (const side of [-1, 1]) wings.push(put(body, orb(size, dark, 1.3, 0.7, 1), 0, size * 0.7, side * apart));
+  };
   if (kind === "flyer") {
+    // A little blue dragon: body, head, tail, bat wings that flap, and its shadow off on the ground.
     body.position.y = 3.6;
-    put(body, ball(0.75, skin, 1.5, 0.7, 0.8), 0, 0, 0);
-    put(body, spike(0.25, 0.7, paint("#f2c14e", 0.5)), 1.3, 0, 0).rotation.z = -Math.PI / 2;
-    eyes(0.8, 0.25, 0.3, 0.16);
+    put(body, orb(0.6, skin, 1.4, 0.8, 0.8), 0, 0, 0);
+    put(body, orb(0.36, skin, 1.2, 1, 1), 0.85, 0.35, 0);
+    eyes(1.15, 0.45, 0.16, 0.09, paint("#f2c14e", 0.4));
+    for (const side of [-1, 1]) put(body, spike(0.06, 0.3, paint("#9fc8ff", 0.5)), 0.75, 0.75, side * 0.15).rotation.z = -0.4;
+    const tail = put(body, spike(0.18, 1.1, skin, 8), -0.95, -0.05, 0);
+    tail.rotation.z = Math.PI / 2;
+    const membrane = paint("#3f6fc2", 0.7);
     for (const side of [-1, 1]) {
       const wing = new Group();
-      put(wing, box(0.8, 0.06, 1.5, skin), 0, 0, side * 0.75);
-      put(body, wing, -0.1, 0.2, side * 0.45);
+      const bone = put(wing, box(0.08, 0.08, 1.6, skin), 0.15, 0, side * 0.8);
+      bone.rotation.x = 0;
+      put(wing, box(0.9, 0.04, 1.5, membrane), -0.25, -0.02, side * 0.8);
+      put(body, wing, 0, 0.25, side * 0.35);
       wing.userData.side = side;
       wings.push(wing);
     }
-    // What it leaves on the ground.
-    const shade = new Mesh(new CircleGeometry(0.9, 16).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.28, depthWrite: false }));
-    put(g, shade, 0, 0.06, 0);
+    // Its shadow, well off to one side: it is up high.
+    const shade = new Mesh(new CircleGeometry(0.85, 16).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.26, depthWrite: false }));
+    put(g, shade, -0.9, 0.06, 0.9);
   } else if (kind === "brute") {
-    put(body, solid(new DodecahedronGeometry(0.95, 0), skin), 0, 1.0, 0);
-    put(body, ball(0.42, paint("#d9c7a8", 0.7)), 0.25, 2.05, 0);
-    eyes(0.55, 2.1, 0.17, 0.09);
+    // Grey armour, a visor, spiked shoulders, a shield on one side and a mace in the other hand.
+    put(body, solid(new DodecahedronGeometry(0.9, 0), skin), 0, 1.0, 0);
+    put(body, orb(0.45, steel, 1, 1.05, 1), 0.15, 2.0, 0);
+    put(body, box(0.1, 0.08, 0.5, dark), 0.55, 2.02, 0);
     for (const side of [-1, 1]) {
-      put(body, ball(0.45, paint("#4a4e5a", 0.5, 0.5)), 0, 1.5, side * 0.95);
-      put(body, ball(0.36, skin), 0.35, 0.75, side * 1.05);
+      put(body, orb(0.42, steel), 0, 1.55, side * 0.9);
+      for (let k = 0; k < 2; k++) put(body, spike(0.09, 0.32, steel, 6), k * 0.2 - 0.1, 1.95, side * 0.95);
     }
-    put(body, box(0.5, 0.2, 1.3, paint("#4a4e5a", 0.5, 0.5)), 0.55, 1.05, 0);
+    put(body, box(0.15, 1.2, 0.95, paint("#6b707a", 0.45, 0.5)), 0.6, 1.0, -1.05);
+    put(body, orb(0.18, steel), 0.68, 1.05, -1.05);
+    put(body, drum(0.05, 0.05, 0.9, wood3(), 6), 0.6, 0.85, 1.1);
+    const mace = put(body, orb(0.24, steel), 0.6, 1.35, 1.1);
+    for (let k = 0; k < 6; k++) put(mace, spike(0.06, 0.18, steel, 5), Math.cos(k) * 0.24, Math.sin(k * 2) * 0.2, Math.sin(k) * 0.24);
+    feet(0.45, 0.3);
   } else if (kind === "boss") {
-    put(body, ball(1, skin, 1, 1.05, 1), 0, 1.05, 0);
-    eyes(0.82, 1.35, 0.36, 0.18);
-    for (const side of [-1, 1]) put(body, spike(0.2, 0.7, paint("#f4ead2", 0.5)), 0.3, 2.0, side * 0.55).rotation.x = side * 0.5;
-    const crown = solid(new TorusGeometry(0.42, 0.09, 8, 16), paint("#f2c14e", 0.3, 0.7));
-    crown.rotation.x = Math.PI / 2;
-    put(body, crown, 0, 2.12, 0);
-    for (let i = 0; i < 5; i++) put(body, spike(0.09, 0.3, paint("#f2c14e", 0.3, 0.7), 6), Math.cos((i * Math.PI * 2) / 5) * 0.42, 2.3, Math.sin((i * Math.PI * 2) / 5) * 0.42);
-    put(body, box(0.3, 0.12, 0.9, dark), 0.85, 0.7, 0);
+    // Big, crimson, armoured and horned, a cape behind, an axe in hand, eyes that glow.
+    const plate = paint("#7a1424", 0.4, 0.5);
+    put(body, orb(1, skin, 1, 1.1, 1), 0, 1.1, 0);
+    put(body, orb(0.5, plate, 1, 1, 1), 0.2, 2.25, 0);
+    eyes(0.62, 2.3, 0.2, 0.1, lit("#ffcc33"));
+    for (const side of [-1, 1]) {
+      const horn = put(body, spike(0.14, 0.9, paint("#e8d6c0", 0.5), 8), 0.05, 2.75, side * 0.42);
+      horn.rotation.x = side * 0.55;
+      horn.rotation.z = 0.25;
+      put(body, orb(0.45, plate, 1.1, 0.8, 1), 0, 1.75, side * 0.95);
+    }
+    put(body, box(0.12, 1.9, 1.9, paint("#4a0a14", 0.8)), -0.75, 1.05, 0);
+    put(body, drum(0.05, 0.05, 2.0, wood3(), 6), 0.8, 1.2, 1.15);
+    put(body, box(0.5, 0.6, 0.08, steel), 0.95, 2.0, 1.15);
+    feet(0.55, 0.38);
   } else if (kind === "runner") {
-    const lean = put(body, spike(0.6, 1.7, skin, 10), 0, 0.95, 0);
-    lean.rotation.z = -1.1;
-    put(body, ball(0.42, paint("#f0d9b5", 0.7)), 0.75, 1.35, 0);
-    eyes(1.0, 1.42, 0.17, 0.09);
-    for (const side of [-1, 1]) wings.push(put(body, ball(0.2, dark), -0.1, 0.2, side * 0.3));
+    // Lean, leaning into it, goggles on.
+    const lean = put(body, orb(0.45, skin, 0.9, 1.4, 0.8), 0.1, 1.05, 0);
+    lean.rotation.z = -0.45;
+    put(body, orb(0.36, skin), 0.55, 1.85, 0);
+    for (const side of [-1, 1]) put(body, orb(0.11, lit("#64f0ff")), 0.85, 1.92, side * 0.14);
+    put(body, box(0.06, 0.06, 0.5, dark), 0.8, 1.92, 0);
+    put(body, box(0.4, 0.5, 0.5, paint("#8a5a2c", 0.8)), -0.35, 1.2, 0);
+    feet(0.25, 0.22);
   } else if (kind === "swarm") {
-    put(body, ball(0.95, skin), 0, 1.0, 0);
-    eyes(0.72, 1.25, 0.32, 0.2);
+    // A huddle of little pink ones, each with eyes.
+    const spots: [number, number, number, number][] = [[0.1, 0.48, 0, 0.48], [0.55, 0.34, 0.5, 0.34], [0.55, 0.34, -0.5, 0.34], [-0.5, 0.34, 0.42, 0.34], [-0.5, 0.34, -0.42, 0.34]];
+    spots.forEach(([x, y, z, size], i) => {
+      put(body, orb(size, skin, 1, 0.85, 1), x, y, z);
+      // Eyes on the ones at the front: who looks back doesn't show.
+      if (i < 3) for (const side of [-1, 1]) put(body, orb(size * 0.22, white), x + size * 0.8, y + size * 0.2, z + side * size * 0.35);
+    });
   } else {
-    // A grunt: a round body, a head, and a helmet.
-    put(body, ball(0.8, skin, 1, 1.1, 1), 0, 0.95, 0);
-    put(body, ball(0.5, paint("#f0d9b5", 0.7)), 0.15, 2.0, 0);
-    eyes(0.5, 2.05, 0.2, 0.1);
-    put(body, solid(new SphereGeometry(0.54, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), paint("#6f727c", 0.4, 0.6)), 0.15, 2.08, 0);
-    for (const side of [-1, 1]) wings.push(put(body, ball(0.26, dark), 0.05, 0.22, side * 0.4));
+    // A grunt: red tunic, red helmet, a spear held up beside it.
+    put(body, orb(0.62, skin, 1, 1.2, 1), 0, 0.95, 0);
+    put(body, orb(0.42, flesh), 0.1, 1.85, 0);
+    eyes(0.42, 1.88, 0.16, 0.08);
+    put(body, solid(new SphereGeometry(0.47, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), skin), 0.1, 1.9, 0);
+    put(body, box(0.5, 0.06, 0.06, skin), 0.3, 1.88, 0);
+    put(body, drum(0.035, 0.035, 2.2, wood3(), 6), 0.45, 1.3, 0.62);
+    put(body, spike(0.09, 0.3, steel, 6), 0.45, 2.55, 0.62);
+    feet(0.3, 0.24);
   }
+  // Only the big parts cast shadows: a wave of hundreds of small ones would cost more than it shows.
+  body.traverse((o) => {
+    const m = o as Mesh;
+    // (Shared spheres are already sorted out by `orb`.)
+    if (!m.isMesh || m.geometry.userData.shared) return;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    if ((m.geometry.boundingSphere?.radius ?? 1) < 0.35) m.castShadow = m.receiveShadow = false;
+  });
   g.scale.setScalar(r);
   return { group: g, body, wings, skin, kind, last: [NaN, NaN], turn: Math.PI / 2, slowed: false };
 }
+/** Wood for hafts and shafts. */
+const wood3 = () => paint("#8a5a2c", 0.8);
 
 function tree(n: () => number): Group {
   const g = new Group();
@@ -761,8 +875,9 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     // The board: turf, the cells that can be built on (stone hexes, or squares), and every road, painted once.
     const px = 128;
     const s = px / build.cell;
-    const tw = Math.round(FW * s);
-    const th = Math.round(FH * s);
+    // (FW and FH are the field in scene units here; the texture is painted in field units × s.)
+    const tw = Math.round((FW / K) * s);
+    const th = Math.round((FH / K) * s);
     const map = canvasTexture(tw, th, (g, noise) => {
       g.fillStyle = "#3f7d3c";
       g.fillRect(0, 0, tw, th);
@@ -793,7 +908,10 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         grid.roads.map((road) => road.map(([x, y]) => [x * s, y * s] as [number, number])),
         px,
         bulwarkLook().roadBend,
-        { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.45)", stone: "#5c5348", grass: "#2f6a33" },
+        // Cobbles on hexes; the dirt road it always had on the Original's squares.
+        grid.hex
+          ? { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.45)", stone: "#5c5348", grass: "#2f6a33" }
+          : { shoulder: "#4d3c27", dirt: "#b99a6b", crown: "#c9ac7c", rut: "rgba(77,60,39,0.45)", stone: "#6e5a40", grass: "#2f6a33" },
         (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= th }),
       );
       // Road the waves laid (Tower of Ryan's Siege): packed dirt, a cell at a time.
@@ -921,8 +1039,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     headroom: 0.9,
     shake: () => shaking,
     reset() {
-      for (const t of towers.values()) scrap(t.group);
-      for (const c of creeps.values()) scrap(c.group);
+      for (const t of towers.values()) scrapModel(t.group);
+      for (const c of creeps.values()) scrapModel(c.group);
       towers.clear();
       creeps.clear();
       shaking = 0;
@@ -1016,7 +1134,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           const kind = t.kind.slice(6);
           let tower = towers.get(t.id);
           if (!tower || tower.level !== (t.level ?? 1) || tower.kind !== kind) {
-            if (tower) scrap(tower.group);
+            if (tower) scrapModel(tower.group);
             const made = towerModel(kind, toneOf(t.tone), t.level ?? 1, t.seat);
             tower = { ...made, level: t.level ?? 1, kind };
             towers.set(t.id, tower);
@@ -1033,7 +1151,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           const kind = t.kind.slice(6);
           let c = creeps.get(t.id);
           if (!c || c.kind !== kind) {
-            if (c) scrap(c.group);
+            if (c) scrapModel(c.group);
             c = creepModel(kind, toneOf(t.tone), (t.r * K) / (kind === "boss" || kind === "swarm" || kind === "brute" ? 1 : 0.9));
             creeps.set(t.id, c);
             live.add(c.group);
@@ -1069,11 +1187,10 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           }
         }
       }
-      for (const [id, t] of towers) if (!seenTowers.has(id)) (scrap(t.group), towers.delete(id));
+      for (const [id, t] of towers) if (!seenTowers.has(id)) (scrapModel(t.group), towers.delete(id));
       for (const [id, c] of creeps)
         if (!seenCreeps.has(id)) {
-          scrap(c.group);
-          c.skin.dispose();
+          scrapModel(c.group);
           creeps.delete(id);
         }
       land.traverse((o) => {
@@ -1083,7 +1200,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       // The cell pointed at: a frame round it, and the cells the reach of what stands or would stand there covers.
       const grid = gridOf(build);
       const shown = !!pointer?.cell;
-      reachRing.visible = reachFill.visible = false;
+      reachRing.visible = reachFill.visible = shown && !!pointer?.range && !grid.hex;
       const want = pointer?.cell ? `${landKey}|${pointer.cell.join(",")}:${pointer.range ?? 0}:${pointer.open}:${pointer.tone}` : "";
       if (want !== frameKey) {
         frameKey = want;
@@ -1107,7 +1224,16 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             const [bx, by] = pts[(k + 1) % pts.length]!;
             edge(ax, ay, bx, by, 0.035, 0.03);
           });
-          if (pointer.range) {
+          if (pointer.range && !grid.hex) {
+            // The Original's reach is a circle, in field units, as it always was.
+            const [cx, cy] = grid.centre(at);
+            const r = pointer.range * K;
+            reachRing.position.set(cx * K, 0.025, cy * K);
+            reachFill.position.set(cx * K, 0.02, cy * K);
+            reachRing.scale.set(r, 1, r);
+            reachFill.scale.set(r, 1, r);
+            (reachRing.material as MeshBasicMaterial).color.set(colour);
+          } else if (pointer.range) {
             const covered = grid.reach(at, pointer.range);
             (reachFill.material as MeshBasicMaterial).color.set("#ffffff");
             for (const c of covered) {

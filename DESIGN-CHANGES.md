@@ -94,6 +94,30 @@ It draws squares too, with reach in field units, so the screens work with games 
   - every way in has its own cave;
   - the pointer frame and the reach are hexes.
 
+### 3-D models, after the reference sheets
+
+- **Towers**, on a dark hex plinth rimmed in the seat colour, with a cyan light on the front for each level:
+  - Dart: a green turret on three legs; two barrels from level 2, a rack of darts at 3.
+  - Mortar: an orange cannon lying out along its aim on a wooden cradle, with crates round it (one more each level) and gears at 3.
+  - Frost: a tall crystal with a crown of shards, more each level.
+  - Tesla: a glass dome over a purple orb, posts round it, and a grey ring over the top.
+  - Sniper: a gold rifle and scope on a tripod, the barrel longer each level.
+  The plinth's top used to render entirely in the seat colour, because a full disc sat on it. It is now a rim.
+- **Creeps**:
+  - Grunt: red tunic and helmet, a spear held up.
+  - Runner: leaning, goggles on.
+  - Swarm: a huddle of five pink ones, with eyes on the front three.
+  - Brute: grey armour, a visor, spiked shoulders, a shield and a mace.
+  - Flyer: a blue dragon with flapping wings and a tail, its shadow well off to one side.
+  - Boss: crimson armour, horns, a cape and an axe, with glowing eyes.
+- **Cost**: creep spheres share one geometry, scaled (`orb`), and small parts cast no shadows. A first version made every sphere its own geometry, and a 22-strong swarm wave lost the WebGL context in headless Chrome.
+- **Freeing**: a removed tower or creep now frees the materials it made for itself (`scrapModel`). The cached `paint()`, `lit()` and `neon()` materials are marked shared and left alone.
+- **A fix to my earlier change**: the 3-D board's land texture was sized from the field in scene units (6 by 8) instead of field units, so it came out one pixel wide and the ground showed plain green with no hexes or roads. It was found by rendering it; it is now sized correctly.
+
+### The Original on screen
+
+Games 0.1.49 brings back the Original mode (squares, one road). The boards draw it with the square fallback in `hexgrid.ts`, with the dirt road it always had and its reach as a circle in field units, flat and in 3-D, as before.
+
 ### Needs games 0.1.49 first
 
 The new tests and the new view fields come from `@journey-to-code/games` 0.1.49. The screens themselves compile and draw against 0.1.48, but `test/tower-hexgrid.test.ts` needs 0.1.49. Once 0.1.49 is published, raise the range and the lockfile on this branch before it merges.
@@ -101,7 +125,8 @@ The new tests and the new view fields come from `@journey-to-code/games` 0.1.49.
 ### Not verified
 
 - **How any of it sounds.** Nothing was listened to. The recipes and ranges come from reading, and only their safety is tested.
-- **The 3-D board**: it parses, but three.js and React aren't installed here, so it was neither type-checked nor seen. The same goes for `ArcadeTable.tsx`.
+- **The 3-D board** was rendered in headless Chrome with three.js 0.187 (fetched from its repository), in Classic, Siege and the Original, and type-checked against `@types/three` 0.187. `ArcadeTable.tsx` type-checks, apart from one private UI package not available here.
+- **Long 3-D games in headless Chrome**: a game run at many times real speed through to waves 14–16 loses the WebGL context. The 3-D file from before tonight's model changes does the same, so it is not new. It may be the software renderer; on a real GPU it is not known.
 - **The flat board** was drawn in headless Chrome from the real `screen.ts`, playing Classic and Siege games, with no errors. Hit-testing was checked in tests, not by hand.
 
 ## Recorded sounds, and Siege on the board (games 0.1.48)

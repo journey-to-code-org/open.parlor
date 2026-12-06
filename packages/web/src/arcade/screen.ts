@@ -394,7 +394,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         g.fillRect(x, y, build.cell - 24, build.cell - 24);
       }
     }
-    const ink = { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.5)", stone: "#5c5348", grass: "#2f6a38" };
+    // Cobbles on hexes; the dirt road it always had on the Original's squares.
+    const ink = grid.hex
+      ? { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.5)", stone: "#5c5348", grass: "#2f6a38" }
+      : { shoulder: "#5b4a33", dirt: "#cdb48a", crown: "#e4d2ae", rut: "rgba(91,74,51,0.5)", stone: "#6e5a40", grass: "#2f6a38" };
     // Every road, the lanes of a split too, layer by layer so junctions and branches run together.
     // A road that starts inside the field leaves another; one that doesn't run out past the bottom joins another.
     paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
@@ -1081,7 +1084,19 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           const [col, row] = pointer.cell;
           const cell = row * build.cols + col;
           const colour = pointer.open === false ? "#ff5a6e" : toneOf(pointer.tone);
-          if (pointer.range) {
+          if (pointer.range && !grid.hex) {
+            // The Original's reach is a circle, in field units, drawn as it always was.
+            const [x, y] = grid.centre(cell);
+            ctx.beginPath();
+            ctx.arc(x, y, pointer.range, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(255,255,255,0.07)";
+            ctx.fill();
+            ctx.strokeStyle = colour;
+            ctx.lineWidth = 22;
+            ctx.setLineDash([70, 70]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          } else if (pointer.range) {
             // The reach, as the cells it covers: shaded, and its edge drawn round them.
             const covered = grid.reach(cell, pointer.range);
             ctx.fillStyle = "rgba(255,255,255,0.08)";
