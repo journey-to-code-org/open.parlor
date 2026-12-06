@@ -120,7 +120,7 @@ Games 0.1.49 brings back the Original mode (squares, one road). The boards draw 
 
 ### Needs games 0.1.49 first
 
-The new tests and the new view fields come from `@journey-to-code/games` 0.1.49. The screens themselves compile and draw against 0.1.48, but `test/tower-hexgrid.test.ts` needs 0.1.49. Once 0.1.49 is published, raise the range and the lockfile on this branch before it merges.
+The new tests and the new view fields come from `@journey-to-code/games` 0.1.49. The screens themselves compile and draw against 0.1.48, but `test/tower-hexgrid.test.ts` needs 0.1.49. The range is now `^0.1.49` in web and server, raised once 0.1.49 was published. The lockfile records 0.1.49's integrity as the sha1 that npm printed when the release workflow published it, because the registry could not be reached from where this was done. Running `npm install` anywhere with registry access will replace it with npm's sha512.
 
 ### Not verified
 
