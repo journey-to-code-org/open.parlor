@@ -29,6 +29,29 @@ Asked for, after a first try with kerbs: no hard joins between the road and the 
   - The flat board draws the runs from above, a row thicker at level 2 and a coping at level 3. The 3-D board lays its stones again whenever its shape changes, for example when a wall beside it is built or sold.
   - Tests check the joins and the line-up on a real field.
 
+### Placing, laid road, the caves' room, the gate, piers and barricades, the board's edge
+
+Asked for: every improvement suggested after the transitions, the small polish included.
+
+- **Where something may go, while placing it.** The rims on buildable hexes are faint as part of the ground (they still show which hexes are buildable where the road clips one). While a tower is picked and nothing chosen, bright rims light every hex it may go on. In Siege and Wild, dashed gold rims light the road it may go on too, which nothing showed before.
+  - The table tells the screens it is placing (`building` on the pointer), with or without a hover, so a finger sees it too.
+  - The 3-D board paints the bright rims on a sheet over the board, with the ground, and shows it only while placing. A tower stands over its own hex's rim.
+  - `buildableOf` in `tower/ground.ts` says where; the game still refuses a build that would close a way.
+  - Picking Ryan doesn't light anything: he goes anywhere.
+- **Laid road is a branch of the road** (`paintLaidRoad`): smooth ribbons of fresh earth from each laid hex's middle to every road or laid hex beside it, layer by layer with round ends, so they run together like the road. The patches of hex-shaped earth and the timber edging are gone.
+- **The flat board's caves have room:** set a little lower and smaller, so they sit whole on the field. In Tower of Ryan the boss's bar moves down below them, on a dark band, so the two no longer overlap.
+- **The flat board's gate is a doorway:**
+  - the road runs on into it, seen through a shaded arch, not a black one;
+  - the portcullis is up in its slot;
+  - timber frames the arch, with a torch each side.
+
+  The Original keeps its gate.
+- **Walls:**
+  - the piers where walls meet are now only a little wider and higher than the wall;
+  - a lone wall on the road is drawn as a barricade, with sharpened stakes out of both faces the way the road comes, on both boards.
+- **The 3-D board's edge:** a low stone lip round it, open where a road crosses into the caves or under the gate, so the board sits in the land.
+- **Tests:** a new one for where something may be built (Classic, and Siege's road).
+
 ### One turf, board and land alike (3-D)
 
 Asked for: the board's grass and the grass round it met at a hard edge. It did: the board was a lighter green (#3f7d3c, flecked finely) on darker land (#2f6a33, flecked coarsely, tiled small), so it showed as a bright rectangle. Now the board, the ground past its top and bottom edges, and the land round about are painted by one `turf`:

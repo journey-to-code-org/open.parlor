@@ -423,7 +423,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         const item = picked ? build.shop.find((i) => i.key === picked) : undefined;
         if (standing) pointer = { cell: [standing.col, standing.row], range: standing.range, tone: "white" };
         // Ryan (Tower of Ryan's Wild) goes anywhere; a tower only where nothing is.
-        else if (item && hover) pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!build.closed.includes(hover[1] * build.cols + hover[0]) && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])) };
+        else if (item && hover) pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!build.closed.includes(hover[1] * build.cols + hover[0]) && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])), building: item.key !== "ryan" };
+        // Something picked to build and nothing chosen: the screens show where it may go, hover or not.
+        else if (item && item.key !== "ryan") pointer = { building: true };
       }
       // In three dimensions where the scene is up and wanted: its canvas has the field and what is
       // on it, and this one only what is written over it. Everywhere else it is drawn flat as ever.

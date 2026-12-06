@@ -156,3 +156,21 @@ describe("Tower of Ryan: walls that join, and follow the road as drawn", () => {
     expect(run.distance).toBeLessThan(grid.radius * 2.2);
   });
 });
+
+describe("Tower of Ryan: where something may be built", () => {
+  it("is every hex off the road with nothing on it, and in Siege and Wild the road too", async () => {
+    const { buildableOf } = await import("../src/arcade/tower/ground");
+    const { bulwark, BULWARK_PRESETS } = await import("@journey-to-code/games");
+    for (const id of ["standard", "siege"]) {
+      const s = bulwark.newGame(bulwark.normalize(BULWARK_PRESETS.find((p) => p.id === id)), 1, 6);
+      const build = bulwark.view(s).build!;
+      const grid = gridOf(build);
+      const road = new Set<number>();
+      for (const r of build.roads ?? [build.road]) for (const [x, y] of r) if (grid.cellAt(x, y) >= 0) road.add(grid.cellAt(x, y));
+      const { free, road: onRoad } = buildableOf(build, grid);
+      expect(free.every((c) => !road.has(c))).toBe(true);
+      expect(free.length + road.size).toBe(build.cols * build.rows);
+      expect(onRoad.length).toBe(id === "siege" ? road.size : 0);
+    }
+  });
+});

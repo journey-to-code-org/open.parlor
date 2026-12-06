@@ -33,3 +33,28 @@ export type WildBuild = Omit<Build, "next"> & {
 export const wildBuild = (build: Build | undefined): WildBuild | undefined => build as WildBuild | undefined;
 /** A thing's name over it (Wild's nemesis, games 0.1.51), if it has one. */
 export const labelOf = (thing: ArcadeView["things"][number]): string | undefined => (thing as { label?: string }).label;
+
+/**
+ * Where something may be built now (Tower of Ryan on hexes): `free`, the hexes off the road with
+ * nothing on them; `road`, where road may be built on too (Siege and Wild, whose `closed` is empty),
+ * the road and laid road with nothing on it. The game still says no where it would close a way.
+ */
+export function buildableOf(build: Build, grid: { cellAt(x: number, y: number): number }): { free: number[]; road: number[] } {
+  const road = new Set<number>();
+  for (const r of build.roads ?? [build.road]) for (const [x, y] of r) {
+    const c = grid.cellAt(x, y);
+    if (c >= 0) road.add(c);
+  }
+  const laid = new Set(siegeGround(build).laid);
+  const closed = new Set(build.closed);
+  const taken = new Set(build.built.map((b) => b.row * build.cols + b.col));
+  const free: number[] = [];
+  const onRoad: number[] = [];
+  for (let c = 0; c < build.cols * build.rows; c++) {
+    if (taken.has(c) || closed.has(c)) continue;
+    if (road.has(c) || laid.has(c)) {
+      if (build.closed.length === 0) onRoad.push(c);
+    } else free.push(c);
+  }
+  return { free, road: onRoad };
+}

@@ -11,7 +11,7 @@
 // in the picture; `pick` and `project` turn a spot of the canvas into a spot of the field and back,
 // which is all the table needs to know about it.
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
-import { labelOf, siegeGround } from "./tower/ground";
+import { buildableOf, labelOf, siegeGround } from "./tower/ground";
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -75,7 +75,7 @@ import { BOSS_ART, DROP_ART, PLACE_ART, bossPicture, hazardArt, type BossArt } f
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
 import { CANYON, PLACES, placeFlash, placeTurn, stormNextPlace, stormPlace, type StormPlace } from "./storm/place";
-import { outlineBuildable, paintLaidRoad, paintRoads, reachOut, roadLines, wallShape, type WallShape } from "./road";
+import { outlineBuildable, paintLaidRoad, paintRoads, reachOut, roadHalf, roadLines, wallShape, type WallShape } from "./road";
 import { toneOf } from "./screen";
 
 const K = 0.001;
@@ -1004,7 +1004,20 @@ function wallInto(head: Group, shape: WallShape, level: number) {
   }
   // Where runs meet, a pier a little wider than the wall and just above it.
   const top = 0.04 + (level + 1) * 0.072 + (level === 3 ? 0.01 : -0.035);
-  if (shape.pier) put(head, box(thick + 0.03, top + 0.02, thick + 0.03, paint("#7c818b", 0.9)), 0, (top + 0.02) / 2, 0);
+  if (shape.pier) put(head, box(thick + 0.012, top + 0.008, thick + 0.012, paint("#7c818b", 0.9)), 0, (top + 0.008) / 2, 0);
+  if (shape.barricade) {
+    // Across the road: sharpened stakes out both faces, leaning the way the road comes.
+    const along = shape.runs[0]!.angle;
+    const [ax, az] = [Math.cos(along), Math.sin(along)];
+    const [fx, fz] = [-az, ax];
+    for (let i = -2; i <= 2; i++)
+      for (const face of [-1, 1]) {
+        const stake = put(head, spike(0.012, 0.16, wood3(), 5), ax * i * 0.075 + fx * face * (thick / 2 + 0.05), 0.07, az * i * 0.075 + fz * face * (thick / 2 + 0.05));
+        // Tip out from the face, and up a little.
+        stake.lookAt(stake.position.x + fx * face, stake.position.y + 0.5, stake.position.z + fz * face);
+        stake.rotateX(Math.PI / 2);
+      }
+  }
 }
 
 /** A soft round glow, for lanterns: one texture, shared. */
@@ -1058,6 +1071,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   scene.add(live);
   let shaking = 0;
   let ryan: ReturnType<typeof ryanModel> | null = null;
+  // The sheet that lights up where something may be built (see buildLand).
+  let placing: Mesh | null = null;
   // Roadworks (stakes round the hex being dug), and Wild's tunnel holes, which fade.
   const works = new Group();
   scene.add(works);
@@ -1170,7 +1185,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       // The road over the stone, smooth (on hexes the buildable ones are outlined over it, below).
       road();
       // Road the waves laid (Tower of Ryan's Siege and Wild): new road joined on to the old (see road.ts).
-      if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid, s);
+      if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid, roadHalf(build.cell, bulwarkLook().roadBend), s);
       if (grid.hex) {
         // Every hex that can be built on, outlined over the road where it swings over one.
         const free: number[] = [];
@@ -1198,6 +1213,48 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     const board = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map, roughness: 1 }));
     board.receiveShadow = true;
     put(land, board, FW / 2, 0, FH / 2);
+    // Placing something: every hex it may go on lit up (and in Siege and Wild the road it may go on,
+    // dashed), on a sheet over the board, shown only while something is being placed. Painted with the
+    // ground (again when road is laid); a tower stands over its own hex's rim.
+    if (grid.hex) {
+      const ow = Math.round(tw / 2);
+      const oh = Math.round(th / 2);
+      const { free, road: roadFree } = buildableOf({ ...build, built: [] }, grid);
+      const sheet = canvasTexture(ow, oh, (g) => {
+        outlineBuildable(g, free, grid, s / 2, "bright");
+        if (roadFree.length) outlineBuildable(g, roadFree, grid, s / 2, "dashed");
+      });
+      placing = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: sheet, transparent: true, depthWrite: false }));
+      placing.renderOrder = 2;
+      placing.visible = false;
+      put(land, placing, FW / 2, 0.006, FH / 2);
+      // The board's edge: a low stone lip round it, open where a road crosses, so the board sits in the land.
+      const lip = paint("#6f6a60", 0.95);
+      const gaps = [...grid.entries, ...(grid.exit >= 0 ? [grid.exit] : [])].map((c) => grid.centre(c)[0] * K);
+      const half = roadHalf(build.cell, bulwarkLook().roadBend) * K * 1.25;
+      const edge = (x0: number, z0: number, x1: number, z1: number, open: number[]) => {
+        // Pieces between the openings, along a straight edge.
+        const along = x0 === x1 ? "z" : "x";
+        const from = along === "x" ? x0 : z0;
+        const to = along === "x" ? x1 : z1;
+        const holes = open.map((o) => [o - half, o + half] as const).sort((a, b) => a[0] - b[0]);
+        let at = from;
+        for (const [a, b] of [...holes, [to, to] as const]) {
+          if (a > at + 0.01) {
+            const mid = (at + Math.min(a, to)) / 2;
+            const long = Math.min(a, to) - at;
+            const piece = along === "x" ? box(long, 0.03, 0.05, lip) : box(0.05, 0.03, long, lip);
+            piece.receiveShadow = true;
+            put(land, piece, along === "x" ? mid : x0, 0.012, along === "x" ? z0 : mid);
+          }
+          at = Math.max(at, b);
+        }
+      };
+      edge(0, 0, FW, 0, gaps.slice(0, grid.entries.length));
+      edge(0, FH, FW, FH, grid.exit >= 0 ? [gaps[gaps.length - 1]!] : []);
+      edge(0, 0, 0, FH, []);
+      edge(FW, 0, FW, FH, []);
+    }
     // The land it stands on, running off under the edge of the picture: the very same turf, tiled.
     const tiles = 29;
     const grass = canvasTexture(512, 512, (g, noise) => turf(g, 512, 512, noise, (512 * tiles) / 60), 5);
@@ -1658,6 +1715,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         scrapModel(ryan.group);
         ryan = null;
       }
+      if (placing) placing.visible = !!pointer?.building;
       // Roadworks: stakes at the corners of the hex being dug, with a flag on each.
       const dug = siegeGround(build).works;
       const wk = dug.join(",");

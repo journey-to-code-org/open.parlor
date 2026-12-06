@@ -244,73 +244,53 @@ export interface RoadGrid {
 }
 
 /**
- * Road the waves laid (Tower of Ryan's Siege and Wild), so it reads as new road joined on to the
- * old: a lane of packed earth out to every road or laid hex beside it, the hex itself tamped down,
- * and timber edging on the sides that face open ground. `k` scales field units to the canvas.
+ * Road the waves laid (Tower of Ryan's Siege and Wild), so it reads as a branch of the road: smooth
+ * ribbons of fresh earth from the middle of each laid hex to the middle of every road or laid hex
+ * beside it, layer by layer with round ends, so they run together like the road does and never show
+ * the hex they stand on. `half`: the road's half width; `k` scales field units to the canvas.
  */
-export function paintLaidRoad(g: CanvasRenderingContext2D, laid: readonly number[], isRoad: (cell: number) => boolean, grid: RoadGrid, k = 1): void {
-  const at = (p: readonly [number, number]): [number, number] => [p[0] * k, p[1] * k];
-  const hex = (cell: number, inset: number) => {
-    const pts = grid.corners(cell, inset).map(at);
-    g.beginPath();
-    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.closePath();
-  };
+export function paintLaidRoad(g: CanvasRenderingContext2D, laid: readonly number[], isRoad: (cell: number) => boolean, grid: RoadGrid, half: number, k = 1): void {
   const own = new Set(laid);
-  const joined = (n: number) => n >= 0 && (own.has(n) || isRoad(n));
+  const runs: [[number, number], [number, number]][] = [];
+  for (const cell of laid) {
+    const from = grid.centre(cell);
+    let any = false;
+    for (const n of grid.across(cell)) {
+      if (n < 0 || !(isRoad(n) || (own.has(n) && n > cell))) continue;
+      const to = grid.centre(n);
+      runs.push([from, to]);
+      any = true;
+    }
+    if (!any) runs.push([from, from]);
+  }
+  const layers: [number, string][] = [
+    [1.14, "#5b4a33"],
+    [0.9, "#b39a70"],
+    [0.46, "#c9ae80"],
+  ];
   g.lineCap = "round";
-  // The lanes out to whatever it joins: a dark shoulder, then the earth.
-  for (const [width, colour] of [[0.62, "#4d3c27"], [0.48, "#a88a5c"]] as const) {
+  g.lineJoin = "round";
+  for (const [width, colour] of layers) {
     g.strokeStyle = colour;
-    g.lineWidth = grid.radius * 2 * width * k;
-    for (const cell of laid) {
-      const [x, y] = at(grid.centre(cell));
-      for (const n of grid.across(cell)) {
-        if (!joined(n)) continue;
-        const [nx, ny] = at(grid.centre(n));
-        g.beginPath();
-        g.moveTo(x, y);
-        // Halfway is enough: the hex across is road already, or will draw its own half.
-        g.lineTo((x + nx) / 2, (y + ny) / 2);
-        g.stroke();
-      }
+    g.lineWidth = half * 2 * width * k;
+    for (const [[ax, ay], [bx, by]] of runs) {
+      g.beginPath();
+      g.moveTo(ax * k, ay * k);
+      g.lineTo(bx * k, by * k);
+      g.stroke();
     }
   }
+  // Tamped: a few darker marks on each, the same for a hex every time.
+  g.fillStyle = "rgba(91,74,51,0.35)";
   for (const cell of laid) {
-    hex(cell, 22);
-    g.fillStyle = "#5b4a33";
-    g.fill();
-    hex(cell, 58);
-    g.fillStyle = "#b39a70";
-    g.fill();
-    // Tamped: a few darker marks, the same for a cell every time.
-    const [cx, cy] = at(grid.centre(cell));
-    g.fillStyle = "rgba(77,60,39,0.35)";
-    for (let i = 0; i < 5; i++) {
+    const [cx, cy] = grid.centre(cell);
+    for (let i = 0; i < 4; i++) {
       const a = ((cell * 37 + i * 71) % 360) * (Math.PI / 180);
       const r = ((cell * 13 + i * 29) % 100) / 100;
       g.beginPath();
-      g.ellipse(cx + Math.cos(a) * r * grid.radius * 0.45 * k, cy + Math.sin(a) * r * grid.radius * 0.45 * k, 26 * k, 14 * k, a, 0, Math.PI * 2);
+      g.ellipse((cx + Math.cos(a) * r * half * 0.6) * k, (cy + Math.sin(a) * r * half * 0.6) * k, 26 * k, 14 * k, a, 0, Math.PI * 2);
       g.fill();
     }
-    // Timber edging on every side that faces open ground.
-    const pts = grid.corners(cell, 30).map(at);
-    grid.across(cell).forEach((n, side) => {
-      if (joined(n)) return;
-      const [ax, ay] = pts[side]!;
-      const [bx, by] = pts[(side + 1) % pts.length]!;
-      g.strokeStyle = "#5a3b1c";
-      g.lineWidth = 34 * k;
-      g.lineCap = "butt";
-      g.beginPath();
-      g.moveTo(ax + (bx - ax) * 0.1, ay + (by - ay) * 0.1);
-      g.lineTo(bx - (bx - ax) * 0.1, by - (by - ay) * 0.1);
-      g.stroke();
-      g.strokeStyle = "#8a5a2c";
-      g.lineWidth = 18 * k;
-      g.stroke();
-      g.lineCap = "round";
-    });
   }
 }
 
@@ -457,9 +437,11 @@ export function reachOut(roads: readonly (readonly (readonly [number, number])[]
 
 /**
  * The hexes that can be built on, outlined over everything (road paint too), so it shows which they
- * are wherever the road swings over a corner of one. `k` scales field units to the canvas.
+ * are wherever the road swings over a corner of one: faint as part of the ground, bright while
+ * something is being placed. `dashed`: road that may be built on (Siege, Wild), marked apart.
+ * `k` scales field units to the canvas.
  */
-export function outlineBuildable(g: CanvasRenderingContext2D, cells: Iterable<number>, grid: RoadGrid, k = 1): void {
+export function outlineBuildable(g: CanvasRenderingContext2D, cells: Iterable<number>, grid: RoadGrid, k = 1, look: "faint" | "bright" | "dashed" = "faint"): void {
   const trace = (cell: number, inset: number) => {
     const pts = grid.corners(cell, inset);
     g.beginPath();
@@ -467,21 +449,27 @@ export function outlineBuildable(g: CanvasRenderingContext2D, cells: Iterable<nu
     g.closePath();
   };
   g.lineJoin = "round";
+  g.setLineDash(look === "dashed" ? [40 * k, 30 * k] : []);
   for (const cell of cells) {
     trace(cell, 14);
-    g.strokeStyle = "rgba(20,28,25,0.75)";
-    g.lineWidth = 16 * k;
-    g.stroke();
-    g.strokeStyle = "rgba(214,232,222,0.6)";
-    g.lineWidth = 7 * k;
+    if (look !== "dashed") {
+      g.strokeStyle = look === "bright" ? "rgba(10,16,14,0.8)" : "rgba(20,28,25,0.45)";
+      g.lineWidth = (look === "bright" ? 20 : 12) * k;
+      g.stroke();
+    }
+    g.strokeStyle = look === "bright" ? "rgba(236,255,244,0.95)" : look === "dashed" ? "rgba(255,214,130,0.9)" : "rgba(214,232,222,0.28)";
+    g.lineWidth = (look === "faint" ? 5 : 9) * k;
     g.stroke();
   }
+  g.setLineDash([]);
 }
 
 /** The way a wall goes: runs out from its middle (angle in radians, length in field units), and whether a pier stands at the middle. */
 export interface WallShape {
   runs: { angle: number; length: number }[];
   pier: boolean;
+  /** A lone wall across the road: drawn as a barricade. */
+  barricade?: boolean;
 }
 
 /**
@@ -568,5 +556,8 @@ export function wallShape(cell: number, isWall: (cell: number) => boolean, isRoa
   const near = nearestRun(lines, cx, cy, grid.radius * 2.2);
   const along = near.distance <= grid.radius * 2.2 ? near.angle + (isRoad(cell) ? Math.PI / 2 : 0) : wallAngle(cell, isRoad, grid);
   const length = grid.radius * 0.75;
-  return { runs: [{ angle: along, length }, { angle: along + Math.PI, length }], pier: false };
+  return { runs: [{ angle: along, length }, { angle: along + Math.PI, length }], pier: false, ...(isRoad(cell) ? { barricade: true } : {}) };
 }
+
+/** Half the width of the road `paintRoads` paints for a cell's size and a bend. */
+export const roadHalf = (cell: number, bend: number) => cell * (0.4 + 0.05 * Math.min(1, Math.max(0, bend / 100)));

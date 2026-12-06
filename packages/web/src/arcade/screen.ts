@@ -3,11 +3,11 @@
 // like. It also keeps what is only for show and never part of the game: the stars going by, the
 // sparks and rings of an explosion, the words that float up from a pickup, the shake of a hit. Those
 // come from the view's events, one tick's worth at a time.
-import { labelOf, siegeGround } from "./tower/ground";
+import { buildableOf, labelOf, siegeGround } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
-import { outlineBuildable, paintCaveMouth, paintLaidRoad, paintRoads, reachOut, roadLines, wallShape, type WallShape } from "./road";
+import { outlineBuildable, paintCaveMouth, paintLaidRoad, paintRoads, reachOut, roadHalf, roadLines, wallShape, type WallShape } from "./road";
 import { arcadeAudio, blip, crash, notes, loadSamples, sample } from "./sounds";
 import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
 import { createTowerSfx } from "./tower/sfx";
@@ -71,6 +71,8 @@ export interface ArcadePointer {
   /** Whether something could be built there. */
   open?: boolean;
   tone?: string;
+  /** Something is being placed (Tower of Ryan: a tower or Ryan picked, nothing chosen): show where it may go. */
+  building?: boolean;
 }
 
 export interface ArcadeScreen {
@@ -433,8 +435,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       tiles();
       paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
     }
-    // Road the waves laid (Tower of Ryan's Siege and Wild): new road, joined on to the old.
-    if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid);
+    // Road the waves laid (Tower of Ryan's Siege and Wild): a branch of the road, in fresh earth.
+    if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid, roadHalf(build.cell, bulwarkLook().roadBend));
     if (grid.hex) {
       // Every hex that can be built on, outlined over the road where it swings over one, so which
       // they are is never in doubt.
@@ -455,10 +457,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     grid.entries.forEach((cell, i) => {
       const [x, y] = grid.centre(cell);
       if (grid.hex) {
-        // Small enough to sit in the strip above the first row, whole.
+        // Small enough to sit whole in the strip above the first row, on the field.
         g.save();
-        g.translate(x, Math.max(250, y - grid.radius * 0.5));
-        g.scale(0.62, 0.62);
+        g.translate(x, Math.max(300, y - grid.radius * 0.35));
+        g.scale(0.56, 0.56);
         paintCaveMouth(g, 0, 0, String.fromCharCode(65 + i), x > FW / 2);
         g.restore();
         return;
@@ -502,15 +504,59 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         g.fillStyle = "#9b2c2c";
         g.fillRect(x + side * 560 - 50, top + 60, 100, 160);
       }
-      g.fillStyle = "#2a1d12";
-      g.beginPath();
-      g.moveTo(x - 200, FH);
-      g.lineTo(x - 200, top + 140);
-      g.arc(x, top + 140, 200, Math.PI, 0);
-      g.lineTo(x + 200, FH);
-      g.fill();
-      g.fillStyle = "#ffb347";
-      for (const side of [-1, 1]) g.fillRect(x + side * 290 - 18, top + 120, 36, 60);
+      if (grid.hex) {
+        // A doorway the road runs on into: the arch shaded, not filled, so the road shows through
+        // it, the portcullis up in its slot, timber round it and a torch each side.
+        g.save();
+        g.beginPath();
+        g.moveTo(x - 220, FH);
+        g.lineTo(x - 220, top + 150);
+        g.arc(x, top + 150, 220, Math.PI, 0);
+        g.lineTo(x + 220, FH);
+        g.closePath();
+        g.clip();
+        paintRoads(g, reachOut(grid.roads, FH, 1500), build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
+        const shade = g.createLinearGradient(x, top - 80, x, FH);
+        shade.addColorStop(0, "rgba(10,8,6,0.85)");
+        shade.addColorStop(1, "rgba(10,8,6,0.35)");
+        g.fillStyle = shade;
+        g.fillRect(x - 240, top - 100, 480, FH - top + 100);
+        // The portcullis' teeth, up.
+        g.fillStyle = "#2c3038";
+        for (let i = -3; i <= 3; i++) g.fillRect(x + i * 56 - 9, top - 70, 18, 150);
+        g.fillRect(x - 210, top + 60, 420, 22);
+        g.restore();
+        g.strokeStyle = "#8a5a2c";
+        g.lineWidth = 34;
+        g.beginPath();
+        g.moveTo(x - 220, FH);
+        g.lineTo(x - 220, top + 150);
+        g.arc(x, top + 150, 220, Math.PI, 0);
+        g.lineTo(x + 220, FH);
+        g.stroke();
+        for (const side of [-1, 1]) {
+          const tx = x + side * 310;
+          const glow = g.createRadialGradient(tx, top + 140, 6, tx, top + 140, 150);
+          glow.addColorStop(0, "rgba(255,200,110,0.8)");
+          glow.addColorStop(1, "rgba(255,160,60,0)");
+          g.fillStyle = glow;
+          g.fillRect(tx - 150, top - 10, 300, 300);
+          g.fillStyle = "#3a2a1a";
+          g.fillRect(tx - 12, top + 150, 24, 80);
+          g.fillStyle = "#ffb347";
+          g.fillRect(tx - 18, top + 115, 36, 45);
+        }
+      } else {
+        g.fillStyle = "#2a1d12";
+        g.beginPath();
+        g.moveTo(x - 200, FH);
+        g.lineTo(x - 200, top + 140);
+        g.arc(x, top + 140, 200, Math.PI, 0);
+        g.lineTo(x + 200, FH);
+        g.fill();
+        g.fillStyle = "#ffb347";
+        for (const side of [-1, 1]) g.fillRect(x + side * 290 - 18, top + 120, 36, 60);
+      }
     }
     return ground;
   }
@@ -760,17 +806,21 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       ctx.globalAlpha = 1;
     }
     if (view.boss) {
+      // Tower of Ryan's caves are along the top: its bar goes a little lower, clear of them.
+      const by = tower ? 760 : 330;
+      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      if (tower) ctx.fillRect(470, by - 40, FW - 940, 300);
       ctx.fillStyle = "rgba(255,255,255,0.14)";
-      ctx.fillRect(500, 330, FW - 1000, 90);
+      ctx.fillRect(500, by, FW - 1000, 90);
       ctx.fillStyle = "#ff3355";
-      ctx.fillRect(500, 330, ((FW - 1000) * view.boss.health) / 1000, 90);
+      ctx.fillRect(500, by, ((FW - 1000) * view.boss.health) / 1000, 90);
       ctx.fillStyle = "rgba(255,255,255,0.5)";
-      for (const mark of [1 / 3, 2 / 3]) ctx.fillRect(500 + (FW - 1000) * mark - 8, 310, 16, 130);
+      for (const mark of [1 / 3, 2 / 3]) ctx.fillRect(500 + (FW - 1000) * mark - 8, by - 20, 16, 130);
       ctx.fillStyle = "#ffffff";
       ctx.font = `600 170px ${FONT}`;
       ctx.textAlign = "left";
       const theirs = storm ? PLACES[stormPlace(view.stage, stormLook().place)].boss : null;
-      ctx.fillText((theirs ?? says(view.boss.name)).toUpperCase(), 500, 540);
+      ctx.fillText((theirs ?? says(view.boss.name)).toUpperCase(), 500, by + 210);
     }
     if (storm && !view.over) {
       // A new place: its name, for a few seconds, under where a banner goes.
@@ -1303,6 +1353,13 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         ctx.drawImage(groundFor(build), 0, 0);
         ctx.setTransform(scale, 0, 0, scale, sx, sy);
         const grid = gridOf(build);
+        // Placing something: every hex it may go on, bright (and in Siege and Wild the road it may go
+        // on, dashed), whatever stands near.
+        if (pointer?.building && grid.hex) {
+          const { free, road } = buildableOf(build, grid);
+          outlineBuildable(ctx, free, grid, 1, "bright");
+          if (road.length) outlineBuildable(ctx, road, grid, 1, "dashed");
+        }
         // Whose tower is whose: its hex rimmed in the builder's colour (a wall draws its own, fainter
         // rim, so a line of walls reads as one wall).
         for (const b of build.built) {
@@ -1835,8 +1892,29 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               ctx.restore();
             }
             if (wall.pier) {
-              shape("#7c818b", () => ctx.roundRect(-thick - 12, -thick - 12, (thick + 12) * 2, (thick + 12) * 2, 14), 9);
-              shape("#c4c8d0", () => ctx.roundRect(-thick + 6, -thick + 6, (thick - 6) * 2, (thick - 6) * 2, 10), 6);
+              shape("#7c818b", () => ctx.roundRect(-thick - 4, -thick - 4, (thick + 4) * 2, (thick + 4) * 2, 12), 8);
+              shape("#c4c8d0", () => ctx.roundRect(-thick + 12, -thick + 12, (thick - 12) * 2, (thick - 12) * 2, 8), 5);
+            }
+            if (wall.barricade) {
+              // Across the road: sharpened stakes out both faces, the way the road comes.
+              const across = wall.runs[0]!.angle;
+              ctx.save();
+              ctx.rotate(across);
+              for (let i = -2; i <= 2; i++) {
+                for (const face of [-1, 1]) {
+                  ctx.fillStyle = "#8a5a2c";
+                  ctx.strokeStyle = ink;
+                  ctx.lineWidth = 6;
+                  ctx.beginPath();
+                  ctx.moveTo(i * 80 - 14, face * thick);
+                  ctx.lineTo(i * 80, face * (thick + 110));
+                  ctx.lineTo(i * 80 + 14, face * thick);
+                  ctx.closePath();
+                  ctx.fill();
+                  ctx.stroke();
+                }
+              }
+              ctx.restore();
             }
           } else if (kind === "frost") {
             // A crystal spire: a tall shard, more round it each level, and a cold glow.
