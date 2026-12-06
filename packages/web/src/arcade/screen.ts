@@ -353,17 +353,45 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   /** The ground of a game that builds on a grid: grass, the roads, and the cells that can be built on. */
   let ground: HTMLCanvasElement | null = null;
   let groundKey = "";
+  /** The laid road the ground was last painted with. */
+  let groundLaid: number[] = [];
   function groundFor(build: NonNullable<ArcadeView["build"]>) {
     const grid = gridOf(build);
     const zones = (build as { zones?: number[] }).zones;
     const lanes = (build as { lanes?: number[] }).lanes;
-    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${grid.hex}:${grid.entries.join(",")}:${zones ? `${zones.join("")}:${lanes?.join(",")}:${mySeat}` : ""}`;
-    if (ground && key === groundKey) return ground;
+    // Road the waves lay (Siege, Wild) paints the ground again only round what was laid; anything else
+    // that changes it (the size, the field, the sides of shared roads) paints it all.
+    const laidNow = siegeGround(build).laid;
+    const laidKey = laidNow.join(",");
+    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${grid.hex}:${grid.entries.join(",")}:${zones ? `${zones.join("")}:${lanes?.join(",")}:${mySeat}` : ""}`;
+    if (ground && key === groundKey && laidKey === groundLaid.join(",")) return ground;
+    let clip: [number, number, number, number] | null = null;
+    if (ground && key === groundKey && grid.hex) {
+      const before = new Set(groundLaid);
+      const changed = laidNow.filter((c) => !before.has(c)).concat(groundLaid.filter((c) => !laidNow.includes(c)));
+      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+      // A laid hex's road reaches its neighbours' middles: a couple of hexes round it.
+      const reach = build.cell * 2;
+      for (const c of changed) {
+        const [cx, cy] = grid.centre(c);
+        [x0, y0, x1, y1] = [Math.min(x0, cx - reach), Math.min(y0, cy - reach), Math.max(x1, cx + reach), Math.max(y1, cy + reach)];
+      }
+      if (changed.length) clip = [Math.floor(x0 * scale), Math.floor(y0 * scale), Math.ceil((x1 - x0) * scale) + 2, Math.ceil((y1 - y0) * scale) + 2];
+    } else {
+      ground = document.createElement("canvas");
+      ground.width = canvas.width;
+      ground.height = canvas.height;
+    }
     groundKey = key;
-    ground = document.createElement("canvas");
-    ground.width = canvas.width;
-    ground.height = canvas.height;
-    const g = ground.getContext("2d", { alpha: false })!;
+    groundLaid = [...laidNow];
+    const g = ground!.getContext("2d", { alpha: false })!;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    if (clip) {
+      g.beginPath();
+      g.rect(...clip);
+      g.clip();
+    }
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = "high";
     g.scale(scale, scale);
@@ -558,6 +586,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         for (const side of [-1, 1]) g.fillRect(x + side * 290 - 18, top + 120, 36, 60);
       }
     }
+    g.restore();
     return ground;
   }
 

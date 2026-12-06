@@ -149,7 +149,6 @@ const spike = (r: number, h: number, m: Material, sides = 12) => solid(new ConeG
  * cast no shadow.
  */
 const UNIT_SPHERES = [new SphereGeometry(1, 16, 12), new SphereGeometry(1, 8, 6)];
-for (const g of UNIT_SPHERES) g.userData.shared = true;
 const orb = (r: number, m: Material, sx = 1, sy = 1, sz = 1) => {
   const o = solid(UNIT_SPHERES[r < 0.3 ? 1 : 0]!, m, r >= 0.3);
   o.scale.set(r * sx, r * sy, r * sz);
@@ -176,6 +175,60 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D,
   t.anisotropy = 4;
   return t;
 }
+/**
+ * A canvas texture painted by `draw`, which can be painted again in place: all of it, or only a
+ * rectangle (in canvas pixels), the rest left as it was. `draw` is handed the same dice every time,
+ * so what it paints outside a change comes out the same; the texture is uploaded again, never made anew.
+ */
+interface LiveTexture {
+  texture: CanvasTexture;
+  repaint(rect?: readonly [x: number, y: number, w: number, h: number]): void;
+}
+function liveTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D, n: () => number) => void, seed = 11): LiveTexture {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d")!;
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
+  const texture = new CanvasTexture(c);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 4;
+  const repaint = (rect?: readonly [number, number, number, number]) => {
+    g.save();
+    if (rect) {
+      const [x, y, rw, rh] = [Math.max(0, Math.floor(rect[0])), Math.max(0, Math.floor(rect[1])), Math.ceil(rect[2]) + 1, Math.ceil(rect[3]) + 1];
+      g.beginPath();
+      g.rect(x, y, rw, rh);
+      g.clip();
+      g.clearRect(x, y, rw, rh);
+    } else g.clearRect(0, 0, w, h);
+    draw(g, rng(seed));
+    g.restore();
+    texture.needsUpdate = true;
+  };
+  repaint();
+  return { texture, repaint };
+}
+
+/**
+ * Free a group of the land altogether: geometry, the materials it made for itself and their
+ * textures, and sprites' too (anything marked `shared` is left, for others use it).
+ */
+function scrapLand(o: Object3D) {
+  o.traverse((x) => {
+    const mats = (x as Mesh).material as Material | Material[] | undefined;
+    if (!mats) return;
+    for (const mat of Array.isArray(mats) ? mats : [mats]) {
+      if (mat.userData.shared) continue;
+      const map = (mat as MeshBasicMaterial).map;
+      if (map && !map.userData.shared) map.dispose();
+      mat.dispose();
+    }
+  });
+  scrap(o);
+}
+
 /**
  * Free a Tower of Ryan tower or creep: its geometry, as `scrap` does, and its materials too, which
  * its model made for itself alone (`scrap` leaves materials, which other scenes' models share).
@@ -1031,6 +1084,7 @@ function haloTexture(): CanvasTexture {
       g.fillStyle = r;
       g.fillRect(0, 0, 64, 64);
     });
+  halo.userData.shared = true;
   return halo;
 }
 
@@ -1071,8 +1125,16 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   scene.add(live);
   let shaking = 0;
   let ryan: ReturnType<typeof ryanModel> | null = null;
-  // The sheet that lights up where something may be built (see buildLand).
+  // The sheet that lights up where something may be built, and the board's ground: painted again in
+  // place (see buildLand), from the view they were last painted for.
   let placing: Mesh | null = null;
+  let ground: LiveTexture | null = null;
+  let sheet: LiveTexture | null = null;
+  let groundNow: ArcadeBuild | null = null;
+  let sheetNow: ArcadeBuild | null = null;
+  let groundKey = "";
+  let sheetKey = "";
+  let groundScale = { s: 1, reach: 1000 };
   // Roadworks (stakes round the hex being dug), and Wild's tunnel holes, which fade.
   const works = new Group();
   scene.add(works);
@@ -1092,9 +1154,12 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   let frameKey = "";
 
   function buildLand(build: ArcadeBuild) {
-    scrap(land);
+    scrapLand(land);
     scene.add(land);
     land.clear();
+    groundNow = build;
+    sheetNow = build;
+    sheetKey = "";
     const cell = build.cell * K;
     const closed = new Set(build.closed);
     const grid = gridOf(build);
@@ -1136,11 +1201,13 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       }
       g.globalAlpha = 1;
     };
-    const map = canvasTexture(tw, th, (g, noise) => {
+    // The board's ground is painted again in place when road is laid (groundNow changes), never rebuilt.
+    ground = liveTexture(tw, th, (g, noise) => {
+      const laid = new Set(siegeGround(groundNow ?? build).laid);
       turf(g, tw, th, noise, s / K);
       const scaled = (pts: [number, number][]) => pts.map(([x, y]) => [x * s, y * s] as [number, number]);
-      const zones = (build as { zones?: number[] }).zones;
-      const lanes = (build as { lanes?: number[] }).lanes;
+      const zones = (groundNow as { zones?: number[] } | null)?.zones;
+      const lanes = (groundNow as { lanes?: number[] } | null)?.lanes;
       // The road's own hexes (see the flat board's ground): filled, the painted road over them, and the
       // hexes that can be built on laid last, so paint that swings wide at a bend never covers one.
       const roadCells = new Set<number>();
@@ -1210,7 +1277,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         g.fillRect(x * s - 60, (y - grid.radius) * s - 60, 120, 120);
       }
     });
-    const board = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map, roughness: 1 }));
+    groundScale = { s, reach: build.cell * 2 };
+    const board = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: ground.texture, roughness: 1 }));
     board.receiveShadow = true;
     put(land, board, FW / 2, 0, FH / 2);
     // Placing something: every hex it may go on lit up (and in Siege and Wild the road it may go on,
@@ -1219,12 +1287,13 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     if (grid.hex) {
       const ow = Math.round(tw / 2);
       const oh = Math.round(th / 2);
-      const { free, road: roadFree } = buildableOf({ ...build, built: [] }, grid);
-      const sheet = canvasTexture(ow, oh, (g) => {
+      // Painted again whenever towers or road change while it is showing, so a tower's hex isn't lit.
+      sheet = liveTexture(ow, oh, (g) => {
+        const { free, road: roadFree } = buildableOf(sheetNow ?? build, grid);
         outlineBuildable(g, free, grid, s / 2, "bright");
         if (roadFree.length) outlineBuildable(g, roadFree, grid, s / 2, "dashed");
       });
-      placing = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: sheet, transparent: true, depthWrite: false }));
+      placing = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: sheet.texture, transparent: true, depthWrite: false }));
       placing.renderOrder = 2;
       placing.visible = false;
       put(land, placing, FW / 2, 0.006, FH / 2);
@@ -1412,6 +1481,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       creeps.clear();
       if (ryan) scrapModel(ryan.group);
       ryan = null;
+      landKey = "";
       for (const h of [...holes.children]) scrapModel(h);
       for (const w of [...works.children]) scrap(w);
       worksKey = "";
@@ -1551,11 +1621,34 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     show({ view, frame, pointer, still }) {
       const build = view.build;
       if (!build) return;
+      // The land is built once for a field; road laid since (and the sides of shared roads) only
+      // paints the ground again, where it changed.
       const zones = (build as { zones?: number[] }).zones;
-      const key = `${build.cols}x${build.rows}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${gridOf(build).entries.join(",")}:${zones?.join("") ?? ""}`;
+      const key = `${build.cols}x${build.rows}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${gridOf(build).entries.join(",")}:${(build.roads ?? [build.road]).map((r) => r.length + ":" + r[0]).join("|")}`;
+      const laidNow = siegeGround(build).laid;
+      const ground2 = `${laidNow.join(",")}:${zones?.join("") ?? ""}`;
       if (key !== landKey) {
         landKey = key;
+        groundKey = ground2;
         buildLand(build);
+      } else if (ground2 !== groundKey && ground) {
+        const before = new Set(siegeGround(groundNow ?? build).laid);
+        const zonesBefore = (groundNow as { zones?: number[] } | null)?.zones?.join("") ?? "";
+        groundKey = ground2;
+        groundNow = build;
+        const changed = laidNow.filter((c) => !before.has(c)).concat([...before].filter((c) => !laidNow.includes(c)));
+        if ((zones?.join("") ?? "") !== zonesBefore || !changed.length) ground.repaint();
+        else {
+          // Only round what was laid: a ribbon reaches its neighbours' middles, so a couple of hexes.
+          const g2 = gridOf(build);
+          const { s: px, reach } = groundScale;
+          let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+          for (const c of changed) {
+            const [cx, cy] = g2.centre(c);
+            [x0, y0, x1, y1] = [Math.min(x0, cx - reach), Math.min(y0, cy - reach), Math.max(x1, cx + reach), Math.max(y1, cy + reach)];
+          }
+          ground.repaint([x0 * px, y0 * px, (x1 - x0) * px, (y1 - y0) * px]);
+        }
       }
       const seenTowers = new Set<number>();
       const seenCreeps = new Set<number>();
@@ -1715,7 +1808,16 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         scrapModel(ryan.group);
         ryan = null;
       }
-      if (placing) placing.visible = !!pointer?.building;
+      if (placing) {
+        placing.visible = !!pointer?.building;
+        // Painted again for the towers and road as they are, but only while it is being looked at.
+        const want = `${landKey}|${laidNow.join(",")}|${build.built.map((b) => b.row * build.cols + b.col).join(",")}`;
+        if (placing.visible && sheet && want !== sheetKey) {
+          sheetKey = want;
+          sheetNow = build;
+          sheet.repaint();
+        }
+      }
       // Roadworks: stakes at the corners of the hex being dug, with a flag on each.
       const dug = siegeGround(build).works;
       const wk = dug.join(",");
@@ -3453,6 +3555,7 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
   let counted = 0;
   let late = 0;
   const api: Arcade3d = {
+    memory: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, lost }),
     render(frame) {
       if (lost) return false;
       const { width, height, dpr } = frame;

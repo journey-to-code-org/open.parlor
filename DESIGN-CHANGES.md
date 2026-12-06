@@ -29,6 +29,31 @@ Asked for, after a first try with kerbs: no hard joins between the road and the 
   - The flat board draws the runs from above, a row thicker at level 2 and a coping at level 3. The 3-D board lays its stones again whenever its shape changes, for example when a wall beside it is built or sold.
   - Tests check the joins and the line-up on a real field.
 
+### Painting the ground again only where it changed, and what the 3-D board leaked
+
+- **What it was doing:** every hex of road the waves laid rebuilt the 3-D board's whole land:
+  - a new ground texture, a new placing sheet, and the strips past both edges;
+  - every tree, rock, cave and the gate.
+
+  Its old materials and textures were never freed (`scrap` frees geometry only). Measured over a Siege game in headless Chrome, textures on the graphics card went from 9 to 30 after four hexes laid. The flat board likewise painted its whole ground on a new canvas each time.
+- **Now:**
+  - **The land is built once for a field** (its size, roads, ways in and what is closed). Scenery is never rebuilt for road laid.
+  - **The 3-D ground is a `liveTexture`:** a canvas painted again in place and uploaded again, never made anew. Road laid repaints only a rectangle a couple of hexes round what changed. `draw` is handed the same dice every time, so what it paints there matches what was there.
+  - **A change to the sides of shared roads** repaints all of it.
+  - **The placing sheet** is a `liveTexture` too. It is painted again for the towers and road as they are, and only while it is showing. So a hex with a tower on it is no longer lit (that was a limitation of the first version).
+  - **When the land is rebuilt** (a new field), `scrapLand` frees materials and their textures as well as geometry. What is shared (the halo, the cave's dark) is marked so and kept.
+  - **The flat board** keeps its ground canvas and repaints a clipped rectangle round road laid.
+  - **Checked:**
+    - textures held at 10 through the same game (was 9 to 30);
+    - a flat board painted in part after three hexes laid matches one painted whole, but for 111 of 480,000 pixels: faint anti-aliasing along the edges of the repainted rectangle, at most 28 of 765 in colour;
+    - a 3-D board with road laid after its first frame shows it joined in, with no marks.
+- **The 3-D board losing its graphics context, which was there before this branch:**
+  - **The leak above was real but was not the cause:** with it fixed, the context was still lost at the same moment (a swarm wave at wave 6).
+  - **With shadows off it lasted to wave 15 and beyond.** It was not the creeps' own shadows (turned off: still lost), the blasts' lights (Tower of Ryan's have none), effects at all (turned off: lost a little later), the number of creeps (60 swarmers in a still scene: fine), soft shadow filtering, or the shadow map's size.
+  - **So it comes with shadows over a long, busy game in Chrome's software renderer.** Whether a real graphics chip does the same isn't known from here.
+  - **What is checked:** it recovers. The scene already gives way to the flat board when its context is lost. Chrome gave the context back about 1.3 s later, and the 3-D board drew again with nothing done by hand (three re-uploads what it holds, from the canvases kept here). A player sees the flat board for a moment, then 3-D again.
+  - **Call: shadows stay on**, and no other change was kept for this. Only the leak fix is in, and a `memory()` read-out on `Arcade3d` (geometries, textures, lost) for anyone looking into it on a real device.
+
 ### Placing, laid road, the caves' room, the gate, piers and barricades, the board's edge
 
 Asked for: every improvement suggested after the transitions, the small polish included.

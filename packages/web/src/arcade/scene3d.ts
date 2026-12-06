@@ -34,6 +34,8 @@ export interface Arcade3d {
   /** Where a spot of the field (and a height above it) is drawn, in the field's units across the canvas. */
   project(x: number, y: number, lift?: number): [x: number, y: number];
   dispose(): void;
+  /** What the scene holds on the graphics card, for spotting a leak: geometries and textures, and whether the context is lost. */
+  memory?(): { geometries: number; textures: number; lost: boolean };
 }
 
 /** The games that have a scene. Air hockey is drawn from straight above at its own table, which is how it is played. */
