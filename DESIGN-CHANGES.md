@@ -11,6 +11,22 @@ Reported: "I'm able to build on some road nodes." In Classic the game never lets
 - **The Original's squares** are drawn as they always were.
 - **Siege and Wild** still allow towers on road hexes by design, wherever every way in keeps a way to the gate. They now look like road, as they are.
 
+### Where roads meet the caves, and where they are laid or tunnelled
+
+Asked for: better graphics where the caves meet the roads, and where roads are built or tunnelled.
+
+- **The caves.**
+  - **3-D:** each road now runs on off the board, over the grass and into its cave. The mouth is timbered like a mine (two posts and a lintel), with a lantern hung each side and rock piled over the tunnel. The purple glow of what is coming lights the floor just inside, where the camera can see it. It used to sit up in the rocks, a strip of grass from the road's end, with a purple glow painted on the board.
+  - **Flat board:** the floating purple ovals are now the same timbered cave mouth, small enough for the strip above the first row, with the road running up into it and the letter A, B or C beside it. The Original keeps its portals.
+- **Road the waves lay** (Siege and Wild) reads as new road joined on to the old, and is drawn the same in both boards (`paintLaidRoad` in `road.ts`):
+  - a lane of packed earth runs out to every road or laid hex beside it;
+  - the hex itself is tamped earth;
+  - timber edging runs along every side that faces open ground.
+
+  It used to be a loose hex of dirt with gaps round it.
+- **Roadworks** (a hex being dug): staked out at its corners with orange flags, the ground broken, and the dashed line between the stakes on the flat board. The 3-D board showed nothing before; now it has the stakes and the broken ground.
+- **Tunnels** (Wild's saboteurs): where one goes down and comes up there is a hole in the ground, rimmed with spoil, which fades after 20 seconds. On the flat board a dotted line joins a way down to its way up: the screen pairs each hole it came up by with the nearest one that went down and has no way out yet. The screen keeps these; the game doesn't.
+
 
 ## Wild, the daily run, ascension and playing together, on screen (needs games 0.1.51)
 

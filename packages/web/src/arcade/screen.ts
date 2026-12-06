@@ -7,7 +7,7 @@ import { labelOf, siegeGround } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
-import { paintRoads } from "./road";
+import { paintCaveMouth, paintLaidRoad, paintRoads } from "./road";
 import { arcadeAudio, blip, crash, notes, loadSamples, sample } from "./sounds";
 import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
 import { createTowerSfx } from "./tower/sfx";
@@ -190,6 +190,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   // the plasma cannon for a whole ring of them at once.
   let newestBullet = -1;
   let mySeat = 0;
+  /** Wild's tunnels: where saboteurs went down (and, for a hole they came up by, where from). */
+  let holes: { x: number; y: number; life: number; from?: [number, number]; joined?: boolean }[] = [];
   function hearBullets(view: ArcadeView) {
     if (!storm) return;
     let fresh = 0;
@@ -440,18 +442,30 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       tiles();
       paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
     }
-    // Road the waves laid (Tower of Ryan's Siege): packed dirt, a hex at a time.
-    for (const cell of laid) {
-      tracePath(g, grid.corners(cell, 14));
-      g.fillStyle = "#5b4a33";
-      g.fill();
-      tracePath(g, grid.corners(cell, 60));
-      g.fillStyle = "#b39a70";
-      g.fill();
-    }
-    // The ways in: a portal over each, lettered A, B, C.
+    // Road the waves laid (Tower of Ryan's Siege and Wild): new road, joined on to the old.
+    if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid);
+    else
+      for (const cell of laid) {
+        tracePath(g, grid.corners(cell, 14));
+        g.fillStyle = "#5b4a33";
+        g.fill();
+        tracePath(g, grid.corners(cell, 60));
+        g.fillStyle = "#b39a70";
+        g.fill();
+      }
+    // The ways in: on hexes, a cave each at the top, the road running up into it, lettered A, B, C;
+    // on the Original's squares, the portal it always had.
     grid.entries.forEach((cell, i) => {
       const [x, y] = grid.centre(cell);
+      if (grid.hex) {
+        // Small enough to sit in the strip above the first row, whole.
+        g.save();
+        g.translate(x, Math.max(250, y - grid.radius * 0.5));
+        g.scale(0.62, 0.62);
+        paintCaveMouth(g, 0, 0, String.fromCharCode(65 + i), x > FW / 2);
+        g.restore();
+        return;
+      }
       const py = Math.max(150, y - grid.radius - 40);
       const glow = g.createRadialGradient(x, py, 20, x, py, 260);
       glow.addColorStop(0, "rgba(190,120,255,0.75)");
@@ -820,6 +834,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       words = [];
       fuses = [];
       splats = [];
+      holes = [];
       shake = flash = streak = run = runLeft = 0;
     },
     hear(events, quiet, me = 0) {
@@ -1127,6 +1142,12 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           // Tower of Ryan's Wild: everything new shows here; its sounds are tower/sfx.ts's.
           case "burrow":
           case "surface":
+            if (holes.length < 40) {
+              // A hole it came up by joins the nearest hole that went down and has no way out yet.
+              const down = e.kind === "surface" ? holes.filter((h) => !h.from && !h.joined && Math.hypot(h.x - e.x, h.y - e.y) < 2600).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0] : undefined;
+              if (down) down.joined = true;
+              holes.push({ x: e.x, y: e.y, life: 60 * 20, ...(down ? { from: [down.x, down.y] as [number, number] } : {}) });
+            }
             burst(e.x, e.y, 14, "#8a6a44", 90, 22);
             ring(e.x, e.y, 80, 24, 14, "#a0703f");
             break;
@@ -1194,6 +1215,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       }
     },
     settle() {
+      holes = holes.filter((h) => --h.life > 0);
       sparks = sparks.filter((p) => {
         p.x += p.vx;
         p.y += p.vy;
@@ -1295,14 +1317,50 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         }
         // Road being laid: a cell marked out, its edge crawling.
         for (const cell of siegeGround(build).works) {
+          // Being dug: the ground broken up, stakes at the corners and a line between them.
           ctx.save();
+          tracePath(ctx, grid.corners(cell, 60));
+          ctx.fillStyle = "rgba(139,106,68,0.55)";
+          ctx.fill();
           ctx.setLineDash([60, 40]);
           ctx.lineDashOffset = frozen() ? 0 : -frame * 3;
-          ctx.strokeStyle = "#cdb48a";
-          ctx.lineWidth = 22;
+          ctx.strokeStyle = "#e9d5a6";
+          ctx.lineWidth = 14;
           tracePath(ctx, grid.corners(cell, 40));
           ctx.stroke();
+          ctx.setLineDash([]);
+          for (const [sx, sy] of grid.corners(cell, 40)) {
+            ctx.fillStyle = "#5a3b1c";
+            ctx.fillRect(sx - 14, sy - 60, 28, 70);
+            ctx.fillStyle = "#ff8a3d";
+            ctx.fillRect(sx - 16, sy - 66, 32, 16);
+          }
           ctx.restore();
+        }
+        // Wild's tunnels: the holes saboteurs went down and came up by, a dotted line between, fading.
+        for (const h of holes) {
+          const left = Math.min(1, h.life / 120);
+          ctx.globalAlpha = left;
+          if (h.from) {
+            ctx.save();
+            ctx.setLineDash([30, 50]);
+            ctx.strokeStyle = "rgba(90,64,38,0.8)";
+            ctx.lineWidth = 26;
+            ctx.beginPath();
+            ctx.moveTo(h.from[0], h.from[1]);
+            ctx.lineTo(h.x, h.y);
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.fillStyle = "#7a5a36";
+          ctx.beginPath();
+          ctx.ellipse(h.x, h.y + 40, 150, 80, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#1a120a";
+          ctx.beginPath();
+          ctx.ellipse(h.x, h.y + 40, 100, 50, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
         }
         if (pointer?.cell) {
           const [col, row] = pointer.cell;

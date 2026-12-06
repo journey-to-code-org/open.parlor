@@ -75,7 +75,7 @@ import { BOSS_ART, DROP_ART, PLACE_ART, bossPicture, hazardArt, type BossArt } f
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
 import { CANYON, PLACES, placeFlash, placeTurn, stormNextPlace, stormPlace, type StormPlace } from "./storm/place";
-import { paintRoads } from "./road";
+import { paintLaidRoad, paintRoads } from "./road";
 import { toneOf } from "./screen";
 
 const K = 0.001;
@@ -961,6 +961,30 @@ function tree(n: () => number): Group {
   return g;
 }
 
+/** The inside of a cave: dark, seen from within. One material, shared. */
+let cavern: MeshBasicMaterial | null = null;
+function caveDark(): MeshBasicMaterial {
+  if (!cavern) {
+    cavern = new MeshBasicMaterial({ color: "#140c20", side: DoubleSide });
+    cavern.userData.shared = true;
+  }
+  return cavern;
+}
+
+/** A soft round glow, for lanterns: one texture, shared. */
+let halo: CanvasTexture | null = null;
+function haloTexture(): CanvasTexture {
+  if (!halo)
+    halo = canvasTexture(64, 64, (g) => {
+      const r = g.createRadialGradient(32, 32, 1, 32, 32, 32);
+      r.addColorStop(0, "rgba(255,255,255,1)");
+      r.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = r;
+      g.fillRect(0, 0, 64, 64);
+    });
+  return halo;
+}
+
 /** Free a creep's model, and its name tag if it has one (a sprite, which `scrapModel` doesn't see). */
 function dropCreep(c: Creep) {
   if (c.tag) {
@@ -998,6 +1022,13 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   scene.add(live);
   let shaking = 0;
   let ryan: ReturnType<typeof ryanModel> | null = null;
+  // Roadworks (stakes round the hex being dug), and Wild's tunnel holes, which fade.
+  const works = new Group();
+  scene.add(works);
+  let worksKey = "";
+  const holes = new Group();
+  scene.add(holes);
+  const holeRim = paint("#7a5a36", 0.95);
   const fogged = new Fog("#c8d2dc", 11, 26);
 
   // Where the player is pointing: a frame round the square, and the reach of what stands or would stand there.
@@ -1090,8 +1121,9 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       }
       // The Original's squares: the road over them, as it always was.
       if (!grid.hex) road();
-      // Road the waves laid (Tower of Ryan's Siege): packed dirt, a cell at a time.
-      for (const c of laid) {
+      // Road the waves laid (Tower of Ryan's Siege and Wild): new road joined on to the old (see road.ts).
+      if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid, s);
+      else for (const c of laid) {
         tracePath(g, scaled(grid.corners(c, 10)));
         g.fillStyle = "#4d3c27";
         g.fill();
@@ -1099,8 +1131,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         g.fillStyle = "#b99a6b";
         g.fill();
       }
-      // The ways in: a purple glow over each.
-      for (const e of grid.entries) {
+      // The ways in, on the Original's squares: a purple glow over each (on hexes, the caves have their own).
+      if (!grid.hex) for (const e of grid.entries) {
         const [x, y] = grid.centre(e);
         const glow = g.createRadialGradient(x * s, (y - grid.radius) * s, 4, x * s, (y - grid.radius) * s, 60);
         glow.addColorStop(0, "rgba(190,120,255,0.9)");
@@ -1142,25 +1174,78 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       }
     }
 
-    // The top of each road: a cave in a crag, where they come from (one for every way in).
+    // The top of each road: a cave in a crag, where they come from (one for every way in). On hexes
+    // the road runs on off the board, over the grass and up into the cave's mouth, timbered like a
+    // mine, a lantern each side, the dark going back and the glow of what is coming in it.
     const crag = paint("#70747e", 0.95);
+    const timber = paint("#8a5a2c", 0.8);
     const doors = grid.entries.length ? grid.entries.map((e) => [grid.centre(e)[0], grid.centre(e)[1] - build.cell] as const) : [build.road[0]!];
+    const lane = grid.hex
+      ? canvasTexture(64, 128, (g) => {
+          g.fillStyle = "#4a4038";
+          g.fillRect(0, 0, 64, 128);
+          g.fillStyle = "#8f8576";
+          g.fillRect(8, 0, 48, 128);
+          g.fillStyle = "#a89d8c";
+          g.fillRect(22, 0, 20, 128);
+          g.fillStyle = "rgba(60,52,44,0.5)";
+          g.fillRect(17, 0, 3, 128);
+          g.fillRect(44, 0, 3, 128);
+        })
+      : null;
     for (const [sx, sy] of doors) {
+      const mouthZ = Math.min(sy * K, 0) - 0.42;
+      if (lane) {
+        // The road from the edge of the board up to the mouth.
+        const long = -mouthZ + 0.05;
+        const path = new Mesh(new PlaneGeometry(cell * 0.9, long).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: lane, roughness: 1 }));
+        path.receiveShadow = true;
+        put(land, path, sx * K, 0.003, mouthZ + long / 2 - 0.02);
+      }
       const mouth = new Group();
       for (let i = 0; i < 9; i++) {
         const a = (i / 8) * Math.PI;
         const rock = solid(new DodecahedronGeometry(0.2 + n() * 0.08, 0), crag);
-        put(mouth, rock, Math.cos(a) * 0.5, Math.sin(a) * 0.55, (n() - 0.5) * 0.1);
+        put(mouth, rock, Math.cos(a) * 0.55, Math.sin(a) * 0.6, (n() - 0.5) * 0.1 - 0.05);
       }
       for (let i = 0; i < 14; i++) {
         const rock = solid(new DodecahedronGeometry(0.3 + n() * 0.35, 0), paint(n() < 0.5 ? "#666a74" : "#7c8089", 0.95));
         put(mouth, rock, (n() - 0.5) * 3.2, n() * 0.5, -0.55 - n() * 0.8);
       }
-      put(mouth, new Mesh(new CircleGeometry(0.46, 20, 0, Math.PI), lit("#120a1c")), 0, 0, 0.02);
+      // The dark going back: a half tube into the rock, the floor the road's.
+      const tunnel = solid(new CylinderGeometry(0.4, 0.4, 0.7, 20, 1, true, -Math.PI / 2, Math.PI), caveDark(), false);
+      tunnel.rotation.x = Math.PI / 2;
+      put(mouth, tunnel, 0, 0, -0.33);
+      put(mouth, new Mesh(new CircleGeometry(0.4, 20, 0, Math.PI), lit("#0b0712")), 0, 0, -0.67);
+      if (lane) {
+        const floor = new Mesh(new PlaneGeometry(cell * 0.9, 0.7).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: lane, color: "#6a6070" }));
+        put(mouth, floor, 0, 0.004, -0.33);
+      }
       const glowMouth = new Mesh(new CircleGeometry(0.34, 20, 0, Math.PI), new MeshBasicMaterial({ color: "#8a4dff", transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
       glowMouth.name = "cave-glow";
-      put(mouth, glowMouth, 0, 0, 0.04);
-      put(land, mouth, sx * K, 0, Math.min(sy * K, 0) - 0.42);
+      put(mouth, glowMouth, 0, 0, -0.6);
+      if (grid.hex) {
+        // Rock over the tunnel's roof, so from above it is the hill it goes into.
+        for (let i = 0; i < 6; i++) put(mouth, solid(new DodecahedronGeometry(0.22 + n() * 0.08, 0), crag), (n() - 0.5) * 0.5, 0.42 + n() * 0.12, -0.15 - i * 0.1);
+        // What is coming lights the floor just inside: seen from above, where the camera is.
+        const spill = new Mesh(new CircleGeometry(0.32, 20).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#9a5cff", transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
+        spill.name = "cave-glow";
+        spill.scale.z = 0.7;
+        put(mouth, spill, 0, 0.012, -0.02);
+      }
+      // Mine timbers: two posts and a lintel, and a lantern hung each side.
+      if (grid.hex) {
+        for (const side of [-1, 1]) {
+          put(mouth, box(0.1, 0.56, 0.1, timber), side * 0.42, 0.28, 0.08);
+          const lamp = put(mouth, box(0.06, 0.08, 0.06, paint("#2a2a30", 0.5, 0.5)), side * 0.56, 0.34, 0.14);
+          put(lamp, box(0.04, 0.05, 0.065, lit("#ffd98a")), 0, 0, 0);
+          const halo = new Sprite(new SpriteMaterial({ map: haloTexture(), color: "#ff9f43", transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false }));
+          halo.scale.set(0.22, 0.22, 1);
+          put(mouth, halo, side * 0.56, 0.34, 0.16);
+        }
+        put(mouth, box(1.06, 0.1, 0.12, timber), 0, 0.58, 0.08);
+      }
+      put(land, mouth, sx * K, 0, mouthZ);
     }
 
     // The bottom of the road: the wall of Ryan's tower, and the gate nobody is to get through.
@@ -1221,11 +1306,23 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       creeps.clear();
       if (ryan) scrapModel(ryan.group);
       ryan = null;
+      for (const h of [...holes.children]) scrapModel(h);
+      for (const w of [...works.children]) scrap(w);
+      worksKey = "";
       scene.fog = null;
       shaking = 0;
     },
     hear(events) {
       shaking *= 0.86;
+      for (const h of [...holes.children]) {
+        h.userData.life--;
+        const left = Math.min(1, h.userData.life / 120);
+        h.traverse((o) => {
+          const m = (o as Mesh).material as MeshBasicMaterial | undefined;
+          if (m && !m.userData.shared) m.opacity = left;
+        });
+        if (h.userData.life <= 0) scrapModel(h);
+      }
       for (const e of events) {
         const colour = toneOf(e.tone);
         const x = e.x * K;
@@ -1296,10 +1393,20 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             break;
           // Wild.
           case "burrow":
-          case "surface":
+          case "surface": {
+            // A hole in the ground, left a while.
+            if (holes.children.length < 30) {
+              const hole = new Group();
+              put(hole, new Mesh(new CircleGeometry(0.15, 16).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#7a5a36", transparent: true })), 0, 0.006, 0);
+              put(hole, new Mesh(new CircleGeometry(0.1, 16).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#120a06", transparent: true })), 0, 0.008, 0);
+              for (let k = 0; k < 5; k++) put(hole, orb(0.035, holeRim), Math.cos(k * 1.3) * 0.15, 0.015, Math.sin(k * 1.3) * 0.15);
+              hole.userData.life = 60 * 20;
+              put(holes, hole, x, 0, z);
+            }
             fx.burst(x, 0.05, z, 14, "#8a6a44", 0.035, 22, 0.05);
             fx.ring(x, 0.04, z, 0.06, 0.02, 14, "#a0703f");
             break;
+          }
           case "heal":
             fx.ring(x, 0.05, z, 0.1, 0.025, 16, "#a6f05a");
             fx.burst(x, 0.25, z, 5, "#d8ffb0", 0.02, 20, 0.03);
@@ -1478,6 +1585,25 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       if (!sawRyan && ryan) {
         scrapModel(ryan.group);
         ryan = null;
+      }
+      // Roadworks: stakes at the corners of the hex being dug, with a flag on each.
+      const dug = siegeGround(build).works;
+      const wk = dug.join(",");
+      if (wk !== worksKey) {
+        worksKey = wk;
+        for (const w of [...works.children]) scrap(w);
+        const g2 = gridOf(build);
+        for (const cellNo of dug) {
+          for (const [px, py] of g2.corners(cellNo, 40)) {
+            const stake = new Group();
+            put(stake, box(0.025, 0.14, 0.025, paint("#5a3b1c", 0.9)), 0, 0.07, 0);
+            put(stake, box(0.04, 0.025, 0.006, paint("#ff8a3d", 0.6)), 0.02, 0.13, 0);
+            put(works, stake, px * K, 0, py * K);
+          }
+          const [cx, cy] = g2.centre(cellNo);
+          const scar = new Mesh(new CircleGeometry(g2.radius * K * 0.7, 6, Math.PI / 2).rotateX(-Math.PI / 2), paint("#8b6a44", 1));
+          put(works, scar, cx * K, 0.005, cy * K);
+        }
       }
       // Wild's fog: the far side of the field goes grey.
       const fog = (build as { weather?: { key: string } }).weather?.key === "fog";

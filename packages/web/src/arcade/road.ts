@@ -234,3 +234,171 @@ export function paintRoads(
     strokeOffset(g, run, -cell * 0.13, ink.rut, rut);
   }
 }
+
+/** What `paintLaidRoad` and `paintCaveMouth` need of a grid: where a cell is, its corners, what is across each side. */
+export interface RoadGrid {
+  centre(cell: number): [number, number];
+  corners(cell: number, inset?: number): [number, number][];
+  across(cell: number): number[];
+  radius: number;
+}
+
+/**
+ * Road the waves laid (Tower of Ryan's Siege and Wild), so it reads as new road joined on to the
+ * old: a lane of packed earth out to every road or laid hex beside it, the hex itself tamped down,
+ * and timber edging on the sides that face open ground. `k` scales field units to the canvas.
+ */
+export function paintLaidRoad(g: CanvasRenderingContext2D, laid: readonly number[], isRoad: (cell: number) => boolean, grid: RoadGrid, k = 1): void {
+  const at = (p: readonly [number, number]): [number, number] => [p[0] * k, p[1] * k];
+  const hex = (cell: number, inset: number) => {
+    const pts = grid.corners(cell, inset).map(at);
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+  };
+  const own = new Set(laid);
+  const joined = (n: number) => n >= 0 && (own.has(n) || isRoad(n));
+  g.lineCap = "round";
+  // The lanes out to whatever it joins: a dark shoulder, then the earth.
+  for (const [width, colour] of [[0.62, "#4d3c27"], [0.48, "#a88a5c"]] as const) {
+    g.strokeStyle = colour;
+    g.lineWidth = grid.radius * 2 * width * k;
+    for (const cell of laid) {
+      const [x, y] = at(grid.centre(cell));
+      for (const n of grid.across(cell)) {
+        if (!joined(n)) continue;
+        const [nx, ny] = at(grid.centre(n));
+        g.beginPath();
+        g.moveTo(x, y);
+        // Halfway is enough: the hex across is road already, or will draw its own half.
+        g.lineTo((x + nx) / 2, (y + ny) / 2);
+        g.stroke();
+      }
+    }
+  }
+  for (const cell of laid) {
+    hex(cell, 22);
+    g.fillStyle = "#5b4a33";
+    g.fill();
+    hex(cell, 58);
+    g.fillStyle = "#b39a70";
+    g.fill();
+    // Tamped: a few darker marks, the same for a cell every time.
+    const [cx, cy] = at(grid.centre(cell));
+    g.fillStyle = "rgba(77,60,39,0.35)";
+    for (let i = 0; i < 5; i++) {
+      const a = ((cell * 37 + i * 71) % 360) * (Math.PI / 180);
+      const r = ((cell * 13 + i * 29) % 100) / 100;
+      g.beginPath();
+      g.ellipse(cx + Math.cos(a) * r * grid.radius * 0.45 * k, cy + Math.sin(a) * r * grid.radius * 0.45 * k, 26 * k, 14 * k, a, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Timber edging on every side that faces open ground.
+    const pts = grid.corners(cell, 30).map(at);
+    grid.across(cell).forEach((n, side) => {
+      if (joined(n)) return;
+      const [ax, ay] = pts[side]!;
+      const [bx, by] = pts[(side + 1) % pts.length]!;
+      g.strokeStyle = "#5a3b1c";
+      g.lineWidth = 34 * k;
+      g.lineCap = "butt";
+      g.beginPath();
+      g.moveTo(ax + (bx - ax) * 0.1, ay + (by - ay) * 0.1);
+      g.lineTo(bx - (bx - ax) * 0.1, by - (by - ay) * 0.1);
+      g.stroke();
+      g.strokeStyle = "#8a5a2c";
+      g.lineWidth = 18 * k;
+      g.stroke();
+      g.lineCap = "round";
+    });
+  }
+}
+
+/**
+ * Where a road comes on at the top of the field: a cave in a heap of rock, timbered like a mine,
+ * a lantern each side and the dark going back, with the glow of whatever is coming in it. The road
+ * runs up into its mouth. (x, y): the middle of the bottom of the mouth, in field units; `k` scales.
+ */
+export function paintCaveMouth(g: CanvasRenderingContext2D, x: number, y: number, label: string, labelLeft: boolean, k = 1, glowing = 0.75): void {
+  const X = x * k;
+  const Y = y * k;
+  const u = (n: number) => n * k;
+  // The road, on up into the dark.
+  g.fillStyle = "#4a4038";
+  g.fillRect(X - u(170), Y - u(260), u(340), u(300));
+  g.fillStyle = "#8f8576";
+  g.fillRect(X - u(130), Y - u(260), u(260), u(300));
+  // Rock heaped round the mouth.
+  const rocks: [number, number, number, string][] = [
+    [-330, -150, 150, "#5c606a"], [330, -150, 150, "#5c606a"], [-250, -300, 170, "#6b6f79"], [250, -300, 170, "#6b6f79"],
+    [0, -360, 190, "#737782"], [-450, -40, 110, "#555963"], [450, -40, 110, "#555963"], [-130, -420, 130, "#62666f"], [130, -420, 130, "#62666f"],
+  ];
+  for (const [dx, dy, r, colour] of rocks) {
+    g.fillStyle = colour;
+    g.beginPath();
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + dx * 0.01;
+      const rr = r * (0.85 + ((i * 37 + dx) % 30) / 100);
+      const px = X + u(dx) + Math.cos(a) * u(rr);
+      const py = Y + u(dy) + Math.sin(a) * u(rr) * 0.8;
+      i ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.closePath();
+    g.fill();
+    g.strokeStyle = "rgba(20,22,28,0.5)";
+    g.lineWidth = u(10);
+    g.stroke();
+  }
+  // The mouth: dark, deeper in the middle, and the glow of what is coming.
+  g.save();
+  g.beginPath();
+  g.moveTo(X - u(185), Y + u(20));
+  g.lineTo(X - u(185), Y - u(170));
+  g.quadraticCurveTo(X, Y - u(330), X + u(185), Y - u(170));
+  g.lineTo(X + u(185), Y + u(20));
+  g.closePath();
+  const dark = g.createLinearGradient(X, Y + u(20), X, Y - u(260));
+  dark.addColorStop(0, "#2a2238");
+  dark.addColorStop(1, "#0b0712");
+  g.fillStyle = dark;
+  g.fill();
+  g.clip();
+  const glow = g.createRadialGradient(X, Y - u(120), u(10), X, Y - u(120), u(200));
+  glow.addColorStop(0, `rgba(190,120,255,${glowing})`);
+  glow.addColorStop(1, "rgba(120,60,200,0)");
+  g.fillStyle = glow;
+  g.fillRect(X - u(200), Y - u(330), u(400), u(360));
+  g.restore();
+  // Mine timbers: two posts and a lintel.
+  g.fillStyle = "#5a3b1c";
+  for (const side of [-1, 1]) g.fillRect(X + side * u(195) - u(28), Y - u(220), u(56), u(250));
+  g.fillRect(X - u(240), Y - u(250), u(480), u(60));
+  g.fillStyle = "#8a5a2c";
+  for (const side of [-1, 1]) g.fillRect(X + side * u(195) - u(16), Y - u(215), u(32), u(240));
+  g.fillRect(X - u(232), Y - u(242), u(464), u(32));
+  // A lantern each side.
+  for (const side of [-1, 1]) {
+    const lx = X + side * u(270);
+    const ly = Y - u(150);
+    const halo = g.createRadialGradient(lx, ly, u(4), lx, ly, u(110));
+    halo.addColorStop(0, "rgba(255,214,120,0.85)");
+    halo.addColorStop(1, "rgba(255,180,80,0)");
+    g.fillStyle = halo;
+    g.fillRect(lx - u(110), ly - u(110), u(220), u(220));
+    g.fillStyle = "#2a2a30";
+    g.fillRect(lx - u(22), ly - u(34), u(44), u(68));
+    g.fillStyle = "#ffd98a";
+    g.fillRect(lx - u(14), ly - u(24), u(28), u(44));
+  }
+  if (label) {
+    g.font = `bold ${u(150)}px system-ui, sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineWidth = u(18);
+    g.strokeStyle = "rgba(0,0,0,0.6)";
+    const lx = X + (labelLeft ? -1 : 1) * u(430);
+    g.strokeText(label, lx, Y - u(110));
+    g.fillStyle = "#ff8a8a";
+    g.fillText(label, lx, Y - u(110));
+  }
+}
