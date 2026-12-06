@@ -3,6 +3,21 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## Powers, stripes, wild bosses and contracts on screen; leaving build mode (same branch)
+
+Asked for: "keep on iterating on more fun and challenging concepts", and "leave build mode if a user hasnt selected where to place an item after 12 seconds, or if they click outside of the canvas".
+
+- **Leaving build mode.** Something picked to place, or a meteor being aimed, is dropped after 12 seconds with nothing placed, and at once on a tap anywhere off the field.
+  - Calls: placing something starts the 12 seconds again, so building a row doesn't time out halfway.
+  - The shop and the power buttons don't count as "outside", since tapping them picks something else; anything else on the page does.
+  - Escape still drops it at once.
+- **Powers beside the send button**: each shows its price, or its seconds to wait. A meteor is aimed: tap it ("Tap a hex"), then the field; the next tap lands it and leaves aiming. A blizzard goes off at once. Keys: M and B.
+- **A meteor on its way** is drawn as a dashed ring closing on where it'll land, a shadow growing, and the rock coming in with a fiery tail. It lands with a boom, a shake and scorched ground that fades. On the 3-D field the ring and rock are drawn over the scene.
+- **A blizzard** whitens the field with blowing snow for its four seconds.
+- **Stripes**: gold chevrons on a veteran tower's plinth, one per stripe, and a bugle and a burst of rings when it earns one.
+- **A boss going wild**: a red shockwave, a shake and a roar.
+- **Contracts**: a gold badge with the terms, the bounty and (against the clock) the seconds left, struck through when broken. Each has its own sound when offered, paid or broken.
+
 ## Structures you can find and use (branch `feat/bulwark-structures`, for games 0.1.52)
 
 Asked for: "i dont see how to use the wall and other structure types so that needs improved...keep making the game more fun and challenging". The game side (walls and spikes in Classic, mines, beacons, elites) is in open.games.

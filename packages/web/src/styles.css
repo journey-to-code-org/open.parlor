@@ -2861,6 +2861,15 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 /* Not in this game: shown, dimmed, so players know it exists. */
 .arcade-btn.item[data-locked] { opacity: 0.5; border-bottom-style: dashed; }
 .arcade-btn.item[data-locked] small { color: rgba(255, 255, 255, 0.7); }
+/* Tower of Ryan's powers, by the send button: a meteor (aimed) and a blizzard. */
+.arcade-btn.arcade-power { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 10px; border-bottom-width: 3px; }
+.arcade-btn.arcade-power small { color: var(--gold); font-variant-numeric: tabular-nums; }
+.arcade-btn.arcade-power[data-tone="orange"] { border-bottom-color: #ff9f43; }
+.arcade-btn.arcade-power[data-tone="cyan"] { border-bottom-color: #7df9ff; }
+.arcade-btn.arcade-power[aria-pressed="true"] { background: rgba(255, 159, 67, 0.25); }
+/* Wild's contract: gold while it holds, struck through once broken. */
+.arcade-badge.arcade-contract { background: #ffd166; color: #241a02; }
+.arcade-badge.arcade-contract[data-broken] { background: #59606c; color: #d6dbe3; text-decoration: line-through; }
 /* What the thing picked does and where it goes, under the shop. */
 .arcade-tip { margin: 0; padding: 6px 14px 8px; background: #0e1530; font-size: 0.8rem; line-height: 1.35; color: rgba(255, 255, 255, 0.82); }
 .arcade-tip b { color: #fff; margin-right: 4px; }

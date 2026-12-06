@@ -114,7 +114,8 @@ export function bulwarkControls(): ArcadeControls<BulwarkInput> {
       return last;
     },
     order(cmd, col = 0, row = 0, key = "dart") {
-      if (waiting.length < 8) waiting.push({ cmd: cmd as BulwarkInput["cmd"], col, row, kind: key as TowerKind });
+      // A power (games 0.1.52) says which in `power`; everything else, what to build in `kind`.
+      if (waiting.length < 8) waiting.push(cmd === "power" ? ({ cmd: cmd as BulwarkInput["cmd"], col, row, kind: "dart", power: key } as Omit<BulwarkInput, "n">) : { cmd: cmd as BulwarkInput["cmd"], col, row, kind: key as TowerKind });
     },
     key() {},
     pointerDown() {},

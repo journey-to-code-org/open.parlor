@@ -34,7 +34,15 @@ export type WildBuild = Omit<Build, "next" | "shop"> & {
   lanes?: number[];
   raid?: number;
   secrets?: { seat: number; text: string; raid?: boolean }[];
+  /** Powers (games 0.1.52): a meteor on a hex, a blizzard over the field; `wait`, ticks each seat has to wait. */
+  powers?: { key: string; label: string; hint: string; cost: number; tone: string; aimed: boolean; wait: number[] }[];
+  /** Wild's contract on this wave (games 0.1.52). */
+  contract?: { key: string; label: string; hint: string; reward: number; broken: boolean; inTicks?: number };
 };
+/** What is picked to be aimed: a power waiting for its hex ("power:meteor"), or undefined. */
+export const aimedPower = (pick: string | null | undefined): string | undefined => (pick?.startsWith("power:") ? pick.slice(6) : undefined);
+/** A thing's stripes (Wild's veteran towers, games 0.1.52). */
+export const rankOf = (thing: { rank?: number }): number => thing.rank ?? 0;
 /** A view's ground, read as Wild's (see WildBuild). */
 export const wildBuild = (build: Build | undefined): WildBuild | undefined => build as WildBuild | undefined;
 /** A thing's name over it (Wild's nemesis, games 0.1.51), if it has one. */
