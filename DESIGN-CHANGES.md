@@ -7,24 +7,24 @@ The calls made where a request left room, and why, newest first. The game itself
 
 Reported: "I'm able to build on some road nodes." In Classic the game never lets a tower onto a road hex, so this was the drawing, not the rules. The road was painted as one wide smooth ribbon through the hex middles. On a slant and at a tight bend it swung across the corners of hexes beside it: in 30 maps, about two hexes a map that can be built on were a quarter to two fifths painted as road (the worst 42%), and some road hexes' own corners were left bare. From the board you couldn't tell which hexes were road.
 
-- **Now, on hexes, the road is exactly its hexes**, on the flat board and the 3-D one alike. Every road hex is filled with cobbles first, the painted road goes over them for its look (crown and ruts), and the hexes that can be built on are laid last, whole, over any paint that swung wide. So a stone hex is always a hex you can build on, and a cobbled one never is in Classic.
+- **First fix:** each road hex was filled with cobbles, the road painted over, and the buildable hexes laid last, whole. That made the road jagged where buildable hexes cut into its curves. It was replaced by the outlines below ("One smooth road").
 - **The Original's squares** are drawn as they always were.
 - **Siege and Wild** still allow towers on road hexes by design, wherever every way in keeps a way to the gate. They now look like road, as they are.
 
-### Kerbs, lanes and walls that follow the road
+### One smooth road, out to the caves, with the buildable hexes outlined
 
-Asked for: a genuine transition between the hexes and the roads round them, including where the roads leave the caves, and walls turned to run along the roads.
+Asked for, after a first try with kerbs: no hard joins between the road and the caves' roads, and no hexes cutting into the road. "The road can overlap the hexes as long as it's apparent which hexes are buildable."
 
-- **Kerbs** (`paintKerbs` in `road.ts`, both boards): a line of kerb stones on every side of a road hex whose neighbour is ground. It sits exactly on the hexes' shared edge, so a road hex and a hex to build on now meet at one line. Before, a ragged band of road paint and grass sat between them. There's no kerb between two road hexes, or between road and road the waves laid, so the road reads as one surface.
-- **Lanes off the board** (`paintLane`): from each way in's first hex up to its cave, and from the last hex down to the gate, a straight paved lane with the same crown, ruts and a kerb down each side.
-  - On the 3-D board, the stretch over the grass to each cave mouth is painted by the same function at the same width, so where it meets the board there is no seam.
-  - Earlier the grass stretch had its own plain texture, narrower than the road.
+- **The road is drawn once, smooth, over the stone.** The kerbs along hex edges and the hexes laid over the road made it jagged, so they are gone. Walls still turn (below).
+- **The road reaches the caves and the gate** (`reachOut` in `road.ts`): each road's point off the top or bottom of the field is carried straight on, further, along the line it was on. So the very road the board paints runs on into the cave mouth and under the gate.
+  - The 3-D board paints the ground past its top and bottom edges as two strips of turf the board's own colour. They hold the same roads, painted by the same `paintRoads`, so the road crosses the board's edge without a seam.
+  - The separate lanes are gone: the join between a lane and the road was the hard transition.
+- **Which hexes are buildable is shown, not left to the paint** (`outlineBuildable`): every hex you can build on gets a crisp rim (dark under, light over), drawn over everything, road included. Where the road swings over a corner of one, its rim still shows the whole hex. Road hexes have no rim.
 - **Walls run with the road** (`wallAngle`):
   - beside a road, a wall runs parallel to the side it shares with it (along the middle of them where it touches several);
   - on a road hex (Siege and Wild), it runs across the road, as a barricade. Call: across, not along. A wall running along the road it blocks would look like a lane divider, not like the block it is.
   - With no road near, it lies flat.
-  - The flat board's wall is now drawn from above: a run of blocks, a row thicker at level 2 and a coping at level 3, turned. The 3-D wall's blocks turn in its head; its hex plinth stays square to the grid.
-  - A test checks the three cases on a real field.
+  - The flat board's wall is drawn from above: a run of blocks, a row thicker at level 2 and a coping at level 3, turned. The 3-D wall's blocks turn in its head; its hex plinth stays square to the grid. A test checks the three cases on a real field.
 
 ### Where roads meet the caves, and where they are laid or tunnelled
 

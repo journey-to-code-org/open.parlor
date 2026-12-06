@@ -403,103 +403,6 @@ export function paintCaveMouth(g: CanvasRenderingContext2D, x: number, y: number
   }
 }
 
-/** What a kerb is drawn with: the stone's shadow, its top, and the joints between stones. */
-export interface KerbInk {
-  base: string;
-  top: string;
-  joint: string;
-}
-export const KERB: KerbInk = { base: "#3a3530", top: "#b7ada0", joint: "rgba(40,34,28,0.55)" };
-
-/** One kerb along a straight line, from (ax, ay) to (bx, by), in canvas units; `w` its width. */
-function kerbLine(g: CanvasRenderingContext2D, ax: number, ay: number, bx: number, by: number, w: number, ink: KerbInk) {
-  g.lineCap = "butt";
-  g.strokeStyle = ink.base;
-  g.lineWidth = w;
-  g.beginPath();
-  g.moveTo(ax, ay);
-  g.lineTo(bx, by);
-  g.stroke();
-  g.strokeStyle = ink.top;
-  g.lineWidth = w * 0.55;
-  g.stroke();
-  // Joints, a stone's length apart.
-  const len = Math.hypot(bx - ax, by - ay);
-  const stones = Math.max(1, Math.round(len / (w * 3)));
-  g.strokeStyle = ink.joint;
-  g.lineWidth = Math.max(1, w * 0.12);
-  for (let i = 1; i < stones; i++) {
-    const t = i / stones;
-    const x = ax + (bx - ax) * t;
-    const y = ay + (by - ay) * t;
-    const nx = -(by - ay) / len;
-    const ny = (bx - ax) / len;
-    g.beginPath();
-    g.moveTo(x - nx * w * 0.5, y - ny * w * 0.5);
-    g.lineTo(x + nx * w * 0.5, y + ny * w * 0.5);
-    g.stroke();
-  }
-  g.lineCap = "round";
-}
-
-/**
- * Kerbs where road meets ground (Tower of Ryan's hexes): along every side of the hexes `cells` whose
- * neighbour is not road (`isRoad`: road the waves laid counts), exactly on the hex's edge, so the road and the hexes to build on meet at a
- * line, not a ragged gap. Sides off the board are left open (the road runs on to a cave or the gate)
- * when `open` says so. `k` scales field units to the canvas.
- */
-export function paintKerbs(g: CanvasRenderingContext2D, cells: Iterable<number>, isRoad: (cell: number) => boolean, grid: RoadGrid, open: (cell: number) => boolean, k = 1, ink: KerbInk = KERB): void {
-  const w = grid.radius * 0.16 * k;
-  for (const cell of cells) {
-    const pts = grid.corners(cell, 0).map(([x, y]) => [x * k, y * k] as const);
-    grid.across(cell).forEach((n, side) => {
-      if (n >= 0 ? isRoad(n) : open(cell)) return;
-      const [ax, ay] = pts[side]!;
-      const [bx, by] = pts[(side + 1) % pts.length]!;
-      kerbLine(g, ax, ay, bx, by, w, ink);
-    });
-  }
-}
-
-/**
- * A straight lane of road between two points (a cave's mouth and the first hex of its road, or the
- * last and the gate), paved like the hexes, with a crown, ruts, and a kerb down each side. `half`:
- * half its width, in field units.
- */
-export function paintLane(g: CanvasRenderingContext2D, from: readonly [number, number], to: readonly [number, number], half: number, ink: RoadInk, k = 1, kerb: KerbInk = KERB): void {
-  const [ax, ay] = [from[0] * k, from[1] * k];
-  const [bx, by] = [to[0] * k, to[1] * k];
-  const len = Math.hypot(bx - ax, by - ay) || 1;
-  const nx = (-(by - ay) / len) * half * k;
-  const ny = ((bx - ax) / len) * half * k;
-  g.beginPath();
-  g.moveTo(ax + nx, ay + ny);
-  g.lineTo(bx + nx, by + ny);
-  g.lineTo(bx - nx, by - ny);
-  g.lineTo(ax - nx, ay - ny);
-  g.closePath();
-  g.fillStyle = ink.dirt;
-  g.fill();
-  g.lineCap = "butt";
-  g.strokeStyle = ink.crown;
-  g.lineWidth = half * k * 0.9;
-  g.beginPath();
-  g.moveTo(ax, ay);
-  g.lineTo(bx, by);
-  g.stroke();
-  g.strokeStyle = ink.rut;
-  g.lineWidth = Math.max(1.5, half * k * 0.06);
-  for (const side of [-0.3, 0.3]) {
-    g.beginPath();
-    g.moveTo(ax + nx * side, ay + ny * side);
-    g.lineTo(bx + nx * side, by + ny * side);
-    g.stroke();
-  }
-  const w = half * 0.32 * k;
-  kerbLine(g, ax + nx, ay + ny, bx + nx, by + ny, w, kerb);
-  kerbLine(g, ax - nx, ay - ny, bx - nx, by - ny, w, kerb);
-}
-
 /**
  * Which way a wall on `cell` runs, in radians (0: along +x): beside a road, parallel to the side it
  * shares with the road (the first such side, going round from down-left, or along the most of them);
@@ -528,4 +431,49 @@ export function wallAngle(cell: number, isRoad: (cell: number) => boolean, grid:
   if (!roadSides.length) return 0;
   // The side of the most road: where two or more road sides meet, the middle one of the run.
   return edge(roadSides[Math.floor((roadSides.length - 1) / 2)]!);
+}
+
+/**
+ * Roads that leave the field (from a way in, to the gate) carried on further, straight: the point
+ * off the top or the bottom moved out to `far` beyond the edge, along the line it was already on, so
+ * the road runs on into a cave or under the gate and a picture of the ground past the field's edge
+ * paints the very same road. `height`: the field's.
+ */
+export function reachOut(roads: readonly (readonly (readonly [number, number])[])[], height: number, far: number): [number, number][][] {
+  return roads.map((r) => {
+    const out = r.map((p) => [p[0], p[1]] as [number, number]);
+    const stretch = (end: number, next: number, to: number) => {
+      const [x, y] = out[end]!;
+      const [nx, ny] = out[next] ?? [x, y];
+      const dy = y - ny;
+      if (!dy) return;
+      out[end] = [x + ((x - nx) * (to - y)) / dy, to];
+    };
+    if (out.length > 1 && out[0]![1] < 0) stretch(0, 1, -far);
+    if (out.length > 1 && out[out.length - 1]![1] > height) stretch(out.length - 1, out.length - 2, height + far);
+    return out;
+  });
+}
+
+/**
+ * The hexes that can be built on, outlined over everything (road paint too), so it shows which they
+ * are wherever the road swings over a corner of one. `k` scales field units to the canvas.
+ */
+export function outlineBuildable(g: CanvasRenderingContext2D, cells: Iterable<number>, grid: RoadGrid, k = 1): void {
+  const trace = (cell: number, inset: number) => {
+    const pts = grid.corners(cell, inset);
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+    g.closePath();
+  };
+  g.lineJoin = "round";
+  for (const cell of cells) {
+    trace(cell, 14);
+    g.strokeStyle = "rgba(20,28,25,0.75)";
+    g.lineWidth = 16 * k;
+    g.stroke();
+    g.strokeStyle = "rgba(214,232,222,0.6)";
+    g.lineWidth = 7 * k;
+    g.stroke();
+  }
 }

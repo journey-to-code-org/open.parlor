@@ -7,7 +7,7 @@ import { labelOf, siegeGround } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
-import { paintCaveMouth, paintKerbs, paintLaidRoad, paintLane, paintRoads, wallAngle } from "./road";
+import { outlineBuildable, paintCaveMouth, paintLaidRoad, paintRoads, reachOut, wallAngle } from "./road";
 import { arcadeAudio, blip, crash, notes, loadSamples, sample } from "./sounds";
 import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
 import { createTowerSfx } from "./tower/sfx";
@@ -425,19 +425,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     // Every road, the lanes of a split too, layer by layer so junctions and branches run together.
     // A road that starts inside the field leaves another; one that doesn't run out past the bottom joins another.
     if (grid.hex) {
-      // On hexes the road is its hexes, exactly: each filled with cobbles, the painted road over them
-      // for its look, and the hexes that can be built on laid last, so paint that swings wide at a
-      // bend never makes one of them look like road.
-      for (const cell of roadCells) {
-        tracePath(g, grid.corners(cell, -6));
-        g.fillStyle = ink.shoulder;
-        g.fill();
-        tracePath(g, grid.corners(cell, 26));
-        g.fillStyle = ink.dirt;
-        g.fill();
-      }
-      paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
+      // On hexes: the stone first, then the road over it, smooth, carried on off the top into the
+      // caves and off the bottom under the gate. The hexes to build on are outlined over it all below.
       tiles();
+      paintRoads(g, reachOut(grid.roads, FH, 1500), build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
     } else {
       tiles();
       paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
@@ -445,19 +436,12 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     // Road the waves laid (Tower of Ryan's Siege and Wild): new road, joined on to the old.
     if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid);
     if (grid.hex) {
-      // Kerbs where road meets ground, on the hexes' own edges; then the lanes on from the first hex
-      // up to its cave and from the last down to the gate, kerbed too.
-      paintKerbs(g, roadCells, (c) => roadCells.has(c) || laid.has(c), grid, () => false);
-      const half = build.cell * 0.34;
-      for (const e of grid.entries) {
-        const [x, y] = grid.centre(e);
-        paintLane(g, [x, -60], [x, y], half, ink);
-      }
-      if (grid.exit >= 0) {
-        const [x, y] = grid.centre(grid.exit);
-        paintLane(g, [x, y], [x, FH + 60], half, ink);
-      }
-    } else if (!grid.hex)
+      // Every hex that can be built on, outlined over the road where it swings over one, so which
+      // they are is never in doubt.
+      const free: number[] = [];
+      for (let cell = 0; cell < build.cols * build.rows; cell++) if (!closed.has(cell) && !laid.has(cell) && !roadCells.has(cell)) free.push(cell);
+      outlineBuildable(g, free, grid);
+    } else
       for (const cell of laid) {
         tracePath(g, grid.corners(cell, 14));
         g.fillStyle = "#5b4a33";
