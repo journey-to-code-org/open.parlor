@@ -4,12 +4,13 @@
 // sparks and rings of an explosion, the words that float up from a pickup, the shake of a hit. Those
 // come from the view's events, one tick's worth at a time.
 import { siegeGround } from "./tower/ground";
+import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
-import { paintRoad } from "./road";
-import { blip, crash, notes, loadSamples, sample } from "./sounds";
+import { paintRoads } from "./road";
+import { arcadeAudio, blip, crash, notes, loadSamples, sample } from "./sounds";
 import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
-import { TOWER_SOUNDS, type TowerSound } from "./tower/sounds";
+import { createTowerSfx } from "./tower/sfx";
 import { canyonBackdrop, type CanyonBackdrop } from "./storm/backdrop";
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook, type SoundRole } from "./storm/mode";
@@ -111,7 +112,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   let run = 0;
   let runLeft = 0;
   const storm = game === "skyfire";
-  /** Tower of Ryan: some of the storm's recordings, for its own moments (tower/sounds.ts). */
+  /** Tower of Ryan: its sounds are its own, made as they play (tower/sfx.ts). */
   const tower = game === "bulwark";
   // The storm's recorded sounds and its canyon are fetched when a game of it is opened.
   let canyon: CanyonBackdrop | null = null;
@@ -140,7 +141,6 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     }
     return image.complete && image.naturalWidth ? image : null;
   };
-  if (tower) loadSamples(TOWER_SOUNDS);
   if (storm) {
     loadSamples(STORM_SOUNDS);
     canyon = canyonBackdrop();
@@ -161,8 +161,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   const sfx = (name: StormSound, vol: number, how?: Parameters<typeof sample>[2]) => storm && sample(name, vol, how);
   /** The recording for a moment: the game's own, unless the mode being played chose another. */
   const voice = (role: SoundRole, own: StormSound): StormSound => stormLook().sounds[role] ?? own;
-  /** A recorded sound of Tower of Ryan's. False when it isn't that game, or the sound isn't ready: make it the old way. */
-  const tsfx = (name: TowerSound, vol: number, how?: Parameters<typeof sample>[2]) => tower && sample(name, vol, how);
+  /** Tower of Ryan's sounds, every one made as it plays (tower/sfx.ts). */
+  const towerSfx = tower ? createTowerSfx(arcadeAudio) : null;
   /** Where on the screen something is, for which ear hears it: -0.6 at the left edge to 0.6 at the right. */
   const side = (x: number) => Math.max(-0.6, Math.min(0.6, ((x / FW) * 2 - 1) * 0.6));
 
@@ -345,11 +345,12 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   }
   const beam = (e: ArcadeEvent, kind: Beam["kind"], life: number, blast = 0) => e.to && beams.length < 200 && beams.push({ x: e.x, y: e.y, tx: e.to[0], ty: e.to[1], life, max: life, colour: toneOf(e.tone), kind, blast });
 
-  /** The ground of a game that builds on a grid: grass, the road, and the squares that can be built on. */
+  /** The ground of a game that builds on a grid: grass, the roads, and the cells that can be built on. */
   let ground: HTMLCanvasElement | null = null;
   let groundKey = "";
   function groundFor(build: NonNullable<ArcadeView["build"]>) {
-    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",") ?? ""}`;
+    const grid = gridOf(build);
+    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${grid.hex}:${grid.entries.join(",")}`;
     if (ground && key === groundKey) return ground;
     groundKey = key;
     ground = document.createElement("canvas");
@@ -361,30 +362,102 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     g.scale(scale, scale);
     g.fillStyle = "#1d3b2a";
     g.fillRect(0, 0, FW, FH);
+    // Turf, flecked.
+    let seed = 7;
+    const noise = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
+    for (let i = 0; i < 1400; i++) {
+      g.fillStyle = noise() < 0.5 ? "rgba(70,130,72,0.35)" : "rgba(14,40,24,0.35)";
+      g.fillRect(noise() * FW, noise() * FH, 14, 30 + noise() * 40);
+    }
     const closed = new Set(build.closed);
-    for (let row = 0; row < build.rows; row++) {
-      for (let col = 0; col < build.cols; col++) {
-        if (closed.has(row * build.cols + col)) continue;
-        g.fillStyle = (row + col) % 2 ? "#24482f" : "#214330";
-        g.fillRect(col * build.cell + 12, row * build.cell + 12, build.cell - 24, build.cell - 24);
+    const laid = new Set(siegeGround(build).laid);
+    for (let cell = 0; cell < build.cols * build.rows; cell++) {
+      if (closed.has(cell) || laid.has(cell)) continue;
+      if (grid.hex) {
+        // A stone hex to build on: a dark edge, a lit face, a little worn.
+        tracePath(g, grid.corners(cell, 10));
+        g.fillStyle = "#3b4a45";
+        g.fill();
+        tracePath(g, grid.corners(cell, 34));
+        const [cx, cy] = grid.centre(cell);
+        const face = g.createLinearGradient(cx, cy - grid.radius, cx, cy + grid.radius);
+        face.addColorStop(0, (cell * 7) % 3 ? "#5e6e66" : "#66766c");
+        face.addColorStop(1, "#46554f");
+        g.fillStyle = face;
+        g.fill();
+        g.strokeStyle = "rgba(255,255,255,0.08)";
+        g.lineWidth = 8;
+        g.stroke();
+      } else {
+        const [x, y] = grid.corners(cell, 12)[0]!;
+        g.fillStyle = (cell + Math.floor(cell / build.cols)) % 2 ? "#24482f" : "#214330";
+        g.fillRect(x, y, build.cell - 24, build.cell - 24);
       }
     }
-    paintRoad(g, build.road, build.cell, bulwarkLook().roadBend, {
-      shoulder: "#5b4a33",
-      dirt: "#cdb48a",
-      crown: "#e4d2ae",
-      rut: "rgba(91,74,51,0.5)",
-      stone: "#6e5a40",
-      grass: "#2f6a38",
-    });
-    // Road the waves laid (Tower of Ryan's Siege): packed dirt, a square at a time.
-    for (const cell of siegeGround(build).laid) {
-      const x = (cell % build.cols) * build.cell;
-      const y = Math.floor(cell / build.cols) * build.cell;
+    const ink = { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.5)", stone: "#5c5348", grass: "#2f6a38" };
+    // Every road, the lanes of a split too, layer by layer so junctions and branches run together.
+    // A road that starts inside the field leaves another; one that doesn't run out past the bottom joins another.
+    paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
+    // Road the waves laid (Tower of Ryan's Siege): packed dirt, a hex at a time.
+    for (const cell of laid) {
+      tracePath(g, grid.corners(cell, 14));
       g.fillStyle = "#5b4a33";
-      g.fillRect(x + 20, y + 20, build.cell - 40, build.cell - 40);
+      g.fill();
+      tracePath(g, grid.corners(cell, 60));
       g.fillStyle = "#b39a70";
-      g.fillRect(x + 50, y + 50, build.cell - 100, build.cell - 100);
+      g.fill();
+    }
+    // The ways in: a portal over each, lettered A, B, C.
+    grid.entries.forEach((cell, i) => {
+      const [x, y] = grid.centre(cell);
+      const py = Math.max(150, y - grid.radius - 40);
+      const glow = g.createRadialGradient(x, py, 20, x, py, 260);
+      glow.addColorStop(0, "rgba(190,120,255,0.75)");
+      glow.addColorStop(1, "rgba(120,60,200,0)");
+      g.fillStyle = glow;
+      g.fillRect(x - 260, py - 260, 520, 520);
+      g.fillStyle = "#2a2140";
+      g.strokeStyle = "#8b8f99";
+      g.lineWidth = 26;
+      g.beginPath();
+      g.ellipse(x, py, 150, 110, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = "#b884ff";
+      g.beginPath();
+      g.ellipse(x, py, 105, 70, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#ff6b6b";
+      g.font = "bold 150px system-ui, sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(String.fromCharCode(65 + i), x + (x < FW / 2 ? 260 : -260), py + 40);
+    });
+    // The gate: a wall across the bottom with two towers and a door under the last hex.
+    if (grid.exit >= 0) {
+      const [x, y] = grid.centre(grid.exit);
+      const top = y + grid.radius * 0.6;
+      g.fillStyle = "#4b4f57";
+      g.fillRect(x - 900, top + 60, 1800, FH - top);
+      for (let i = -900; i < 900; i += 120) {
+        g.fillStyle = "#5d626b";
+        g.fillRect(x + i + 10, top, 90, 80);
+      }
+      for (const side of [-1, 1]) {
+        g.fillStyle = "#5d626b";
+        g.fillRect(x + side * 560 - 170, top - 60, 340, FH - top + 60);
+        g.fillStyle = "#9b2c2c";
+        g.fillRect(x + side * 560 - 50, top + 60, 100, 160);
+      }
+      g.fillStyle = "#2a1d12";
+      g.beginPath();
+      g.moveTo(x - 200, FH);
+      g.lineTo(x - 200, top + 140);
+      g.arc(x, top + 140, 200, Math.PI, 0);
+      g.lineTo(x + 200, FH);
+      g.fill();
+      g.fillStyle = "#ffb347";
+      for (const side of [-1, 1]) g.fillRect(x + side * 290 - 18, top + 120, 36, 60);
     }
     return ground;
   }
@@ -581,6 +654,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       shake = flash = streak = run = runLeft = 0;
     },
     hear(events, quiet, me = 0) {
+      if (towerSfx && !quiet) towerSfx.hear(events, FW, me);
       mySeat = me;
       for (const e of events) {
         switch (e.kind) {
@@ -627,7 +701,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               fuses.push({ x: e.x, y: e.y, ticks: 64, scale: 3, quiet });
               splatter(FW / 2, FH / 2, 7, Math.max(FW, FH));
             }
-            if (!quiet) {
+            if (!quiet && !tower) {
               if (!sfx("explodeBoss", 0.7, { jitter: 0 })) {
                 crash(1.4, 0.25);
                 blip(110, 1.2, "sawtooth", 0.08, -70);
@@ -783,15 +857,15 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           case "shot":
             beam(e, "line", 5);
             // Darts fire all the time: short, quiet, never more than about sixteen a second.
-            if (!quiet && !tsfx("shoot", 0.06, { hold: 0.07, gap: 0.06, cut: 4000, voices: 3, pan: side(e.x) })) blip(880, 0.025, "square", 0.006, -300);
+            if (!quiet && !tower) blip(880, 0.025, "square", 0.006, -300);
             break;
           case "snipe":
             beam(e, "line", 12);
-            if (!quiet && !tsfx("railgun", 0.2, { gap: 0.15, pan: side(e.x) })) blip(240, 0.14, "sawtooth", 0.035, -150);
+            if (!quiet && !tower) blip(240, 0.14, "sawtooth", 0.035, -150);
             break;
           case "zap":
             beam(e, "bolt", 7);
-            if (!quiet && !tsfx("drain", 0.1, { rate: 1.4, hold: 0.18, gap: 0.08, voices: 2, pan: side(e.x) })) blip(1500, 0.05, "sawtooth", 0.008, 600);
+            if (!quiet && !tower) blip(1500, 0.05, "sawtooth", 0.008, 600);
             break;
           case "shell":
             beam(e, "lob", 9, e.amount ?? 500);
@@ -799,63 +873,55 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               ring(e.to[0], e.to[1], 60, (e.amount ?? 500) / 9, 9, "#ffb347");
               burst(e.to[0], e.to[1], 7, "#ffb347", 60, 16);
             } else if (e.to) shake = Math.max(shake, 8);
-            if (!quiet && !tsfx("plasma", 0.18, { gap: 0.1, voices: 3, pan: side(e.x) })) crash(0.22, 0.06);
+            if (!quiet && !tower) crash(0.22, 0.06);
             break;
           case "frost":
             if (rings.length < 60) ring(e.x, e.y, 80, (e.amount ?? 1000) / 14, 14, "#8fe9ff");
-            if (!quiet) tsfx("recharge", 0.06, { rate: 1.3, hold: 0.3, gap: 0.4, voices: 1, pan: side(e.x) });
             break;
           case "pop":
             if (!bang(e.x, e.y, 0.62)) burst(e.x, e.y, 6, toneOf(e.tone), 55, 16);
-            if (!quiet && !tsfx("explodeSmall", 0.16, { jitter: 0.14, gap: 0.035, voices: 4, pan: side(e.x) })) blip(520, 0.05, "triangle", 0.02, -200);
+            if (!quiet && !tower) blip(520, 0.05, "triangle", 0.02, -200);
             break;
           case "leak":
             bang(e.x, e.y, 0.85);
             flash = Math.max(flash, 0.35);
             shake = Math.max(shake, 12);
-            if (!quiet && !tsfx("hull", 0.5, { jitter: 0 })) blip(160, 0.35, "sawtooth", 0.08, -80);
+            if (!quiet && !tower) blip(160, 0.35, "sawtooth", 0.08, -80);
             break;
           case "built":
           case "upgraded":
             ring(e.x, e.y, 60, 30, 12, toneOf(e.tone));
-            if (!quiet && !tsfx(e.kind === "built" ? "start" : "comboUp", 0.35, { jitter: 0 })) notes(e.kind === "built" ? [440, 660] : [520, 780, 1040], 60, 0.09);
+            if (!quiet && !tower) notes(e.kind === "built" ? [440, 660] : [520, 780, 1040], 60, 0.09);
             break;
           case "sold":
-            if (!quiet && !tsfx("pickup", 0.35, { rate: 0.85, jitter: 0 })) notes([660, 440], 60, 0.09);
+            if (!quiet && !tower) notes([660, 440], 60, 0.09);
             break;
           case "nope":
-            if (!quiet && e.seat === me && !tsfx("lock", 0.18, { jitter: 0 })) blip(140, 0.12, "square", 0.04);
+            if (!quiet && e.seat === me && !tower) blip(140, 0.12, "square", 0.04);
             break;
           case "wave":
             // A boss every tenth wave: the siren for that one.
-            if (!quiet && !tsfx((e.amount ?? 0) % 10 === 0 ? "bossRoar" : "alarm", (e.amount ?? 0) % 10 === 0 ? 0.5 : 0.3, { jitter: 0 })) notes([330, 330, 440], 120, 0.12);
-            break;
-          case "over":
-            if (!quiet) tsfx("gameOver", 0.5, { jitter: 0 });
+            if (!quiet && !tower) notes([330, 330, 440], 120, 0.12);
             break;
           // Tower of Ryan's Siege: towers hit and knocked down, and road laid.
           case "struck":
             if (e.to) burst(e.to[0], e.to[1], 5, "#ffd9a0", 60, 14);
-            if (!quiet && !tsfx("shieldHit", 0.28, { rate: 0.8, gap: 0.1, pan: side(e.x) })) blip(200, 0.08, "square", 0.03, -80);
+            if (!quiet && !tower) blip(200, 0.08, "square", 0.03, -80);
             break;
           case "tower-down":
             bang(e.x, e.y, 0.9);
             burst(e.x, e.y, 24, toneOf(e.tone), 110, 30);
             ring(e.x, e.y, 120, 50, 18, "#ffd9a0");
             shake = Math.max(shake, 14);
-            if (!quiet) {
-              const played = tsfx("hull", 0.45, { jitter: 0 });
-              tsfx("explodeSmall", 0.4, { rate: 0.7, jitter: 0 });
-              if (!played) crash(0.5, 0.14);
-            }
+            if (!quiet && !tower) crash(0.5, 0.14);
             break;
           case "roadworks":
             if (rings.length < 60) ring(e.x, e.y, 60, 20, 18, "#cdb48a");
-            if (!quiet && !tsfx("lock", 0.14, { rate: 0.7, gap: 0.3, pan: side(e.x) })) blip(330, 0.1, "triangle", 0.02, -60);
+            if (!quiet && !tower) blip(330, 0.1, "triangle", 0.02, -60);
             break;
           case "laid":
             burst(e.x, e.y, 10, "#cdb48a", 70, 18);
-            if (!quiet && !tsfx("auditStamp", 0.3, { jitter: 0.05, pan: side(e.x) })) crash(0.12, 0.05);
+            if (!quiet && !tower) crash(0.12, 0.05);
             break;
           // A game with a market: taps, purchases, and the golden chip.
           case "tap":
@@ -887,7 +953,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           case "send":
           case "pay":
           case "interest":
-            if (!quiet && !tsfx(e.kind === "send" ? "dash" : e.kind === "pay" ? "fanfare" : "pickup", e.kind === "pay" ? 0.4 : 0.28, { jitter: 0, rate: e.kind === "interest" ? 1.2 : 1 })) blip(990, 0.08, "triangle", 0.04);
+            if (!quiet && !tower) blip(990, 0.08, "triangle", 0.04);
             break;
         }
         // Someone else's refusal is theirs to read.
@@ -990,35 +1056,60 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         ctx.setTransform(1, 0, 0, 1, sx, sy);
         ctx.drawImage(groundFor(build), 0, 0);
         ctx.setTransform(scale, 0, 0, scale, sx, sy);
-        // Road being laid: a square marked out, its edge crawling.
+        const grid = gridOf(build);
+        // Whose tower is whose: its hex rimmed in the builder's colour.
+        for (const b of build.built) {
+          tracePath(ctx, grid.corners(b.row * build.cols + b.col, 22));
+          ctx.strokeStyle = toneOf(TONES_BY_SEAT[b.seat % TONES_BY_SEAT.length]);
+          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = 26;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        // Road being laid: a cell marked out, its edge crawling.
         for (const cell of siegeGround(build).works) {
           ctx.save();
           ctx.setLineDash([60, 40]);
           ctx.lineDashOffset = frozen() ? 0 : -frame * 3;
           ctx.strokeStyle = "#cdb48a";
           ctx.lineWidth = 22;
-          ctx.strokeRect((cell % build.cols) * build.cell + 40, Math.floor(cell / build.cols) * build.cell + 40, build.cell - 80, build.cell - 80);
+          tracePath(ctx, grid.corners(cell, 40));
+          ctx.stroke();
           ctx.restore();
         }
         if (pointer?.cell) {
           const [col, row] = pointer.cell;
-          const x = col * build.cell + build.cell / 2;
-          const y = row * build.cell + build.cell / 2;
+          const cell = row * build.cols + col;
           const colour = pointer.open === false ? "#ff5a6e" : toneOf(pointer.tone);
           if (pointer.range) {
-            ctx.beginPath();
-            ctx.arc(x, y, pointer.range, 0, Math.PI * 2);
-            ctx.fillStyle = "rgba(255,255,255,0.07)";
-            ctx.fill();
+            // The reach, as the cells it covers: shaded, and its edge drawn round them.
+            const covered = grid.reach(cell, pointer.range);
+            ctx.fillStyle = "rgba(255,255,255,0.08)";
+            for (const c of covered) {
+              tracePath(ctx, grid.corners(c, 6));
+              ctx.fill();
+            }
             ctx.strokeStyle = colour;
             ctx.lineWidth = 22;
-            ctx.setLineDash([70, 70]);
+            ctx.setLineDash([70, 50]);
+            ctx.lineDashOffset = frozen() ? 0 : -frame * 2;
+            ctx.beginPath();
+            for (const [ax, ay, bx, by] of outlineOf(grid, covered)) {
+              ctx.moveTo(ax, ay);
+              ctx.lineTo(bx, by);
+            }
             ctx.stroke();
             ctx.setLineDash([]);
           }
+          // The cell itself, lit: the tower's colour where it may go, red where it may not.
+          tracePath(ctx, grid.corners(cell, 20));
+          ctx.globalAlpha = 0.22;
+          ctx.fillStyle = colour;
+          ctx.fill();
+          ctx.globalAlpha = 1;
           ctx.strokeStyle = colour;
           ctx.lineWidth = 34;
-          ctx.strokeRect(col * build.cell + 30, row * build.cell + 30, build.cell - 60, build.cell - 60);
+          ctx.stroke();
         }
       } else if (view.market) {
         // A card table's felt under the chip.
@@ -1334,80 +1425,241 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           }
         } else if (t.kind.startsWith("tower:")) {
           const kind = t.kind.slice(6);
+          const level = t.level ?? 1;
           const turn = ((t.angle ?? 27000) / 18000) * Math.PI;
-          // A stone base, then what stands on it, turned the way it last fired.
-          ctx.fillStyle = "#2a3140";
-          ctx.strokeStyle = "#0e131c";
-          ctx.lineWidth = 16;
-          ctx.beginPath();
-          ctx.roundRect(t.x - 200, t.y - 200, 400, 400, 60);
-          ctx.fill();
-          ctx.stroke();
-          if (kind === "frost") solid(STAR, t.x, t.y, 165, colour, frame / 40);
-          else if (kind === "tesla") {
-            solid(HEX, t.x, t.y, 150, colour);
-            solid(HEX, t.x, t.y, 60, "#ffffff", frame / 9);
-          } else {
-            solid(HEX, t.x, t.y, kind === "mortar" ? 150 : 120, colour, Math.PI / 6);
-            // The barrel.
-            const long = kind === "sniper" ? 230 : kind === "mortar" ? 130 : 170;
-            const wide = kind === "mortar" ? 60 : kind === "sniper" ? 22 : 30;
-            ctx.save();
-            ctx.translate(t.x, t.y);
-            ctx.rotate(turn);
-            ctx.fillStyle = colour;
-            ctx.strokeStyle = "#0e131c";
-            ctx.lineWidth = 12;
+          const grow = 1 + (level - 1) * 0.1;
+          const ink = "#0e131c";
+          const shape = (fill: string, path: () => void, line = 12) => {
+            ctx.fillStyle = fill;
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = line;
             ctx.beginPath();
-            ctx.roundRect(0, -wide, long, wide * 2, 14);
+            path();
             ctx.fill();
             ctx.stroke();
-            ctx.restore();
+          };
+          // A dark hex plinth with a light at its foot, the same under every tower.
+          const plinth = Array.from({ length: 6 }, (_, k) => [t.x + Math.cos(((60 * k - 90) * Math.PI) / 180) * 230, t.y + Math.sin(((60 * k - 90) * Math.PI) / 180) * 230] as const);
+          shape("#2a3140", () => {
+            plinth.forEach(([px, py], k) => (k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+            ctx.closePath();
+          }, 16);
+          ctx.fillStyle = "#64f0ff";
+          ctx.fillRect(t.x - 40, t.y + 170, 80, 20);
+          ctx.save();
+          ctx.translate(t.x, t.y);
+          ctx.scale(grow, grow);
+          if (kind === "frost") {
+            // A crystal spire: a tall shard, more round it each level, and a cold glow.
+            ctx.drawImage(stamp(colour, false), -230, -230, 460, 460);
+            const shard = (a: number, len: number, wide: number) =>
+              shape("#bff3ff", () => {
+                ctx.moveTo(Math.cos(a) * 30, Math.sin(a) * 30);
+                ctx.lineTo(Math.cos(a - 0.35) * wide, Math.sin(a - 0.35) * wide);
+                ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+                ctx.lineTo(Math.cos(a + 0.35) * wide, Math.sin(a + 0.35) * wide);
+                ctx.closePath();
+              }, 8);
+            for (let k = 0; k < 2 + level * 2; k++) shard(frame / 60 + (k * Math.PI * 2) / (2 + level * 2), 150, 70);
+            shape(colour, () => {
+              ctx.moveTo(0, -190);
+              ctx.lineTo(55, -20);
+              ctx.lineTo(0, 60);
+              ctx.lineTo(-55, -20);
+              ctx.closePath();
+            });
+            solid(STAR, 0, -40, 40, "#ffffff", frame / 30);
+          } else if (kind === "tesla") {
+            // A coil: a ring over a glass orb, sparking more each level.
+            shape("#3b2a52", () => ctx.arc(0, 0, 140, 0, Math.PI * 2));
+            ctx.strokeStyle = "#a9adb8";
+            ctx.lineWidth = 34;
+            ctx.beginPath();
+            ctx.ellipse(0, -60, 130, 70, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.drawImage(stamp(colour, false), -140, -140, 280, 280);
+            shape(colour, () => ctx.arc(0, 0, 70, 0, Math.PI * 2), 10);
+            if (!frozen() && level > 1) {
+              ctx.strokeStyle = "#e3c8ff";
+              ctx.lineWidth = 10;
+              for (let k = 0; k < level; k++) {
+                const a = Math.random() * Math.PI * 2;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(a) * 70, Math.sin(a) * 70);
+                ctx.lineTo(Math.cos(a + 0.3) * 150 + (Math.random() - 0.5) * 40, Math.sin(a + 0.3) * 150 + (Math.random() - 0.5) * 40);
+                ctx.lineTo(Math.cos(a - 0.2) * 210, Math.sin(a - 0.2) * 210);
+                ctx.stroke();
+              }
+            }
+          } else {
+            if (kind === "mortar") {
+              // A squat cannon on crates.
+              for (let k = 0; k < level; k++) shape("#9b6b3c", () => ctx.rect(-190 + k * 120, 70, 100, 90), 10);
+              shape(colour, () => ctx.arc(0, 0, 135, 0, Math.PI * 2));
+              if (level === 3) for (const gx of [-120, 120]) shape("#c9a15a", () => ctx.arc(gx, -90, 38, 0, Math.PI * 2), 8);
+            } else if (kind === "sniper") {
+              shape("#5a4a24", () => ctx.arc(0, 0, 120, 0, Math.PI * 2));
+              shape(colour, () => ctx.arc(0, 0, 80, 0, Math.PI * 2));
+            } else {
+              // Dart: a turret on three legs.
+              ctx.strokeStyle = "#2f5e2a";
+              ctx.lineWidth = 26;
+              for (let k = 0; k < 3; k++) {
+                const a = (k * Math.PI * 2) / 3 + Math.PI / 2;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(Math.cos(a) * 170, Math.sin(a) * 170);
+                ctx.stroke();
+              }
+              shape(colour, () => ctx.roundRect(-95, -95, 190, 190, 40));
+            }
+            // The barrel (two on a darts' second level and up), turned the way it last fired.
+            ctx.rotate(turn);
+            const long = kind === "sniper" ? 260 + level * 30 : kind === "mortar" ? 150 : 180;
+            const wide = kind === "mortar" ? 66 : kind === "sniper" ? 20 : 26;
+            const barrels = kind === "dart" && level > 1 ? [-34, 34] : [0];
+            for (const off of barrels) shape(kind === "mortar" ? "#7a4a22" : "#44474f", () => ctx.roundRect(0, off - wide, long, wide * 2, 12), 10);
+            if (kind === "sniper") shape("#20242c", () => ctx.roundRect(30, -70, 110, 36, 10), 8); // the scope
+            if (kind === "dart" && level === 3) for (let k = 0; k < 3; k++) shape("#9be37c", () => ctx.rect(-80, -60 + k * 40, 50, 26), 6);
           }
+          ctx.restore();
           // A pip for each level, in the colour of whoever built it.
           ctx.fillStyle = toneOf(TONES_BY_SEAT[(t.seat ?? 0) % TONES_BY_SEAT.length]);
-          for (let i = 0; i < (t.level ?? 1); i++) ctx.fillRect(t.x - 160 + i * 70, t.y + 140, 50, 34);
+          for (let k = 0; k < level; k++) ctx.fillRect(t.x - 110 + k * 80, t.y + 210, 60, 30);
           // Hurt (Tower of Ryan's Siege): what is left of it, over it.
           if (t.health !== undefined && t.health < 1000) {
             ctx.fillStyle = "rgba(0,0,0,0.55)";
-            ctx.fillRect(t.x - 180, t.y - 260, 360, 32);
+            ctx.fillRect(t.x - 180, t.y - 300, 360, 32);
             ctx.fillStyle = t.health > 500 ? "#5ee6a0" : t.health > 250 ? "#ffd166" : "#ff5a6e";
-            ctx.fillRect(t.x - 180, t.y - 260, (360 * t.health) / 1000, 32);
+            ctx.fillRect(t.x - 180, t.y - 300, (360 * t.health) / 1000, 32);
           }
         } else if (t.kind.startsWith("creep:")) {
           const kind = t.kind.slice(6);
           const tint = t.mark === "slowed" ? "#8fe9ff" : colour;
           const bob = frozen() ? 0 : Math.sin(frame / 5 + t.id) * 12;
+          const ink = "#120a0a";
+          const blob = (x: number, y: number, r: number, fill: string, line = 12) => {
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fillStyle = fill;
+            ctx.fill();
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = line;
+            ctx.stroke();
+          };
+          const r = t.r;
           if (kind === "flyer") {
+            // Wings, a body, and its shadow on the ground well off to one side: it is up high.
             ctx.fillStyle = "rgba(0,0,0,0.25)";
             ctx.beginPath();
-            ctx.ellipse(t.x + 60, t.y + 150, t.r * 0.8, t.r * 0.4, 0, 0, Math.PI * 2);
+            ctx.ellipse(t.x + 90, t.y + 200, r * 0.8, r * 0.35, 0, 0, Math.PI * 2);
             ctx.fill();
-            solid(DART, t.x, t.y + bob, t.r, tint, Math.PI / 2);
-          } else if (kind === "brute") solid(HEX, t.x, t.y, t.r, tint, Math.PI / 6);
-          else if (kind === "boss") {
-            solid(BOSS, t.x, t.y, t.r, tint);
-            solid(STAR, t.x, t.y, t.r * 0.35, "#ffd166", frame / 20);
-          } else if (kind === "runner") solid(DRONE, t.x, t.y + bob / 2, t.r, tint);
-          else {
+            const flap = frozen() ? 0.6 : 0.6 + Math.sin(frame / 3 + t.id) * 0.35;
+            for (const side of [-1, 1]) {
+              ctx.fillStyle = tint;
+              ctx.strokeStyle = ink;
+              ctx.lineWidth = 10;
+              ctx.beginPath();
+              ctx.moveTo(t.x, t.y + bob);
+              ctx.lineTo(t.x + side * r * 1.5, t.y + bob - r * flap);
+              ctx.lineTo(t.x + side * r * 1.1, t.y + bob + r * 0.3);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
+            blob(t.x, t.y + bob, r * 0.45, tint);
+            blob(t.x, t.y + bob - r * 0.55, r * 0.25, tint, 8);
+          } else if (kind === "brute") {
+            // Armoured and broad, a shield on one side, spikes on the shoulders.
+            ctx.fillStyle = "#3a3d44";
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 14;
             ctx.beginPath();
-            ctx.arc(t.x, t.y + (kind === "swarm" ? bob / 2 : 0), t.r, 0, Math.PI * 2);
-            ctx.fillStyle = "#0b1020";
+            ctx.roundRect(t.x - r * 0.8, t.y - r * 0.75, r * 1.6, r * 1.5, r * 0.35);
             ctx.fill();
-            ctx.globalAlpha = 0.45;
-            ctx.fillStyle = tint;
-            ctx.fill();
-            ctx.globalAlpha = 1;
-            ctx.strokeStyle = tint;
-            ctx.lineWidth = 22;
             ctx.stroke();
+            ctx.fillStyle = tint;
+            ctx.beginPath();
+            ctx.roundRect(t.x - r * 0.6, t.y - r * 0.6, r * 1.2, r * 1.2, r * 0.3);
+            ctx.fill();
+            for (const side of [-1, 1]) solid(TRI, t.x + side * r * 0.75, t.y - r * 0.7, r * 0.25, "#cfd3da", side * 0.3);
+            blob(t.x + r * 0.85, t.y + r * 0.1, r * 0.45, "#6b707a", 12);
+          } else if (kind === "boss") {
+            // Big, crimson, horned, a cape behind it.
+            ctx.fillStyle = "#5a0f1e";
+            ctx.beginPath();
+            ctx.moveTo(t.x - r, t.y - r * 0.3);
+            ctx.lineTo(t.x + r, t.y - r * 0.3);
+            ctx.lineTo(t.x + r * 1.2, t.y + r * 1.1);
+            ctx.lineTo(t.x - r * 1.2, t.y + r * 1.1);
+            ctx.closePath();
+            ctx.fill();
+            solid(BOSS, t.x, t.y, r, tint);
+            for (const side of [-1, 1]) {
+              ctx.strokeStyle = "#e8d6c0";
+              ctx.lineWidth = r * 0.16;
+              ctx.lineCap = "round";
+              ctx.beginPath();
+              ctx.moveTo(t.x + side * r * 0.35, t.y - r * 0.55);
+              ctx.quadraticCurveTo(t.x + side * r * 0.9, t.y - r * 0.9, t.x + side * r * 0.7, t.y - r * 1.35);
+              ctx.stroke();
+            }
+            solid(STAR, t.x, t.y, r * 0.3, "#ffd166", frame / 20);
+          } else if (kind === "runner") {
+            // Leaning into it, with streaks behind.
+            ctx.strokeStyle = tint;
+            ctx.globalAlpha = 0.4;
+            ctx.lineWidth = 14;
+            for (let k = 0; k < 3; k++) {
+              ctx.beginPath();
+              ctx.moveTo(t.x - r * 0.4 + k * r * 0.4, t.y - r * 1.2);
+              ctx.lineTo(t.x - r * 0.4 + k * r * 0.4, t.y - r * 2);
+              ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = tint;
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.ellipse(t.x, t.y + bob / 2, r * 0.45, r * 0.8, 0.35, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            blob(t.x + r * 0.2, t.y - r * 0.7 + bob / 2, r * 0.32, tint, 8);
+            ctx.fillStyle = "#64f0ff";
+            ctx.fillRect(t.x + r * 0.05, t.y - r * 0.8 + bob / 2, r * 0.35, r * 0.14);
+          } else if (kind === "swarm") {
+            // A huddle of little ones.
+            for (let k = 0; k < 5; k++) {
+              const a = (k * Math.PI * 2) / 5 + t.id;
+              const wob = frozen() ? 0 : Math.sin(frame / 4 + k + t.id) * 8;
+              blob(t.x + Math.cos(a) * r * 0.55, t.y + Math.sin(a) * r * 0.55 + wob, r * 0.42, tint, 8);
+            }
+            blob(t.x, t.y, r * 0.45, tint, 8);
+          } else {
+            // A grunt: helmet, body and spear.
+            ctx.strokeStyle = "#cfd3da";
+            ctx.lineWidth = 12;
+            ctx.beginPath();
+            ctx.moveTo(t.x + r * 0.6, t.y + r * 0.8);
+            ctx.lineTo(t.x + r * 0.9, t.y - r * 1.1);
+            ctx.stroke();
+            ctx.fillStyle = tint;
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.roundRect(t.x - r * 0.5, t.y - r * 0.2 + bob / 3, r, r * 0.9, r * 0.25);
+            ctx.fill();
+            ctx.stroke();
+            blob(t.x, t.y - r * 0.45 + bob / 3, r * 0.45, tint, 10);
+            ctx.fillStyle = "#3a0d12";
+            ctx.fillRect(t.x - r * 0.3, t.y - r * 0.45 + bob / 3, r * 0.6, r * 0.14);
           }
           if (t.health !== undefined && t.health < 1000 && kind !== "boss") {
             const w = Math.max(160, t.r * 1.8);
             ctx.fillStyle = "rgba(0,0,0,0.55)";
-            ctx.fillRect(t.x - w / 2, t.y - t.r - 80, w, 32);
+            ctx.fillRect(t.x - w / 2, t.y - t.r - 110, w, 32);
             ctx.fillStyle = t.health > 500 ? "#5ee6a0" : t.health > 250 ? "#ffd166" : "#ff5a6e";
-            ctx.fillRect(t.x - w / 2, t.y - t.r - 80, (w * t.health) / 1000, 32);
+            ctx.fillRect(t.x - w / 2, t.y - t.r - 110, (w * t.health) / 1000, 32);
           }
         } else {
           const r = t.r * 1.6;

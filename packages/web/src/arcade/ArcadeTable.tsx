@@ -7,6 +7,7 @@
 // something and tap a square to build it, or tap what stands there to upgrade or sell it. A game
 // with things to buy that are built nowhere (Chip Stack) says so too (`market`): its field is
 // shorter, a tap on it is a tap, and everything on offer is listed underneath.
+import { gridOf, onRoad } from "./tower/hexgrid";
 import { arcadeGame, points, recorder, shortly, type ArcadeBuild, type ArcadeGameId, type ArcadeMarket, type ArcadeView } from "@journey-to-code/games";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { loadFeedbackSettings, saveFeedbackSettings } from "../feedback/sounds";
@@ -21,7 +22,9 @@ import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
 import { createArcadeScreen, type ArcadePointer } from "./screen";
 import { lookMotion } from "./bulwark-look";
-import { notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
+import { arcadeAudio, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
+import { createTowerSfx, setTowerVolume, towerVolume } from "./tower/sfx";
+
 import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
 import { loadStormMode, playingStormRules, stormLook, stormSongNow } from "./storm/mode";
 import { stormPlace, stormSong } from "./storm/place";
@@ -167,6 +170,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [hud, setHud] = useState<Hud>({ stage: "", lives: 0, stats: [], build: null, market: null });
   // Building: what is picked in the shop, and which square is picked out on the field.
   const [pick, setPick] = useState<string | null>(null);
+  /** Tower of Ryan's sounds for the buttons round the field: made as they play, like its others. */
+  const uiSound = useMemo(() => (id === "bulwark" ? createTowerSfx(arcadeAudio) : null), [id]);
+  const [volume, setVolume] = useState(towerVolume);
   const [chosen, setChosen] = useState<[number, number] | null>(null);
   const pointing = useRef<{ pick: string | null; chosen: [number, number] | null; hover: [number, number] | null }>({ pick: null, chosen: null, hover: null });
   pointing.current.pick = pick;
@@ -401,7 +407,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         gl.current?.settle();
         frame++;
       }
-      const view = game.view(state);
+      const view = onRoad(game.view(state));
       const build = view.build;
       let pointer: ArcadePointer | undefined;
       if (build && !over) {
@@ -494,17 +500,19 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     const onHide = () => document.hidden && pause();
     const onResize = () => screen.resize();
     const scale = () => game.view(state).field.width / Math.max(1, el.getBoundingClientRect().width);
-    /** The square of the grid under a pointer, if the game has a grid and the pointer is on it. */
+    /** The cell of the grid (a square, or Tower of Ryan's hexes) under a pointer, if the game has a grid and the pointer is on it. */
     const cellAt = (e: PointerEvent): [number, number] | null => {
-      const build = game.view(state).build;
+      const seen = game.view(state);
+      const build = seen.build;
       const box = el.getBoundingClientRect();
       if (!build || !box.width) return null;
       // In the 3-D scene the ground is seen from an angle: the scene says what is under the pointer.
       const spot = solid.current ? gl.current?.pick((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height) : undefined;
       if (solid.current && !spot) return null;
-      const col = Math.floor(spot ? spot[0] / build.cell : (((e.clientX - box.left) / box.width) * build.cols * build.cell) / build.cell);
-      const row = Math.floor(spot ? spot[1] / build.cell : (((e.clientY - box.top) / box.height) * build.rows * build.cell) / build.cell);
-      return col >= 0 && col < build.cols && row >= 0 && row < build.rows ? [col, row] : null;
+      const x = spot ? spot[0] : ((e.clientX - box.left) / box.width) * seen.field.width;
+      const y = spot ? spot[1] : ((e.clientY - box.top) / box.height) * seen.field.height;
+      const cell = gridOf(build).cellAt(x, y);
+      return cell >= 0 ? [cell % build.cols, Math.floor(cell / build.cols)] : null;
     };
     const down = (e: PointerEvent) => {
       wake();
@@ -626,9 +634,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     if (build && pick === null && !chosen) setPick(build.shop[0]?.key ?? null);
   }, [build === null]);
 
-  // Paused, the storm's music waits too. Tower of Ryan has the same recording for it (tower/sounds.ts).
+  // Paused, the storm's music waits too. Tower of Ryan makes its own click (tower/sfx.ts).
   useEffect(() => {
-    if (id === "bulwark" && paused) sample("pause", 0.35, { jitter: 0 });
+    if (paused) uiSound?.play("ui");
     if (id !== "skyfire") return;
     holdStormMusic(paused);
     if (paused) sample("pause", 0.35, { jitter: 0 });
@@ -786,7 +794,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
               </>
             ) : (
               build.shop.map((item, i) => (
-                <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} aria-pressed={pick === item.key} disabled={item.cost > build.bank} title={`${item.hint} (key ${i + 1})`} onClick={() => setPick(item.key)}>
+                <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} aria-pressed={pick === item.key} disabled={item.cost > build.bank} title={`${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
                   <b>{item.label}</b>
                   <small>{item.cost}</small>
                 </button>
@@ -857,6 +865,25 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           <button type="button" className="arcade-btn" aria-pressed={sound} aria-label={sound ? "Turn sounds off" : "Turn sounds on"} onClick={toggleSound}>
             {sound ? "🔊" : "🔇"}
           </button>
+          {uiSound && (
+            <input
+              type="range"
+              className="arcade-volume"
+              min={0}
+              max={100}
+              step={5}
+              value={Math.round(volume * 100)}
+              disabled={!sound}
+              aria-label="Volume"
+              title={`Volume ${Math.round(volume * 100)}%`}
+              onChange={(e) => {
+                const v = Number(e.currentTarget.value) / 100;
+                setTowerVolume(v);
+                setVolume(v);
+                uiSound.play("ui");
+              }}
+            />
+          )}
         </div>
       </div>
     </main>

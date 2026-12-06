@@ -10,6 +10,7 @@
 // field's y). The camera is tipped back from straight overhead and set so that the whole field is
 // in the picture; `pick` and `project` turn a spot of the canvas into a spot of the field and back,
 // which is all the table needs to know about it.
+import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import { siegeGround } from "./tower/ground";
 import {
   ACESFilmicToneMapping,
@@ -74,7 +75,7 @@ import { BOSS_ART, DROP_ART, PLACE_ART, bossPicture, hazardArt, type BossArt } f
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
 import { CANYON, PLACES, placeFlash, placeTurn, stormNextPlace, stormPlace, type StormPlace } from "./storm/place";
-import { paintRoad } from "./road";
+import { paintRoads } from "./road";
 import { toneOf } from "./screen";
 
 const K = 0.001;
@@ -554,7 +555,9 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
   const tone = paint(colour, 0.5, 0.1);
   const gold = paint("#f2c14e", 0.35, 0.6);
   // The footing every tower stands on, with a band of gold for each level it has been raised.
-  put(g, drum(0.2, 0.22, 0.1, darkStone, 8), 0, 0.05, 0);
+  // A hex plinth, to sit on Tower of Ryan's hexes, rimmed in the builder's colour.
+  put(g, drum(0.255, 0.27, 0.1, darkStone, 6), 0, 0.05, 0);
+  put(g, drum(0.27, 0.27, 0.015, paint(seatColour(seat), 0.6), 6), 0, 0.105, 0);
   for (let i = 0; i < level; i++) put(g, drum(0.205 - i * 0.012, 0.205 - i * 0.012, 0.022, gold, 20), 0, 0.115 + i * 0.03, 0);
   // Whose it is: a pennant in the builder's colour.
   put(g, drum(0.008, 0.008, 0.3, iron, 5), -0.17, 0.25, -0.17);
@@ -744,6 +747,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   const reachFill = new Mesh(new CircleGeometry(1, 72).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.09, depthWrite: false }));
   reachRing.renderOrder = reachFill.renderOrder = 3;
   scene.add(frameBars, reachRing, reachFill);
+  let frameKey = "";
 
   function buildLand(build: ArcadeBuild) {
     scrap(land);
@@ -751,45 +755,64 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     land.clear();
     const cell = build.cell * K;
     const closed = new Set(build.closed);
+    const grid = gridOf(build);
+    const laid = new Set(siegeGround(build).laid);
     const n = rng(4242);
-    // The board: turf, the squares that can be built on, and the road, painted once.
+    // The board: turf, the cells that can be built on (stone hexes, or squares), and every road, painted once.
     const px = 128;
-    const map = canvasTexture(build.cols * px, build.rows * px, (g, noise) => {
-      const s = px / build.cell;
+    const s = px / build.cell;
+    const tw = Math.round(FW * s);
+    const th = Math.round(FH * s);
+    const map = canvasTexture(tw, th, (g, noise) => {
       g.fillStyle = "#3f7d3c";
-      g.fillRect(0, 0, build.cols * px, build.rows * px);
+      g.fillRect(0, 0, tw, th);
       for (let i = 0; i < 9000; i++) {
         g.globalAlpha = 0.2 + noise() * 0.25;
         g.fillStyle = noise() < 0.5 ? "#356f35" : "#4f9146";
-        g.fillRect(noise() * build.cols * px, noise() * build.rows * px, 2, 3 + noise() * 4);
+        g.fillRect(noise() * tw, noise() * th, 2, 3 + noise() * 4);
       }
       g.globalAlpha = 1;
-      for (let row = 0; row < build.rows; row++)
-        for (let col = 0; col < build.cols; col++) {
-          if (closed.has(row * build.cols + col)) continue;
-          g.fillStyle = (row + col) % 2 ? "rgba(255,255,255,0.075)" : "rgba(0,0,0,0.06)";
-          g.beginPath();
-          g.roundRect(col * px + 5, row * px + 5, px - 10, px - 10, 14);
+      const scaled = (pts: [number, number][]) => pts.map(([x, y]) => [x * s, y * s] as [number, number]);
+      for (let c = 0; c < build.cols * build.rows; c++) {
+        if (closed.has(c) || laid.has(c)) continue;
+        tracePath(g, scaled(grid.corners(c, 8)));
+        g.fillStyle = grid.hex ? "#58665f" : (c + Math.floor(c / build.cols)) % 2 ? "rgba(255,255,255,0.075)" : "rgba(0,0,0,0.06)";
+        g.fill();
+        g.strokeStyle = grid.hex ? "#323d38" : "rgba(20,50,24,0.35)";
+        g.lineWidth = grid.hex ? 5 : 2;
+        g.stroke();
+        if (grid.hex) {
+          tracePath(g, scaled(grid.corners(c, 36)));
+          g.fillStyle = (c * 7) % 3 ? "#6b7a71" : "#73826f";
           g.fill();
-          g.strokeStyle = "rgba(20,50,24,0.35)";
-          g.lineWidth = 2;
-          g.stroke();
         }
-      paintRoad(
+      }
+      // Layer by layer, so junctions and branches run together (see paintRoads).
+      paintRoads(
         g,
-        build.road.map(([x, y]) => [x * s, y * s]),
+        grid.roads.map((road) => road.map(([x, y]) => [x * s, y * s] as [number, number])),
         px,
         bulwarkLook().roadBend,
-        { shoulder: "#4d3c27", dirt: "#b99a6b", crown: "#c9ac7c", rut: "rgba(77,60,39,0.45)", stone: "#6e5a40", grass: "#2f6a33" },
+        { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.45)", stone: "#5c5348", grass: "#2f6a33" },
+        (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= th }),
       );
-      // Road the waves laid (Tower of Ryan's Siege): packed dirt, a square at a time.
-      for (const cell of siegeGround(build).laid) {
-        const x = (cell % build.cols) * px;
-        const y = Math.floor(cell / build.cols) * px;
+      // Road the waves laid (Tower of Ryan's Siege): packed dirt, a cell at a time.
+      for (const c of laid) {
+        tracePath(g, scaled(grid.corners(c, 10)));
         g.fillStyle = "#4d3c27";
-        g.fillRect(x + 6, y + 6, px - 12, px - 12);
+        g.fill();
+        tracePath(g, scaled(grid.corners(c, 50)));
         g.fillStyle = "#b99a6b";
-        g.fillRect(x + 14, y + 14, px - 28, px - 28);
+        g.fill();
+      }
+      // The ways in: a purple glow over each.
+      for (const e of grid.entries) {
+        const [x, y] = grid.centre(e);
+        const glow = g.createRadialGradient(x * s, (y - grid.radius) * s, 4, x * s, (y - grid.radius) * s, 60);
+        glow.addColorStop(0, "rgba(190,120,255,0.9)");
+        glow.addColorStop(1, "rgba(120,60,200,0)");
+        g.fillStyle = glow;
+        g.fillRect(x * s - 60, (y - grid.radius) * s - 60, 120, 120);
       }
     });
     const board = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map, roughness: 1 }));
@@ -825,24 +848,26 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       }
     }
 
-    // The top of the road: a cave in a crag, where they come from.
-    const [sx, sy] = build.road[0]!;
+    // The top of each road: a cave in a crag, where they come from (one for every way in).
     const crag = paint("#70747e", 0.95);
-    const mouth = new Group();
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 8) * Math.PI;
-      const rock = solid(new DodecahedronGeometry(0.2 + n() * 0.08, 0), crag);
-      put(mouth, rock, Math.cos(a) * 0.5, Math.sin(a) * 0.55, (n() - 0.5) * 0.1);
+    const doors = grid.entries.length ? grid.entries.map((e) => [grid.centre(e)[0], grid.centre(e)[1] - build.cell] as const) : [build.road[0]!];
+    for (const [sx, sy] of doors) {
+      const mouth = new Group();
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 8) * Math.PI;
+        const rock = solid(new DodecahedronGeometry(0.2 + n() * 0.08, 0), crag);
+        put(mouth, rock, Math.cos(a) * 0.5, Math.sin(a) * 0.55, (n() - 0.5) * 0.1);
+      }
+      for (let i = 0; i < 14; i++) {
+        const rock = solid(new DodecahedronGeometry(0.3 + n() * 0.35, 0), paint(n() < 0.5 ? "#666a74" : "#7c8089", 0.95));
+        put(mouth, rock, (n() - 0.5) * 3.2, n() * 0.5, -0.55 - n() * 0.8);
+      }
+      put(mouth, new Mesh(new CircleGeometry(0.46, 20, 0, Math.PI), lit("#120a1c")), 0, 0, 0.02);
+      const glowMouth = new Mesh(new CircleGeometry(0.34, 20, 0, Math.PI), new MeshBasicMaterial({ color: "#8a4dff", transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
+      glowMouth.name = "cave-glow";
+      put(mouth, glowMouth, 0, 0, 0.04);
+      put(land, mouth, sx * K, 0, Math.min(sy * K, 0) - 0.42);
     }
-    for (let i = 0; i < 14; i++) {
-      const rock = solid(new DodecahedronGeometry(0.3 + n() * 0.35, 0), paint(n() < 0.5 ? "#666a74" : "#7c8089", 0.95));
-      put(mouth, rock, (n() - 0.5) * 3.2, n() * 0.5, -0.55 - n() * 0.8);
-    }
-    put(mouth, new Mesh(new CircleGeometry(0.46, 20, 0, Math.PI), lit("#120a1c")), 0, 0, 0.02);
-    const glowMouth = new Mesh(new CircleGeometry(0.34, 20, 0, Math.PI), new MeshBasicMaterial({ color: "#8a4dff", transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
-    glowMouth.name = "cave-glow";
-    put(mouth, glowMouth, 0, 0, 0.04);
-    put(land, mouth, sx * K, 0, Math.min(sy * K, 0) - 0.42);
 
     // The bottom of the road: the wall of Ryan's tower, and the gate nobody is to get through.
     const [ex] = build.road[build.road.length - 1]!;
@@ -978,7 +1003,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     show({ view, frame, pointer, still }) {
       const build = view.build;
       if (!build) return;
-      const key = `${build.cols}x${build.rows}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",") ?? ""}`;
+      const key = `${build.cols}x${build.rows}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${gridOf(build).entries.join(",")}`;
       if (key !== landKey) {
         landKey = key;
         buildLand(build);
@@ -1051,36 +1076,52 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           c.skin.dispose();
           creeps.delete(id);
         }
-      const glow = land.getObjectByName("cave-glow") as Mesh | undefined;
-      if (glow) (glow.material as MeshBasicMaterial).opacity = still ? 0.35 : 0.3 + Math.sin(frame / 14) * 0.12;
+      land.traverse((o) => {
+        if (o.name === "cave-glow") ((o as Mesh).material as MeshBasicMaterial).opacity = still ? 0.35 : 0.3 + Math.sin(frame / 14 + o.id) * 0.12;
+      });
 
-      // The square pointed at.
-      frameBars.clear();
-      const cell = build.cell * K;
+      // The cell pointed at: a frame round it, and the cells the reach of what stands or would stand there covers.
+      const grid = gridOf(build);
       const shown = !!pointer?.cell;
-      reachRing.visible = reachFill.visible = shown && !!pointer?.range;
-      if (pointer?.cell) {
-        const [col, row] = pointer.cell;
-        const cx = (col + 0.5) * cell;
-        const cz = (row + 0.5) * cell;
-        const colour = pointer.open === false ? "#ff5a6e" : toneOf(pointer.tone);
-        barMaterial.color.set(colour);
-        const side = cell * 0.9;
-        for (const [w, d, ox, oz] of [[side, 0.035, 0, -side / 2], [side, 0.035, 0, side / 2], [0.035, side, -side / 2, 0], [0.035, side, side / 2, 0]] as const) {
-          const bar = new Mesh(new BoxGeometry(w, 0.02, d), barMaterial);
-          bar.position.set(cx + ox, 0.03, cz + oz);
-          bar.renderOrder = 4;
-          frameBars.add(bar);
-        }
-        if (pointer.range) {
-          const r = pointer.range * K;
-          reachRing.position.set(cx, 0.025, cz);
-          reachFill.position.set(cx, 0.02, cz);
-          reachRing.scale.set(r, 1, r);
-          reachFill.scale.set(r, 1, r);
-          (reachRing.material as MeshBasicMaterial).color.set(colour);
+      reachRing.visible = reachFill.visible = false;
+      const want = pointer?.cell ? `${landKey}|${pointer.cell.join(",")}:${pointer.range ?? 0}:${pointer.open}:${pointer.tone}` : "";
+      if (want !== frameKey) {
+        frameKey = want;
+        for (const m of frameBars.children) (m as Mesh).geometry.dispose();
+        frameBars.clear();
+        if (pointer?.cell) {
+          const [col, row] = pointer.cell;
+          const at = row * build.cols + col;
+          const colour = pointer.open === false ? "#ff5a6e" : toneOf(pointer.tone);
+          barMaterial.color.set(colour);
+          const edge = (ax: number, ay: number, bx: number, by: number, thick: number, y: number) => {
+            const len = Math.hypot(bx - ax, by - ay) * K;
+            const bar = new Mesh(new BoxGeometry(len, 0.02, thick), barMaterial);
+            bar.position.set(((ax + bx) / 2) * K, y, ((ay + by) / 2) * K);
+            bar.rotation.y = -Math.atan2(by - ay, bx - ax);
+            bar.renderOrder = 4;
+            frameBars.add(bar);
+          };
+          const pts = grid.corners(at, 30);
+          pts.forEach(([ax, ay], k) => {
+            const [bx, by] = pts[(k + 1) % pts.length]!;
+            edge(ax, ay, bx, by, 0.035, 0.03);
+          });
+          if (pointer.range) {
+            const covered = grid.reach(at, pointer.range);
+            (reachFill.material as MeshBasicMaterial).color.set("#ffffff");
+            for (const c of covered) {
+              const [cx, cy] = grid.centre(c);
+              const tile = new Mesh(new CircleGeometry(grid.radius * K * 0.96, grid.hex ? 6 : 4, grid.hex ? Math.PI / 2 : Math.PI / 4).rotateX(-Math.PI / 2), reachFill.material);
+              tile.position.set(cx * K, 0.02, cy * K);
+              tile.renderOrder = 3;
+              frameBars.add(tile);
+            }
+            for (const [ax, ay, bx, by] of outlineOf(grid, covered)) edge(ax, ay, bx, by, 0.022, 0.025);
+          }
         }
       }
+      frameBars.visible = shown;
     },
   };
 }

@@ -181,3 +181,56 @@ export function paintRoad(g: CanvasRenderingContext2D, points: readonly (readonl
   strokeOffset(g, line, -cell * 0.13, ink.rut, rut);
   if (t > 0.15) dress(g, line, half, cell, ink);
 }
+
+/** A line with `start` and `end` field units cut off its ends (as far as it goes). */
+function trimmed(line: readonly (readonly [number, number])[], start: number, end: number): [number, number][] {
+  const cut = (pts: [number, number][], by: number) => {
+    let left = by;
+    while (pts.length > 2 && left > 0) {
+      const [ax, ay] = pts[0]!;
+      const [bx, by2] = pts[1]!;
+      const d = Math.hypot(bx - ax, by2 - ay);
+      if (d > left) {
+        pts[0] = [ax + ((bx - ax) * left) / d, ay + ((by2 - ay) * left) / d];
+        break;
+      }
+      left -= d;
+      pts.shift();
+    }
+    return pts;
+  };
+  const pts = cut(line.map((p) => [p[0], p[1]] as [number, number]), start);
+  return cut(pts.reverse(), end).reverse();
+}
+
+/**
+ * Paint roads that meet: every road's shoulder first, then its stones and tufts, then every road's
+ * dirt, crown and ruts, so where one road joins another (or a road splits and meets itself) they run
+ * together as one surface instead of one's edge cutting across the other. A road whose end lies on
+ * another road (`joins` says which ends do) has its ruts stopped short of it.
+ */
+export function paintRoads(
+  g: CanvasRenderingContext2D,
+  roads: readonly (readonly (readonly [number, number])[])[],
+  cell: number,
+  bend: number,
+  ink: RoadInk,
+  joins: (road: readonly (readonly [number, number])[]) => { start: boolean; end: boolean } = () => ({ start: false, end: false }),
+): void {
+  const lines = roads.map((r) => ({ line: roadCenterline(r, cell, bend), joined: joins(r) })).filter((l) => l.line.length >= 2);
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  const t = Math.min(1, Math.max(0, bend / 100));
+  const half = cell * (0.4 + 0.05 * t);
+  for (const { line } of lines) fillRibbon(g, line, half * 1.14, cell, ink.shoulder);
+  if (t > 0.15) for (const { line } of lines) dress(g, line, half, cell, ink);
+  for (const { line } of lines) fillRibbon(g, line, half * 0.9, cell, ink.dirt);
+  for (const { line } of lines) fillRibbon(g, line, half * 0.46, cell, ink.crown);
+  const rut = Math.max(1.5, cell * 0.028);
+  for (const { line, joined } of lines) {
+    const run = trimmed(line, joined.start ? half * 1.05 : 0, joined.end ? half * 1.05 : 0);
+    if (run.length < 2) continue;
+    strokeOffset(g, run, cell * 0.13, ink.rut, rut);
+    strokeOffset(g, run, -cell * 0.13, ink.rut, rut);
+  }
+}
