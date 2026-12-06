@@ -477,3 +477,96 @@ export function outlineBuildable(g: CanvasRenderingContext2D, cells: Iterable<nu
     g.stroke();
   }
 }
+
+/** The way a wall goes: runs out from its middle (angle in radians, length in field units), and whether a pier stands at the middle. */
+export interface WallShape {
+  runs: { angle: number; length: number }[];
+  pier: boolean;
+}
+
+/**
+ * The road's centre lines as they are painted (the same smoothing as `paintRoads`), for walls to
+ * line up with. Kept for as long as the roads are the same.
+ */
+const lineCache = new Map<string, [number, number][][]>();
+export function roadLines(roads: readonly (readonly (readonly [number, number])[])[], cell: number, bend: number): [number, number][][] {
+  const key = `${cell}:${bend}:${roads.map((r) => r.map((p) => `${p[0]},${p[1]}`).join(";")).join("|")}`;
+  let lines = lineCache.get(key);
+  if (!lines) {
+    if (lineCache.size > 8) lineCache.clear();
+    lines = roads.map((r) => roadCenterline(r, cell, bend));
+    lineCache.set(key, lines);
+  }
+  return lines;
+}
+
+/**
+ * The nearest point on any of `lines` to (x, y): how far, and which way the road runs there (radians),
+ * taken across `span` field units of it either side, so the small wobble of a painted road through
+ * its hexes doesn't turn a wall beside it.
+ */
+export function nearestRun(lines: readonly (readonly [number, number])[][], x: number, y: number, span = 0): { distance: number; angle: number } {
+  let best = { distance: Infinity, angle: 0, line: -1, at: 0 };
+  lines.forEach((line, li) => {
+    // `at`: how far along the line the nearest point is.
+    let walked = 0;
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = line[i - 1]!;
+      const [bx, by] = line[i]!;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const len = Math.sqrt(len2);
+      if (!len2) continue;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2));
+      const d = Math.hypot(ax + dx * t - x, ay + dy * t - y);
+      if (d < best.distance) best = { distance: d, angle: Math.atan2(dy, dx), line: li, at: walked + len * t };
+      walked += len;
+    }
+  });
+  if (span > 0 && best.line >= 0) {
+    const line = lines[best.line]!;
+    const pointAt = (want: number): [number, number] => {
+      let walked = 0;
+      for (let i = 1; i < line.length; i++) {
+        const [ax, ay] = line[i - 1]!;
+        const [bx, by] = line[i]!;
+        const len = Math.hypot(bx - ax, by - ay);
+        if (walked + len >= want) {
+          const t = len ? (want - walked) / len : 0;
+          return [ax + (bx - ax) * t, ay + (by - ay) * t];
+        }
+        walked += len;
+      }
+      return [...line[line.length - 1]!] as [number, number];
+    };
+    const [ax, ay] = pointAt(Math.max(0, best.at - span));
+    const [bx, by] = pointAt(best.at + span);
+    if (bx !== ax || by !== ay) best.angle = Math.atan2(by - ay, bx - ax);
+  }
+  return { distance: best.distance, angle: best.angle };
+}
+
+/**
+ * How a wall on `cell` is drawn (Tower of Ryan's Wild). Walls beside each other join: a run from each
+ * to the middle of the side between them, and a pier where it meets its own. A wall with none beside
+ * it runs along the road as it is drawn (the nearest stretch of `lines`), or across the road when it
+ * stands on it; beside road that isn't drawn smooth (laid by the waves), along the side it shares.
+ */
+export function wallShape(cell: number, isWall: (cell: number) => boolean, isRoad: (cell: number) => boolean, grid: RoadGrid, lines: readonly (readonly [number, number])[][]): WallShape {
+  const [cx, cy] = grid.centre(cell);
+  const joined = grid.across(cell).filter((n) => n >= 0 && isWall(n));
+  if (joined.length) {
+    const runs = joined.map((n) => {
+      const [nx, ny] = grid.centre(n);
+      return { angle: Math.atan2(ny - cy, nx - cx), length: Math.hypot(nx - cx, ny - cy) / 2 };
+    });
+    // The end of a line of walls carries on a little the way the line goes.
+    if (runs.length === 1) runs.push({ angle: runs[0]!.angle + Math.PI, length: grid.radius * 0.62 });
+    return { runs, pier: true };
+  }
+  const near = nearestRun(lines, cx, cy, grid.radius * 2.2);
+  const along = near.distance <= grid.radius * 2.2 ? near.angle + (isRoad(cell) ? Math.PI / 2 : 0) : wallAngle(cell, isRoad, grid);
+  const length = grid.radius * 0.75;
+  return { runs: [{ angle: along, length }, { angle: along + Math.PI, length }], pier: false };
+}

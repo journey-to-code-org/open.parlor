@@ -20,11 +20,14 @@ Asked for, after a first try with kerbs: no hard joins between the road and the 
   - The 3-D board paints the ground past its top and bottom edges as two strips of turf the board's own colour. They hold the same roads, painted by the same `paintRoads`, so the road crosses the board's edge without a seam.
   - The separate lanes are gone: the join between a lane and the road was the hard transition.
 - **Which hexes are buildable is shown, not left to the paint** (`outlineBuildable`): every hex you can build on gets a crisp rim (dark under, light over), drawn over everything, road included. Where the road swings over a corner of one, its rim still shows the whole hex. Road hexes have no rim.
-- **Walls run with the road** (`wallAngle`):
-  - beside a road, a wall runs parallel to the side it shares with it (along the middle of them where it touches several);
-  - on a road hex (Siege and Wild), it runs across the road, as a barricade. Call: across, not along. A wall running along the road it blocks would look like a lane divider, not like the block it is.
-  - With no road near, it lies flat.
-  - The flat board's wall is drawn from above: a run of blocks, a row thicker at level 2 and a coping at level 3, turned. The 3-D wall's blocks turn in its head; its hex plinth stays square to the grid. A test checks the three cases on a real field.
+- **Walls follow the road as it is drawn, and join each other** (`wallShape` in `road.ts`), on both boards:
+  - **A lone wall** runs along the road beside it: the direction of the road's painted centre line (the same smoothing as `paintRoads`), taken across a stretch of a little over two hexes either side of the nearest point. So the road's small wobble through its hexes doesn't turn the wall. The first try lined walls up with the hex side they share with the road; hex sides only come in 60° steps, so beside a curve the wall sat clearly off it.
+  - **On a road hex** (Siege and Wild) a lone wall runs across the road, as a barricade. Call: across, not along. A wall running along the road it blocks would look like a lane divider.
+  - **Beside road the waves laid**, which isn't painted as a smooth line, it falls back on the side it shares (`wallAngle`).
+  - **Walls side by side join.** Each runs to the middle of the side it shares with each wall beside it, so runs meet halfway and a line of walls is one wall, with a low pier where runs meet. The end of a line carries on a little the way the line goes.
+  - **No plinth under a wall**, and no thick rim in its builder's colour, which boxed each one in. A faint rim still says whose it is.
+  - The flat board draws the runs from above, a row thicker at level 2 and a coping at level 3. The 3-D board lays its stones again whenever its shape changes, for example when a wall beside it is built or sold.
+  - Tests check the joins and the line-up on a real field.
 
 ### Where roads meet the caves, and where they are laid or tunnelled
 

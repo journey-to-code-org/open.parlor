@@ -7,7 +7,7 @@ import { labelOf, siegeGround } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
-import { outlineBuildable, paintCaveMouth, paintLaidRoad, paintRoads, reachOut, wallAngle } from "./road";
+import { outlineBuildable, paintCaveMouth, paintLaidRoad, paintRoads, reachOut, roadLines, wallShape, type WallShape } from "./road";
 import { arcadeAudio, blip, crash, notes, loadSamples, sample } from "./sounds";
 import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
 import { createTowerSfx } from "./tower/sfx";
@@ -1303,8 +1303,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         ctx.drawImage(groundFor(build), 0, 0);
         ctx.setTransform(scale, 0, 0, scale, sx, sy);
         const grid = gridOf(build);
-        // Whose tower is whose: its hex rimmed in the builder's colour.
+        // Whose tower is whose: its hex rimmed in the builder's colour (a wall draws its own, fainter
+        // rim, so a line of walls reads as one wall).
         for (const b of build.built) {
+          if (b.key === "wall") continue;
           tracePath(ctx, grid.corners(b.row * build.cols + b.col, 22));
           ctx.strokeStyle = toneOf(TONES_BY_SEAT[b.seat % TONES_BY_SEAT.length]);
           ctx.globalAlpha = 0.85;
@@ -1478,7 +1480,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         }
         for (const c of siegeGround(walled).laid) wallRoad.add(c);
       }
-      const wallTurn = (t: { x: number; y: number }) => (wallGrid?.hex ? wallAngle(wallGrid.cellAt(t.x, t.y), (c) => wallRoad.has(c), wallGrid) : 0);
+      const wallCells = new Set(wallGrid ? view.things.filter((t) => t.kind === "tower:wall").map((t) => wallGrid.cellAt(t.x, t.y)) : []);
+      const wallLines = walled && wallGrid ? roadLines(wallGrid.roads, walled.cell, bulwarkLook().roadBend) : [];
+      const wallOf = (t: { x: number; y: number }): WallShape =>
+        wallGrid?.hex ? wallShape(wallGrid.cellAt(t.x, t.y), (c) => wallCells.has(c), (c) => wallRoad.has(c), wallGrid, wallLines) : { runs: [{ angle: 0, length: 220 }, { angle: Math.PI, length: 220 }], pier: false };
       for (const t of view.things) {
         const colour = toneOf(t.tone);
         if (t.kind === "bullet") {
@@ -1748,12 +1753,25 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           };
           // A dark hex plinth with a light at its foot, the same under every tower.
           const plinth = Array.from({ length: 6 }, (_, k) => [t.x + Math.cos(((60 * k - 90) * Math.PI) / 180) * 230, t.y + Math.sin(((60 * k - 90) * Math.PI) / 180) * 230] as const);
-          shape("#2a3140", () => {
+          if (kind === "wall") {
+            // A wall stands on the ground, not a plinth, so walls side by side run together: only a
+            // thin rim in its builder's colour says whose it is.
+            ctx.strokeStyle = toneOf(TONES_BY_SEAT[(t.seat ?? 0) % TONES_BY_SEAT.length]);
+            ctx.globalAlpha = 0.45;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
             plinth.forEach(([px, py], k) => (k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
             ctx.closePath();
-          }, 16);
-          ctx.fillStyle = "#64f0ff";
-          ctx.fillRect(t.x - 40, t.y + 170, 80, 20);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          } else {
+            shape("#2a3140", () => {
+              plinth.forEach(([px, py], k) => (k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+              ctx.closePath();
+            }, 16);
+            ctx.fillStyle = "#64f0ff";
+            ctx.fillRect(t.x - 40, t.y + 170, 80, 20);
+          }
           if (t.mark === "combo") {
             // Working with the tower beside it (Wild's combos): a ring that breathes.
             ctx.strokeStyle = "#7df9ff";
@@ -1798,17 +1816,28 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.textBaseline = "middle";
             ctx.fillText("FREE", 115, -219);
           } else if (kind === "wall") {
-            // Seen from above: a run of stone blocks, turned to run along the road beside it (or across
-            // the road it stands on), a row thicker at level 2 and a coping at level 3.
-            ctx.rotate(wallTurn(t));
-            ctx.fillStyle = "rgba(0,0,0,0.28)";
-            ctx.fillRect(-215, -50, 440, 130 + (level > 1 ? 70 : 0));
-            for (let row = 0; row < (level > 1 ? 2 : 1); row++) {
-              const y = -55 + row * 75;
-              const off = row % 2 ? 45 : 0;
-              for (let b = 0; b < 4; b++) shape(row % 2 ? "#8b8f99" : "#9da2ab", () => ctx.roundRect(-215 + off + b * 100 - (off ? 45 : 0), y, 94, 70, 10), 9);
+            // Seen from above: runs of stone blocks out from the middle, along the road as it is drawn
+            // (or across the road it stands on), or to meet the walls beside it halfway; thicker at
+            // level 2, a coping at level 3, and a pier where runs meet.
+            const wall = wallOf(t);
+            const thick = 56 + (level > 1 ? 26 : 0);
+            for (const run of wall.runs) {
+              ctx.save();
+              ctx.rotate(run.angle);
+              const long = run.length / grow;
+              ctx.fillStyle = "rgba(0,0,0,0.28)";
+              ctx.fillRect(0, -thick + 16, long, thick * 2);
+              const blocks = Math.max(1, Math.round(long / 95));
+              const each = long / blocks;
+              for (let row = 0; row < 2; row++)
+                for (let b = 0; b < blocks; b++) shape((b + row) % 2 ? "#8b8f99" : "#9da2ab", () => ctx.rect(b * each, row ? 0 : -thick, each, thick), 7);
+              if (level === 3) shape("#c4c8d0", () => ctx.rect(0, -16, long, 32), 6);
+              ctx.restore();
             }
-            if (level === 3) shape("#c4c8d0", () => ctx.roundRect(-205, -75, 410, 40, 12), 8);
+            if (wall.pier) {
+              shape("#7c818b", () => ctx.roundRect(-thick - 12, -thick - 12, (thick + 12) * 2, (thick + 12) * 2, 14), 9);
+              shape("#c4c8d0", () => ctx.roundRect(-thick + 6, -thick + 6, (thick - 6) * 2, (thick - 6) * 2, 10), 6);
+            }
           } else if (kind === "frost") {
             // A crystal spire: a tall shard, more round it each level, and a cold glow.
             ctx.drawImage(stamp(colour, false), -230, -230, 460, 460);

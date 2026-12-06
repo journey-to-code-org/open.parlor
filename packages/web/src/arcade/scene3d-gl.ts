@@ -75,7 +75,7 @@ import { BOSS_ART, DROP_ART, PLACE_ART, bossPicture, hazardArt, type BossArt } f
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
 import { CANYON, PLACES, placeFlash, placeTurn, stormNextPlace, stormPlace, type StormPlace } from "./storm/place";
-import { outlineBuildable, paintLaidRoad, paintRoads, reachOut, wallAngle } from "./road";
+import { outlineBuildable, paintLaidRoad, paintRoads, reachOut, roadLines, wallShape, type WallShape } from "./road";
 import { toneOf } from "./screen";
 
 const K = 0.001;
@@ -592,6 +592,17 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
   const tone = paint(colour, 0.45, 0.15);
   const gold = paint("#f2c14e", 0.35, 0.6);
   const cyan = new MeshStandardMaterial({ color: "#64f0ff", emissive: "#64f0ff", emissiveIntensity: 1.2, roughness: 0.3 });
+  if (kind === "wall") {
+    // A wall stands on the ground, not a plinth, so walls side by side run together: a thin rim in
+    // its builder's colour says whose it is. Its stones are laid by `wallInto`, which knows its neighbours.
+    const rim = solid(new TorusGeometry(0.27, 0.008, 4, 6), paint(seatColour(seat), 0.6), false);
+    rim.rotation.x = Math.PI / 2;
+    rim.rotation.z = Math.PI / 6;
+    put(g, rim, 0, 0.01, 0);
+    g.add(head);
+    g.scale.setScalar(1.22);
+    return { group: g, head };
+  }
   // The plinth: a dark hex, rimmed in the builder's colour, a cyan light for each level on its front.
   put(g, drum(0.255, 0.27, 0.1, slate, 6), 0, 0.05, 0);
   // The rim shows round the edge only: the slate top sits a little higher, inside it.
@@ -685,16 +696,6 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
     put(g, drum(0.012, 0.012, 0.3, wood, 6), 0.14, 0.27, -0.12);
     const sign = put(g, box(0.16, 0.08, 0.015, paint("#ff8ad8", 0.5)), 0.14, 0.42, -0.12);
     sign.rotation.y = -0.4;
-  } else if (kind === "wall") {
-    // Wild's wall: stone blocks along x, a course higher each level, in the head so it turns to run
-    // along the road beside it (or across the road it stands on).
-    const stone = [paint("#8b8f99", 0.9), paint("#9da2ab", 0.9)];
-    for (let k = 0; k < level + 1; k++) {
-      for (let b = 0; b < 4; b++) {
-        const block = put(head, box(0.11, 0.07, 0.12, stone[(k + b) % 2]!), (b - 1.5) * 0.115 + (k % 2 ? 0.03 : -0.03), 0.16 + k * 0.075, 0);
-        block.rotation.y = ((b * 7 + k * 3) % 5 - 2) * 0.02;
-      }
-    }
   } else {
     // A dart turret on three legs: green, one barrel, two from the second level, a rack of darts at the third.
     tripod(0.16, 0.32, paint("#2f5e2a", 0.6, 0.2));
@@ -974,6 +975,36 @@ function caveDark(): MeshBasicMaterial {
   return cavern;
 }
 
+/**
+ * Lay a wall's stones in its head (Tower of Ryan's Wild): a run of blocks for each run of its shape,
+ * a course higher each level, and a pier where runs meet. Lengths in field units; the tower's group
+ * is scaled 1.22, so they are taken down by that.
+ */
+function wallInto(head: Group, shape: WallShape, level: number) {
+  for (const o of [...head.children]) scrap(o);
+  const stone = [paint("#8b8f99", 0.9), paint("#9da2ab", 0.9)];
+  const thick = 0.1 + (level > 1 ? 0.03 : 0);
+  for (const run of shape.runs) {
+    const long = (run.length * K) / 1.22;
+    const blocks = Math.max(1, Math.round(long / 0.1));
+    const each = long / blocks;
+    const [dx, dz] = [Math.cos(run.angle), Math.sin(run.angle)];
+    for (let k = 0; k < level + 1; k++)
+      for (let b = 0; b < blocks; b++) {
+        const d = (b + 0.5) * each;
+        const block = put(head, box(each * 0.96, 0.07, thick, stone[(b + k) % 2]!), dx * d, 0.04 + k * 0.072, dz * d);
+        block.rotation.y = -run.angle;
+      }
+    if (level === 3) {
+      const cap = put(head, box(long, 0.03, thick + 0.02, paint("#c4c8d0", 0.8)), (dx * long) / 2, 0.04 + (level + 1) * 0.072 - 0.02, (dz * long) / 2);
+      cap.rotation.y = -run.angle;
+    }
+  }
+  // Where runs meet, a pier a little wider than the wall and just above it.
+  const top = 0.04 + (level + 1) * 0.072 + (level === 3 ? 0.01 : -0.035);
+  if (shape.pier) put(head, box(thick + 0.03, top + 0.02, thick + 0.03, paint("#7c818b", 0.9)), 0, (top + 0.02) / 2, 0);
+}
+
 /** A soft round glow, for lanterns: one texture, shared. */
 let halo: CanvasTexture | null = null;
 function haloTexture(): CanvasTexture {
@@ -1019,7 +1050,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   const land = new Group();
   scene.add(land);
   let landKey = "";
-  const towers = new Map<number, { group: Group; head: Group; level: number; kind: string }>();
+  const towers = new Map<number, { group: Group; head: Group; level: number; kind: string; wall?: string }>();
   const creeps = new Map<number, Creep>();
   const live = new Group();
   scene.add(live);
@@ -1472,7 +1503,10 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         }
         for (const c of siegeGround(build).laid) wallRoad.add(c);
       }
-      const wallTurn = (t: { x: number; y: number }) => (wallGrid?.hex ? wallAngle(wallGrid.cellAt(t.x, t.y), (c) => wallRoad.has(c), wallGrid) : 0);
+      const wallCells = new Set(wallGrid ? view.things.filter((t) => t.kind === "tower:wall").map((t) => wallGrid.cellAt(t.x, t.y)) : []);
+      const wallLines = wallGrid ? roadLines(wallGrid.roads, build.cell, bulwarkLook().roadBend) : [];
+      const wallOf = (t: { x: number; y: number }): WallShape =>
+        wallGrid?.hex ? wallShape(wallGrid.cellAt(t.x, t.y), (c) => wallCells.has(c), (c) => wallRoad.has(c), wallGrid, wallLines) : { runs: [{ angle: 0, length: 220 }, { angle: Math.PI, length: 220 }], pier: false };
       for (const t of view.things) {
         if (t.kind === "hero:ryan") {
           sawRyan = true;
@@ -1502,7 +1536,15 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             live.add(made.group);
           }
           tower.group.position.set(t.x * K, 0, t.y * K);
-          tower.head.rotation.y = kind === "wall" ? -wallTurn(t) : -(((t.angle ?? 27000) / 18000) * Math.PI);
+          if (kind === "wall") {
+            // Its stones follow the road and its neighbours: laid again whenever that changes.
+            const shape = wallOf(t);
+            const key = shape.runs.map((r) => `${r.angle.toFixed(3)}:${Math.round(r.length)}`).join(",") + (shape.pier ? "p" : "");
+            if (tower.wall !== key) {
+              tower.wall = key;
+              wallInto(tower.head, shape, t.level ?? 1);
+            }
+          } else tower.head.rotation.y = -(((t.angle ?? 27000) / 18000) * Math.PI);
           // Wild's combos: a ring of light round the plinth.
           let combo = tower.group.getObjectByName("combo");
           if (t.mark === "combo" && !combo) {
