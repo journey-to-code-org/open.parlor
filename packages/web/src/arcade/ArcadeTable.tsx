@@ -24,6 +24,9 @@ import { createArcadeScreen, type ArcadePointer } from "./screen";
 import { lookMotion } from "./bulwark-look";
 import { arcadeAudio, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { createTowerSfx, setTowerVolume, towerVolume } from "./tower/sfx";
+import { clearAscension } from "./tower/climb";
+import { wildBuild, type WildBuild } from "./tower/ground";
+import { roomNamed } from "../room/names";
 
 import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
 import { loadStormMode, playingStormRules, stormLook, stormSongNow } from "./storm/mode";
@@ -103,7 +106,7 @@ interface Hud {
   stage: string;
   lives: number;
   stats: ArcadeView["pilots"][number]["stats"];
-  build: ArcadeBuild | null;
+  build: WildBuild | null;
   market: ArcadeMarket | null;
 }
 interface Ending {
@@ -309,7 +312,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     const rec = recorder(game, seats);
     let live = true;
     setPosted(null);
-    const screen = createArcadeScreen(el, game.view(state).field, says, id);
+    // Words that name a seat ({0}, as Tower of Ryan's raids and the traitor's reveal do) are written with names.
+    const seatNames = (table ?? stream)?.names ?? Array.from({ length: seats }, (_, i) => (i === 0 ? "You" : `Computer ${i}`));
+    const screen = createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
     screen.resize();
     gl.current?.reset();
     controls.clear();
@@ -408,14 +413,17 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         frame++;
       }
       const view = onRoad(game.view(state));
-      const build = view.build;
+      const build = wildBuild(view.build);
+      // Tower of Ryan: a level of ascension cleared (wave 30) is remembered here, and the next one opens.
+      if (id === "bulwark") for (const e of view.events) if (e.kind === "cleared" && typeof e.amount === "number") clearAscension(e.amount);
       let pointer: ArcadePointer | undefined;
       if (build && !over) {
         const { pick: picked, chosen: at, hover } = pointing.current;
         const standing = at && build.built.find((b) => b.col === at[0] && b.row === at[1]);
         const item = picked ? build.shop.find((i) => i.key === picked) : undefined;
         if (standing) pointer = { cell: [standing.col, standing.row], range: standing.range, tone: "white" };
-        else if (item && hover) pointer = { cell: hover, range: item.range, tone: item.tone, open: !build.closed.includes(hover[1] * build.cols + hover[0]) && !build.built.some((b) => b.col === hover[0] && b.row === hover[1]) };
+        // Ryan (Tower of Ryan's Wild) goes anywhere; a tower only where nothing is.
+        else if (item && hover) pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!build.closed.includes(hover[1] * build.cols + hover[0]) && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])) };
       }
       // In three dimensions where the scene is up and wanted: its canvas has the field and what is
       // on it, and this one only what is written over it. Everywhere else it is drawn flat as ever.
@@ -442,7 +450,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (scoreEl.current) scoreEl.current.textContent = market ? shortly(view.score) : points(view.score);
       if (bankEl.current && market) bankEl.current.textContent = shortly(market.bank);
       if (me) {
-        const building = build ? `|${build.bank}|${build.lives}|${build.next ? `${build.next.wave}:${Math.ceil(build.next.inTicks / game.rate)}:${build.next.bonus}` : ""}|${build.built.map((b) => `${b.id}:${b.level}`).join(",")}` : "";
+        const building = build
+          ? `|${build.bank}|${build.lives}|${build.next ? `${build.next.wave}:${Math.ceil(build.next.inTicks / game.rate)}:${build.next.bonus}:${build.next.weather?.key ?? ""}` : ""}|${build.built.map((b) => `${b.id}:${b.level}:${b.upgrade}:${b.sell}`).join(",")}|${build.banks?.join(",") ?? ""}|${build.livesBy?.join(",") ?? ""}|${build.offer?.map((o) => o.key).join(",") ?? ""}|${build.weather?.key ?? ""}|${build.mutators?.length ?? 0}|${build.raid ?? ""}|${build.shop.map((i) => i.cost).join(",")}`
+          : "";
         // The bank is written straight to the page; the list is drawn again only when what it says changes.
         const selling = market ? `|${market.perSecond}|${market.perTap}|${market.items.map((i) => `${i.key}:${i.cost}:${i.owned ?? ""}:${i.can ? 1 : 0}:${i.label}`).join(",")}|${market.badges.map((b) => b.label).join(",")}` : "";
         const stats = market ? "" : me.stats.map((s) => (s.max && s.max >= 100 ? Math.round((s.value * 20) / s.max) : s.value)).join(",");
@@ -470,7 +480,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(key)) e.preventDefault();
       if (down) wake();
       if (down && !e.repeat && over && key === "enter" && !shared) return setRun((n) => n + 1);
-      const build = game.view(state).build;
+      const build = wildBuild(game.view(state).build);
       if (build && down && !e.repeat && !over) {
         // Building by keyboard: a number picks from the shop, U and S are for the tower picked out, Space sends the wave.
         const { chosen: at, pick: picked } = pointing.current;
@@ -484,6 +494,13 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           return setPick(null);
         }
         if (at && key === "u") return controls.order?.("upgrade", at[0], at[1]);
+        // R: a raid (Rivals: on whoever has most lives left; the traitor: at the gate).
+        if (key === "r" && build.raid !== undefined) {
+          if (build.livesBy) {
+            const target = build.livesBy.map((lives, seat) => ({ lives, seat })).filter((o) => o.seat !== mySeat && o.lives > 0).sort((a, b) => b.lives - a.lives)[0];
+            if (target) return controls.order?.("raid", target.seat);
+          } else if (build.secrets?.some((x) => x.seat === mySeat && x.raid)) return controls.order?.("raid");
+        }
         if (at && key === "s") {
           controls.order?.("sell", at[0], at[1]);
           return setChosen(null);
@@ -629,6 +646,12 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const groups = market ? [...new Set(market.items.map((i) => i.group))] : [];
   const build = hud.build;
   const standing = build && chosen ? build.built.find((b) => b.col === chosen[0] && b.row === chosen[1]) : undefined;
+  // Whose gold and lives these are: the seat's own in Tower of Ryan's Rivals, everyone's otherwise.
+  const meSeat = (table ?? stream)?.seat ?? 0;
+  const myBank = build ? (build.banks?.[meSeat] ?? build.bank) : 0;
+  const myLives = build ? (build.livesBy?.[meSeat] ?? build.lives) : 0;
+  const secret = build?.secrets?.find((x) => x.seat === meSeat);
+  const nameOf = (seat: number) => (table ?? stream)?.names[seat] ?? (seat === 0 ? "You" : `Computer ${seat}`);
   // The first thing in the shop is picked to begin with, so the first tap on the field builds.
   useEffect(() => {
     if (build && pick === null && !chosen) setPick(build.shop[0]?.key ?? null);
@@ -764,6 +787,18 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
             </div>
           </div>
         )}
+        {build?.offer && !ending && (
+          // Tower of Ryan's Wild: a mutator to draft, one of three, for the rest of the game.
+          <div className="arcade-offer" role="group" aria-label="Pick a mutator">
+            <small>Pick one, for the rest of the game</small>
+            {build.offer.map((o, i) => (
+              <button key={o.key} type="button" className="arcade-btn item" data-tone={o.tone} title={o.hint} onClick={() => (controls.order?.("pick", i), uiSound?.play("ui"))}>
+                <b>{o.label}</b>
+                <small>{o.hint}</small>
+              </button>
+            ))}
+          </div>
+        )}
         {build && !ending && (
           <div className="arcade-shop">
             {standing ? (
@@ -775,7 +810,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                   <b>{standing.label}</b>
                 </div>
                 <span className="arcade-grow" />
-                <button type="button" className="arcade-btn buy" disabled={standing.upgrade === null || standing.upgrade > build.bank} onClick={() => controls.order?.("upgrade", standing.col, standing.row)}>
+                <button type="button" className="arcade-btn buy" disabled={standing.upgrade === null || standing.upgrade > myBank} onClick={() => controls.order?.("upgrade", standing.col, standing.row)}>
                   {standing.upgrade === null ? "Fully upgraded" : `Upgrade · ${standing.upgrade}`}
                 </button>
                 <button
@@ -794,9 +829,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
               </>
             ) : (
               build.shop.map((item, i) => (
-                <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} aria-pressed={pick === item.key} disabled={item.cost > build.bank} title={`${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
+                <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} aria-pressed={pick === item.key} disabled={item.cost > myBank} title={`${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
                   <b>{item.label}</b>
-                  <small>{item.cost}</small>
+                  <small>{item.key === "ryan" ? "Send" : item.cost}</small>
                 </button>
               ))
             )}
@@ -808,26 +843,54 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
               <div className="arcade-cell">
                 <small>Lives</small>
                 <b className="arcade-hearts">
-                  <CountingNumber value={build.lives} prefix="♥ " />
+                  <CountingNumber value={myLives} prefix="♥ " />
                 </b>
               </div>
               <div className="arcade-cell">
                 <small>Gold</small>
                 <b className="arcade-best">
-                  <CountingNumber value={build.bank} />
+                  <CountingNumber value={myBank} />
                 </b>
               </div>
               {build.next && !ending && (
-                <button type="button" className="arcade-btn send" title={build.next.preview} onClick={() => controls.order?.("send")}>
+                <button type="button" className="arcade-btn send" title={[build.next.preview, build.next.weather?.hint].filter(Boolean).join(". ")} onClick={() => controls.order?.("send")}>
                   <b>
                     Send wave {build.next.wave}
                     {build.next.bonus > 0 ? ` · +${build.next.bonus}` : ""}
                   </b>
                   <small>
+                    {build.next.weather ? `${build.next.weather.label} · ` : ""}
                     {build.next.preview} · {Math.ceil(build.next.inTicks / game.rate)}s
                   </small>
                 </button>
               )}
+              {/* Tower of Ryan's Rivals: raids on the others; the traitor's, at the gate. */}
+              {build.raid !== undefined && !ending && build.livesBy
+                ? build.livesBy.map((lives, seat) =>
+                    seat === meSeat || lives <= 0 ? null : (
+                      <button key={seat} type="button" className="arcade-btn raid" disabled={build.raid! > myBank} title="Six runners down their way in (R raids whoever has most lives)" onClick={() => controls.order?.("raid", seat)}>
+                        <b>Raid {nameOf(seat)}</b>
+                        <small>{build.raid}</small>
+                      </button>
+                    ),
+                  )
+                : build.raid !== undefined && secret?.raid && !ending && (
+                    <button type="button" className="arcade-btn raid" disabled={build.raid > myBank} title="Six runners at the gate, on everyone's gold (R)" onClick={() => controls.order?.("raid")}>
+                      <b>Send runners</b>
+                      <small>{build.raid}</small>
+                    </button>
+                  )}
+              {build.weather && (
+                <span className="arcade-badge" data-tone={build.weather.tone} title={build.weather.hint}>
+                  {build.weather.label}
+                </span>
+              )}
+              {build.mutators?.map((m) => (
+                <span key={m.key} className="arcade-badge" data-tone={m.tone} title={m.hint}>
+                  {m.label}
+                </span>
+              ))}
+              {secret && <span className="arcade-secret" title={secret.text}>{secret.raid ? "🗡 You are the traitor" : "🕵 One of you is a traitor"}</span>}
             </>
           ) : market ? null : (
             <div className="arcade-cell">

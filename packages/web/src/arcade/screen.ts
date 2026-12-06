@@ -3,7 +3,7 @@
 // like. It also keeps what is only for show and never part of the game: the stars going by, the
 // sparks and rings of an explosion, the words that float up from a pickup, the shake of a hit. Those
 // come from the view's events, one tick's worth at a time.
-import { siegeGround } from "./tower/ground";
+import { labelOf, siegeGround } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
@@ -19,6 +19,7 @@ import { CANYON, PLACES, placeTurn, stormNextPlace, stormPlace, stormStageNumber
 const TONES: Record<string, string> = {
   blue: "#4cc9ff", red: "#ff5a6e", green: "#5ee6a0", gold: "#ffd166", pink: "#ff6ad5", orange: "#ff9f43",
   purple: "#b08cff", teal: "#3fe0d0", grey: "#b9c4d6", crimson: "#ff3355", white: "#ffffff",
+  brown: "#a0703f", lime: "#a6f05a", amber: "#ffb000", olive: "#8fa33a", violet: "#9b6bff",
 };
 export const toneOf = (tone?: string) => (tone && TONES[tone]) || "#ffffff";
 /** Whose something is, by seat: the same colours the games give their seats. */
@@ -350,7 +351,9 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   let groundKey = "";
   function groundFor(build: NonNullable<ArcadeView["build"]>) {
     const grid = gridOf(build);
-    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${grid.hex}:${grid.entries.join(",")}`;
+    const zones = (build as { zones?: number[] }).zones;
+    const lanes = (build as { lanes?: number[] }).lanes;
+    const key = `${canvas.width}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${grid.hex}:${grid.entries.join(",")}:${zones ? `${zones.join("")}:${lanes?.join(",")}:${mySeat}` : ""}`;
     if (ground && key === groundKey) return ground;
     groundKey = key;
     ground = document.createElement("canvas");
@@ -388,6 +391,17 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         g.strokeStyle = "rgba(255,255,255,0.08)";
         g.lineWidth = 8;
         g.stroke();
+        // Shared roads: whose side it is, in the colour of the seat that looks after it (yours brighter).
+        const zone = zones?.[cell] ?? -1;
+        if (zone >= 0 && lanes) {
+          const owner = lanes.indexOf(zone);
+          if (owner >= 0) {
+            g.fillStyle = toneOf(TONES_BY_SEAT[owner % TONES_BY_SEAT.length]);
+            g.globalAlpha = lanes[mySeat] === zone ? 0.2 : 0.09;
+            g.fill();
+            g.globalAlpha = 1;
+          }
+        }
       } else {
         const [x, y] = grid.corners(cell, 12)[0]!;
         g.fillStyle = (cell + Math.floor(cell / build.cols)) % 2 ? "#24482f" : "#214330";
@@ -545,6 +559,133 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     }
   }
   /** What is written across the field: the banner, the boss's bar, and the white of a flash. */
+  /** A filled, outlined shape. */
+  function shape2(c: CanvasRenderingContext2D, fill: string, ink: string, path: () => void, line = 10) {
+    c.fillStyle = fill;
+    c.strokeStyle = ink;
+    c.lineWidth = line;
+    c.beginPath();
+    path();
+    c.fill();
+    c.stroke();
+  }
+
+  /** Ryan (Tower of Ryan's Wild): stout, bearded, gold-armoured, with a hammer he brings down when he hits. */
+  function drawRyan(t: ArcadeView["things"][number], frame: number) {
+    const ink = "#120a0a";
+    const r = t.r;
+    const slam = t.mark === "slam";
+    const sway = frozen() ? 0 : Math.sin(frame / 8) * 10;
+    ctx.fillStyle = "rgba(0,0,0,0.3)";
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y + r * 0.85, r * 0.9, r * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Cape.
+    shape2(ctx, "#8a1f2c", ink, () => {
+      ctx.moveTo(t.x - r * 0.55, t.y - r * 0.4);
+      ctx.lineTo(t.x + r * 0.55, t.y - r * 0.4);
+      ctx.lineTo(t.x + r * 0.75 + sway, t.y + r * 0.9);
+      ctx.lineTo(t.x - r * 0.75 + sway, t.y + r * 0.9);
+      ctx.closePath();
+    });
+    // Body in gold plate.
+    shape2(ctx, "#ffd166", ink, () => ctx.roundRect(t.x - r * 0.55, t.y - r * 0.45, r * 1.1, r * 1.05, r * 0.3), 12);
+    ctx.fillStyle = "#c9a13a";
+    ctx.fillRect(t.x - r * 0.5, t.y + r * 0.1, r, r * 0.12);
+    // Head, beard, a crown that's seen better days.
+    shape2(ctx, "#f2c9a0", ink, () => ctx.arc(t.x, t.y - r * 0.7, r * 0.36, 0, Math.PI * 2));
+    shape2(ctx, "#8a4a22", ink, () => {
+      ctx.moveTo(t.x - r * 0.33, t.y - r * 0.62);
+      ctx.quadraticCurveTo(t.x, t.y - r * 0.05, t.x + r * 0.33, t.y - r * 0.62);
+      ctx.closePath();
+    }, 8);
+    shape2(ctx, "#ffd166", ink, () => {
+      ctx.moveTo(t.x - r * 0.3, t.y - r * 0.95);
+      for (let k = 0; k <= 4; k++) ctx.lineTo(t.x - r * 0.3 + k * r * 0.15, t.y - r * (k % 2 ? 1.05 : 1.22));
+      ctx.lineTo(t.x + r * 0.3, t.y - r * 0.95);
+      ctx.closePath();
+    }, 8);
+    // Grumpy brows.
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 10;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(t.x + side * r * 0.22, t.y - r * 0.85);
+      ctx.lineTo(t.x + side * r * 0.06, t.y - r * 0.78);
+      ctx.stroke();
+    }
+    // The hammer: up, or down on whatever he just hit.
+    ctx.save();
+    ctx.translate(t.x + r * 0.6, t.y - r * 0.1);
+    ctx.rotate(slam ? 1.2 : -0.5 + sway / 200);
+    ctx.fillStyle = "#6b4a2a";
+    ctx.fillRect(-12, -r * 1.1, 24, r * 1.1);
+    shape2(ctx, "#a9adb8", ink, () => ctx.roundRect(-r * 0.32, -r * 1.35, r * 0.64, r * 0.36, 12), 10);
+    ctx.restore();
+    ctx.fillStyle = "#ffd166";
+    ctx.font = "800 90px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("RYAN", t.x, t.y + r * 1.15);
+  }
+
+  /** The nemesis (Wild): its name over it, and a top hat for every time it got through. */
+  function drawNemesis(t: ArcadeView["things"][number], frame: number) {
+    const hats = Math.max(1, Math.min(5, t.level ?? 1));
+    const top = t.y - t.r * 0.95;
+    for (let k = 0; k < hats; k++) {
+      const y = top - k * 95;
+      const tilt = frozen() ? 0 : Math.sin(frame / 10 + k) * 0.08;
+      ctx.save();
+      ctx.translate(t.x, y);
+      ctx.rotate(tilt);
+      shape2(ctx, "#1a1a22", "#000000", () => {
+        ctx.rect(-55, -90, 110, 90);
+      }, 6);
+      shape2(ctx, "#1a1a22", "#000000", () => ctx.ellipse(0, 0, 100, 22, 0, 0, Math.PI * 2), 6);
+      ctx.fillStyle = "#ff5a6e";
+      ctx.fillRect(-55, -30, 110, 20);
+      ctx.restore();
+    }
+    const y = top - hats * 95 - 40;
+    ctx.font = "800 120px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 22;
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.strokeText(labelOf(t)!, t.x, y);
+    ctx.fillStyle = "#ff8a8a";
+    ctx.fillText(labelOf(t)!, t.x, y);
+  }
+
+  /** The weather of the wave (Wild): fog over everything, or a gold rush glinting at the edges. */
+  function weatherOver(view: ArcadeView, frame: number) {
+    const key = (view.build as { weather?: { key: string } } | undefined)?.weather?.key;
+    if (key === "fog") {
+      ctx.fillStyle = "rgba(220,228,236,0.28)";
+      ctx.fillRect(0, 0, FW, FH);
+      const drift = frozen() ? 0 : frame * 3;
+      for (let k = 0; k < 9; k++) {
+        const x = ((k * 1370 + drift) % (FW + 2000)) - 1000;
+        const y = (k * 2311) % FH;
+        const glow = ctx.createRadialGradient(x, y, 100, x, y, 1300);
+        glow.addColorStop(0, "rgba(235,240,245,0.35)");
+        glow.addColorStop(1, "rgba(235,240,245,0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - 1300, y - 1300, 2600, 2600);
+      }
+    } else if (key === "rush") {
+      const edge = ctx.createRadialGradient(FW / 2, FH / 2, FH * 0.35, FW / 2, FH / 2, FH * 0.75);
+      edge.addColorStop(0, "rgba(255,209,102,0)");
+      edge.addColorStop(1, `rgba(255,209,102,${0.22 + (frozen() ? 0 : 0.08 * Math.sin(frame / 8))})`);
+      ctx.fillStyle = edge;
+      ctx.fillRect(0, 0, FW, FH);
+    } else if (key === "mum") {
+      ctx.fillStyle = "rgba(255,138,216,0.07)";
+      ctx.fillRect(0, 0, FW, FH);
+    }
+  }
+
   function hud(view: ArcadeView, frame: number) {
     if (!view.boss) Object.assign(bossNow, { there: false, pose: 0, anger: 0 });
     const W = canvas.width;
@@ -958,13 +1099,71 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           case "interest":
             if (!quiet && !tower) blip(990, 0.08, "triangle", 0.04);
             break;
+          // Tower of Ryan's Wild: everything new shows here; its sounds are tower/sfx.ts's.
+          case "burrow":
+          case "surface":
+            burst(e.x, e.y, 14, "#8a6a44", 90, 22);
+            ring(e.x, e.y, 80, 24, 14, "#a0703f");
+            break;
+          case "heal":
+            ring(e.x, e.y, 120, 30, 16, "#a6f05a");
+            burst(e.x, e.y, 5, "#d8ffb0", 40, 20);
+            break;
+          case "steal":
+            burst(e.x, e.y, 10, "#ffd166", 90, 26);
+            break;
+          case "pouch":
+            burst(e.x, e.y, 22, "#ffd166", 120, 30);
+            ring(e.x, e.y, 80, 40, 18, "#ffd166");
+            break;
+          case "splitter":
+            burst(e.x, e.y, 16, "#9b6bff", 120, 22);
+            ring(e.x, e.y, 60, 40, 14, "#c9b0ff");
+            break;
+          case "slam":
+            ring(e.x, e.y, 200, 70, 16, "#ffd166");
+            burst(e.x, e.y + 100, 12, "#cdb48a", 100, 18);
+            shake = Math.max(shake, 6);
+            break;
+          case "nemesis":
+            ring(e.x, e.y, 200, 60, 30, "#ff5a6e");
+            break;
+          case "nemesis-down":
+            burst(e.x, e.y, 50, "#ffd166", 160, 44);
+            ring(e.x, e.y, 160, 80, 30, "#ffffff");
+            flash = Math.max(flash, 0.4);
+            break;
+          case "quake":
+            shake = Math.max(shake, 40);
+            for (let k = 0; k < 8; k++) burst(Math.random() * FW, Math.random() * FH, 6, "#8a6a44", 80, 24);
+            break;
+          case "rush":
+          case "cleared":
+          case "mutator":
+            flash = Math.max(flash, 0.35);
+            burst(FW / 2, FH / 2, 40, "#ffd166", 200, 40);
+            break;
+          case "mum":
+          case "fog":
+          case "offer":
+          case "raid":
+          case "out":
+          case "upkeep":
+          case "grumble":
+            break;
         }
         // Someone else's refusal is theirs to read.
         if (e.kind === "nope" && e.seat !== me) continue;
         if (e.text && words.length < 40 && e.kind !== "boom" && e.kind !== "hazard" && e.kind !== "boss-pose") {
-          const big = e.kind === "perfect" || e.kind === "extend" || e.kind === "medal-lost";
-          const colour = e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" ? "#ffd166" : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" || e.kind === "tower-down" ? "#ff8a8a" : "#ffffff";
-          const slow = big || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "nope" || e.kind === "frenzy" || e.kind === "lucky" || e.kind === "cashout";
+          const big = e.kind === "perfect" || e.kind === "extend" || e.kind === "medal-lost" || ["quake", "fog", "rush", "mum", "offer", "mutator", "cleared", "out"].includes(e.kind);
+          const wild = ["quake", "fog", "rush", "mum", "offer", "mutator", "cleared", "nemesis", "nemesis-down", "raid", "out", "grumble", "upkeep"].includes(e.kind);
+          const colour =
+            e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "pouch" || e.kind === "mutator" || e.kind === "cleared" || e.kind === "grumble"
+              ? "#ffd166"
+              : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" || e.kind === "tower-down" || e.kind === "steal" || e.kind === "raid" || e.kind === "out" || e.kind === "nemesis"
+                ? "#ff8a8a"
+                : "#ffffff";
+          const slow = big || wild || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "nope" || e.kind === "frenzy" || e.kind === "lucky" || e.kind === "cashout";
           words.push({ x: e.x, y: e.y, text: says(e.text), life: slow ? 110 : 46, max: slow ? 110 : 46, big, colour });
         }
       }
@@ -1438,6 +1637,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.arc(t.x, t.y, r * 1.25, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * t.health) / 1000);
             ctx.stroke();
           }
+        } else if (t.kind === "hero:ryan") {
+          drawRyan(t, frame);
         } else if (t.kind.startsWith("tower:")) {
           const kind = t.kind.slice(6);
           const level = t.level ?? 1;
@@ -1461,10 +1662,57 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           }, 16);
           ctx.fillStyle = "#64f0ff";
           ctx.fillRect(t.x - 40, t.y + 170, 80, 20);
+          if (t.mark === "combo") {
+            // Working with the tower beside it (Wild's combos): a ring that breathes.
+            ctx.strokeStyle = "#7df9ff";
+            ctx.globalAlpha = 0.45 + 0.25 * Math.sin(frame / 12 + t.id);
+            ctx.lineWidth = 18;
+            ctx.setLineDash([40, 30]);
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, 255, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+          }
           ctx.save();
           ctx.translate(t.x, t.y);
           ctx.scale(grow, grow);
-          if (kind === "frost") {
+          if (kind === "bait") {
+            // A fat wedge of cheese on a plate, with a sign: FREE. More holes each level.
+            shape("#e9edf2", () => ctx.ellipse(0, 90, 190, 70, 0, 0, Math.PI * 2), 10);
+            shape("#ffd166", () => {
+              ctx.moveTo(-150, 80);
+              ctx.lineTo(150, 80);
+              ctx.lineTo(150, -40);
+              ctx.lineTo(-150, 10);
+              ctx.closePath();
+            });
+            ctx.fillStyle = "#e0a93a";
+            for (let k = 0; k < 2 + level; k++) {
+              ctx.beginPath();
+              ctx.arc(-100 + k * 60, 40 - (k % 2) * 30, 16 + (k % 3) * 6, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.strokeStyle = "#6b4a2a";
+            ctx.lineWidth = 14;
+            ctx.beginPath();
+            ctx.moveTo(110, -40);
+            ctx.lineTo(110, -190);
+            ctx.stroke();
+            shape("#ff8ad8", () => ctx.roundRect(40, -260, 150, 80, 14), 8);
+            ctx.fillStyle = "#3a0d2a";
+            ctx.font = "800 52px system-ui, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("FREE", 115, -219);
+          } else if (kind === "wall") {
+            // Stone blocks, a course higher each level.
+            for (let k = 0; k < level + 1; k++) {
+              const y = 90 - k * 80;
+              const off = k % 2 ? 50 : 0;
+              for (let b = 0; b < 3; b++) shape(k % 2 ? "#8b8f99" : "#9da2ab", () => ctx.roundRect(-170 + off + b * 105 - (off ? 50 : 0), y - 70, 100, 72, 10), 9);
+            }
+          } else if (kind === "frost") {
             // A crystal spire: a tall shard, more round it each level, and a cold glow.
             ctx.drawImage(stamp(colour, false), -230, -230, 460, 460);
             const shard = (a: number, len: number, wide: number) =>
@@ -1563,7 +1811,144 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.stroke();
           };
           const r = t.r;
-          if (kind === "flyer") {
+          if (t.mark === "under") {
+            // Underground: a mound of earth on the move, and dust.
+            const heave = frozen() ? 0 : Math.sin(frame / 3 + t.id) * 14;
+            ctx.fillStyle = "#5b4128";
+            ctx.strokeStyle = "#2d1f12";
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.ellipse(t.x, t.y + 40, r * 1.1, r * 0.5 + heave, 0, Math.PI, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            if (!frozen() && frame % 4 === 0 && sparks.length < 700) sparks.push({ x: t.x + (Math.random() - 0.5) * r * 2, y: t.y + 30, vx: (Math.random() - 0.5) * 6, vy: -4 - Math.random() * 4, life: 18, max: 18, colour: "#8a6a44", size: 30 });
+          } else if (kind === "saboteur") {
+            // A miner: helmet and lamp, a shovel over the shoulder.
+            ctx.strokeStyle = "#6b4a2a";
+            ctx.lineWidth = 14;
+            ctx.beginPath();
+            ctx.moveTo(t.x - r * 0.7, t.y + r * 0.7);
+            ctx.lineTo(t.x + r * 0.6, t.y - r * 0.9);
+            ctx.stroke();
+            blob(t.x + r * 0.72, t.y - r * 1.05, r * 0.2, "#a9adb8", 8);
+            ctx.fillStyle = tint;
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.roundRect(t.x - r * 0.5, t.y - r * 0.2 + bob / 3, r, r * 0.9, r * 0.25);
+            ctx.fill();
+            ctx.stroke();
+            blob(t.x, t.y - r * 0.4 + bob / 3, r * 0.42, "#e8c39e", 10);
+            blob(t.x, t.y - r * 0.62 + bob / 3, r * 0.4, "#ffd166", 10);
+            blob(t.x, t.y - r * 0.78 + bob / 3, r * 0.13, "#fff6c4", 6);
+          } else if (kind === "healer") {
+            // A robe, a halo, a green cross.
+            ctx.fillStyle = tint;
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.moveTo(t.x, t.y - r * 0.5 + bob / 3);
+            ctx.lineTo(t.x + r * 0.65, t.y + r * 0.8);
+            ctx.lineTo(t.x - r * 0.65, t.y + r * 0.8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            blob(t.x, t.y - r * 0.55 + bob / 3, r * 0.38, "#f2e6d8", 9);
+            ctx.strokeStyle = "#ffe98a";
+            ctx.lineWidth = 12;
+            ctx.beginPath();
+            ctx.ellipse(t.x, t.y - r * 1.05 + bob / 3, r * 0.4, r * 0.12, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(t.x - r * 0.08, t.y + r * 0.05, r * 0.16, r * 0.5);
+            ctx.fillRect(t.x - r * 0.25, t.y + r * 0.22, r * 0.5, r * 0.16);
+          } else if (kind === "bridger") {
+            // A hard hat and a plank across the back.
+            ctx.save();
+            ctx.translate(t.x, t.y + bob / 3);
+            ctx.rotate(-0.4);
+            ctx.fillStyle = "#b07a3c";
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 9;
+            ctx.beginPath();
+            ctx.roundRect(-r * 1.3, -r * 0.2, r * 2.6, r * 0.32, 8);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+            ctx.fillStyle = tint;
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.roundRect(t.x - r * 0.5, t.y - r * 0.15 + bob / 3, r, r * 0.9, r * 0.25);
+            ctx.fill();
+            ctx.stroke();
+            blob(t.x, t.y - r * 0.4 + bob / 3, r * 0.4, "#e8c39e", 10);
+            ctx.fillStyle = "#ffb000";
+            ctx.strokeStyle = ink;
+            ctx.beginPath();
+            ctx.ellipse(t.x, t.y - r * 0.62 + bob / 3, r * 0.5, r * 0.28, 0, Math.PI, 0);
+            ctx.fill();
+            ctx.stroke();
+          } else if (kind === "gremlin") {
+            // Big ears, a grin, and a sack that fills up.
+            for (const side of [-1, 1]) {
+              ctx.fillStyle = tint;
+              ctx.strokeStyle = ink;
+              ctx.lineWidth = 8;
+              ctx.beginPath();
+              ctx.moveTo(t.x + side * r * 0.3, t.y - r * 0.3 + bob / 2);
+              ctx.lineTo(t.x + side * r * 1.2, t.y - r * 0.8 + bob / 2);
+              ctx.lineTo(t.x + side * r * 0.45, t.y + r * 0.05 + bob / 2);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
+            blob(t.x, t.y + bob / 2, r * 0.6, tint, 9);
+            ctx.fillStyle = "#ffe066";
+            ctx.fillRect(t.x - r * 0.3, t.y - r * 0.15 + bob / 2, r * 0.18, r * 0.14);
+            ctx.fillRect(t.x + r * 0.12, t.y - r * 0.15 + bob / 2, r * 0.18, r * 0.14);
+            blob(t.x - r * 0.75, t.y + r * 0.45 + bob / 2, r * 0.38, "#c9a15a", 8);
+            ctx.fillStyle = "#6b4a2a";
+            ctx.font = `800 ${r * 0.45}px system-ui, sans-serif`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("$", t.x - r * 0.75, t.y + r * 0.47 + bob / 2);
+          } else if (kind === "splitter" || kind === "splitling") {
+            // Two blobs stuck together down a seam (a splitling is one, small and quick).
+            if (kind === "splitter") {
+              blob(t.x - r * 0.3, t.y + bob / 3, r * 0.55, tint, 10);
+              blob(t.x + r * 0.3, t.y - bob / 3, r * 0.55, tint, 10);
+              ctx.strokeStyle = "#ffffff";
+              ctx.setLineDash([16, 14]);
+              ctx.lineWidth = 8;
+              ctx.beginPath();
+              ctx.moveTo(t.x, t.y - r * 0.55);
+              ctx.lineTo(t.x, t.y + r * 0.55);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            } else blob(t.x, t.y + bob / 2, r * 0.6, tint, 8);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(t.x - r * 0.25, t.y - r * 0.2, r * 0.14, r * 0.14);
+            ctx.fillRect(t.x + r * 0.11, t.y - r * 0.2, r * 0.14, r * 0.14);
+          } else if (kind === "mum") {
+            // Cardigan, a handbag, curls.
+            ctx.fillStyle = "#d98cb3";
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 12;
+            ctx.beginPath();
+            ctx.roundRect(t.x - r * 0.6, t.y - r * 0.3, r * 1.2, r * 1.1, r * 0.35);
+            ctx.fill();
+            ctx.stroke();
+            blob(t.x, t.y - r * 0.55, r * 0.38, "#f2d2bd", 10);
+            for (let k = 0; k < 5; k++) blob(t.x + (k - 2) * r * 0.17, t.y - r * 0.88 + (k % 2) * r * 0.06, r * 0.14, "#c8c8d0", 5);
+            ctx.strokeStyle = "#6b2a4a";
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.arc(t.x + r * 0.75, t.y + r * 0.05, r * 0.18, Math.PI, 0);
+            ctx.stroke();
+            shape2(ctx, "#8a2a5a", ink, () => ctx.roundRect(t.x + r * 0.5, t.y + r * 0.05, r * 0.5, r * 0.38, 10));
+          } else if (kind === "flyer") {
             // Wings, a body, and its shadow on the ground well off to one side: it is up high.
             ctx.fillStyle = "rgba(0,0,0,0.25)";
             ctx.beginPath();
@@ -1669,7 +2054,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.fillStyle = "#3a0d12";
             ctx.fillRect(t.x - r * 0.3, t.y - r * 0.45 + bob / 3, r * 0.6, r * 0.14);
           }
-          if (t.health !== undefined && t.health < 1000 && kind !== "boss") {
+          if (labelOf(t)) drawNemesis(t, frame);
+          if (t.health !== undefined && t.health < 1000 && kind !== "boss" && t.mark !== "under") {
             const w = Math.max(160, t.r * 1.8);
             ctx.fillStyle = "rgba(0,0,0,0.55)";
             ctx.fillRect(t.x - w / 2, t.y - t.r - 110, w, 32);
@@ -1745,6 +2131,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
         }
       }
+      weatherOver(view, frame);
       sayWords();
       ctx.globalAlpha = 1;
 

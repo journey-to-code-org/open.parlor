@@ -11,7 +11,7 @@
 // in the picture; `pick` and `project` turn a spot of the canvas into a spot of the field and back,
 // which is all the table needs to know about it.
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
-import { siegeGround } from "./tower/ground";
+import { labelOf, siegeGround } from "./tower/ground";
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -673,6 +673,25 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
     const scope = put(head, drum(0.022, 0.022, 0.12, dark, 10), 0.03, 0.07, 0);
     scope.rotation.z = Math.PI / 2;
     put(head, ball(0.018, lit("#64f0ff")), 0.095, 0.07, 0);
+  } else if (kind === "bait") {
+    // Wild's bait: a fat wedge of cheese on a plate, and a pink sign on a post that says FREE.
+    put(g, drum(0.2, 0.2, 0.025, paint("#e9edf2", 0.4), 20), 0, 0.14, 0);
+    const cheese = paint("#ffd166", 0.6);
+    const wedge = put(g, solid(new CylinderGeometry(0.17, 0.17, 0.12 + level * 0.02, 3, 1, false, 0, Math.PI * 0.6), cheese), 0, 0.21 + level * 0.01, 0);
+    wedge.rotation.y = 0.4;
+    for (let i = 0; i < 2 + level; i++) put(g, orb(0.025, paint("#e0a93a", 0.7)), Math.cos(i * 1.7) * 0.08, 0.27, Math.sin(i * 1.7) * 0.08 + 0.02);
+    put(g, drum(0.012, 0.012, 0.3, wood, 6), 0.14, 0.27, -0.12);
+    const sign = put(g, box(0.16, 0.08, 0.015, paint("#ff8ad8", 0.5)), 0.14, 0.42, -0.12);
+    sign.rotation.y = -0.4;
+  } else if (kind === "wall") {
+    // Wild's wall: stone blocks, a course higher each level.
+    const stone = [paint("#8b8f99", 0.9), paint("#9da2ab", 0.9)];
+    for (let k = 0; k < level + 1; k++) {
+      for (let b = 0; b < 3; b++) {
+        const block = put(g, box(0.13, 0.07, 0.14, stone[(k + b) % 2]!), (b - 1) * 0.14 + (k % 2) * 0.05, 0.16 + k * 0.075, 0);
+        block.rotation.y = (b - 1) * 0.05;
+      }
+    }
   } else {
     // A dart turret on three legs: green, one barrel, two from the second level, a rack of darts at the third.
     tripod(0.16, 0.32, paint("#2f5e2a", 0.6, 0.2));
@@ -693,7 +712,22 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
   return { group: g, head };
 }
 
-interface Creep { group: Group; body: Object3D; wings: Object3D[]; skin: MeshStandardMaterial; kind: string; last: [number, number]; turn: number; slowed: boolean }
+interface Creep {
+  group: Group;
+  body: Object3D;
+  wings: Object3D[];
+  skin: MeshStandardMaterial;
+  kind: string;
+  last: [number, number];
+  turn: number;
+  slowed: boolean;
+  /** Wild's nemesis: how many hats it has on, and its name over it. */
+  hats?: number;
+  tag?: Sprite;
+  /** Wild's saboteur underground: the mound it shows instead. */
+  mound?: Object3D;
+  under?: boolean;
+}
 
 function creepModel(kind: string, colour: string, r: number): Creep {
   // After the creep sheet: each its own shape at its own size, in the game's colours.
@@ -786,6 +820,64 @@ function creepModel(kind: string, colour: string, r: number): Creep {
       // Eyes on the ones at the front: who looks back doesn't show.
       if (i < 3) for (const side of [-1, 1]) put(body, orb(size * 0.22, white), x + size * 0.8, y + size * 0.2, z + side * size * 0.35);
     });
+  } else if (kind === "saboteur") {
+    // A miner: brown overalls, a yellow helmet with a lamp, a shovel over the shoulder.
+    put(body, orb(0.55, skin, 1, 1.15, 1), 0, 0.95, 0);
+    put(body, orb(0.38, flesh), 0.1, 1.8, 0);
+    eyes(0.4, 1.83, 0.15, 0.07);
+    put(body, solid(new SphereGeometry(0.43, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), paint("#ffd166", 0.5)), 0.1, 1.88, 0);
+    put(body, orb(0.1, lit("#fff6c4")), 0.5, 2.05, 0);
+    const handle = put(body, drum(0.035, 0.035, 1.8, wood3(), 6), -0.1, 1.35, 0.55);
+    handle.rotation.x = 0.5;
+    put(body, box(0.35, 0.06, 0.3, steel), -0.1, 2.15, 0.95).rotation.x = 0.5;
+    feet(0.28, 0.24);
+  } else if (kind === "healer") {
+    // A lime robe, a halo, a white cross.
+    put(body, spike(0.62, 1.6, skin, 12), 0, 0.85, 0);
+    put(body, orb(0.36, flesh), 0, 1.9, 0);
+    eyes(0.32, 1.93, 0.13, 0.07);
+    const halo = put(body, solid(new TorusGeometry(0.32, 0.05, 6, 20), lit("#ffe98a"), false), 0, 2.45, 0);
+    halo.rotation.x = Math.PI / 2;
+    put(body, box(0.08, 0.45, 0.12, white), 0.5, 1.0, 0);
+    put(body, box(0.08, 0.12, 0.42, white), 0.5, 1.1, 0);
+  } else if (kind === "bridger") {
+    // An orange hard hat, and a plank across the back.
+    put(body, orb(0.58, skin, 1, 1.15, 1), 0, 0.95, 0);
+    put(body, orb(0.4, flesh), 0.1, 1.82, 0);
+    eyes(0.42, 1.85, 0.15, 0.07);
+    put(body, solid(new SphereGeometry(0.45, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), paint("#ffb000", 0.4)), 0.1, 1.92, 0);
+    const plank = put(body, box(0.25, 0.12, 2.6, paint("#b07a3c", 0.9)), -0.55, 1.3, 0);
+    plank.rotation.x = 0.35;
+    feet(0.3, 0.24);
+  } else if (kind === "gremlin") {
+    // Big ears, yellow eyes, and a sack of gold over its shoulder.
+    put(body, orb(0.6, skin, 1, 0.95, 1), 0, 0.75, 0);
+    eyes(0.48, 0.95, 0.22, 0.1, paint("#ffe066", 0.4));
+    for (const side of [-1, 1]) {
+      const ear = put(body, spike(0.2, 0.9, skin, 6), 0, 1.15, side * 0.65);
+      ear.rotation.x = side * 1.1;
+    }
+    put(body, orb(0.42, paint("#c9a15a", 0.9)), -0.6, 1.05, 0.2);
+    put(body, orb(0.12, paint("#f2c14e", 0.35, 0.6)), -0.55, 1.42, 0.2);
+    feet(0.28, 0.22);
+  } else if (kind === "splitter" || kind === "splitling") {
+    // Two violet blobs stuck together (a splitling is one, small).
+    const halves = kind === "splitter" ? [-0.42, 0.42] : [0];
+    for (const z of halves) {
+      put(body, orb(0.6, skin, 1, 0.9, 1), 0, 0.6, z);
+      for (const side of [-1, 1]) put(body, orb(0.1, white), 0.5, 0.8, z + side * 0.18);
+    }
+    if (kind === "splitter") put(body, box(0.05, 1.0, 0.05, white), 0.45, 0.6, 0);
+  } else if (kind === "mum") {
+    // A pink cardigan, grey curls, and a handbag.
+    put(body, orb(0.7, paint("#d98cb3", 0.9), 1, 1.2, 1), 0, 1.0, 0);
+    put(body, orb(0.42, flesh), 0.05, 2.0, 0);
+    eyes(0.4, 2.05, 0.15, 0.07);
+    for (let k = 0; k < 6; k++) put(body, orb(0.16, paint("#c8c8d0", 0.9)), -0.1 + Math.cos(k) * 0.15, 2.35, Math.sin(k * 1.3) * 0.3);
+    put(body, box(0.35, 0.3, 0.15, paint("#8a2a5a", 0.5)), 0.2, 0.9, 0.85);
+    const strap = put(body, solid(new TorusGeometry(0.15, 0.025, 6, 12, Math.PI), paint("#6b2a4a", 0.5)), 0.2, 1.05, 0.85);
+    strap.rotation.y = Math.PI / 2;
+    feet(0.35, 0.26);
   } else {
     // A grunt: red tunic, red helmet, a spear held up beside it.
     put(body, orb(0.62, skin, 1, 1.2, 1), 0, 0.95, 0);
@@ -811,6 +903,49 @@ function creepModel(kind: string, colour: string, r: number): Creep {
 /** Wood for hafts and shafts. */
 const wood3 = () => paint("#8a5a2c", 0.8);
 
+/** Ryan (Wild): stout, gold-armoured, bearded and crowned, a red cape, and a hammer he brings down. */
+function ryanModel(r: number) {
+  const g = new Group();
+  const body = new Group();
+  g.add(body);
+  const gold = paint("#ffd166", 0.35, 0.6);
+  const flesh = paint("#f2c9a0", 0.7);
+  const dark = paint("#1b1e26", 0.8);
+  put(body, orb(0.7, gold, 1, 1.15, 1), 0, 1.05, 0);
+  put(body, box(0.14, 1.5, 1.5, paint("#8a1f2c", 0.8)), -0.6, 1.0, 0);
+  put(body, orb(0.42, flesh), 0.05, 2.05, 0);
+  put(body, orb(0.33, paint("#8a4a22", 0.9), 1, 1.1, 1), 0.22, 1.82, 0);
+  for (const side of [-1, 1]) put(body, orb(0.07, dark), 0.4, 2.15, side * 0.15);
+  for (let k = 0; k < 5; k++) put(body, spike(0.08, 0.28, gold, 4), 0.05 + Math.cos((k * Math.PI * 2) / 5) * 0.28, 2.5, Math.sin((k * Math.PI * 2) / 5) * 0.28);
+  const hammer = new Group();
+  put(hammer, drum(0.05, 0.05, 1.5, wood3(), 6), 0, 0.75, 0);
+  put(hammer, box(0.6, 0.35, 0.35, paint("#a9adb8", 0.35, 0.7)), 0, 1.5, 0);
+  hammer.name = "hammer";
+  put(body, hammer, 0.35, 1.0, 0.75);
+  for (const side of [-1, 1]) put(body, orb(0.28, dark, 1.3, 0.7, 1), 0, 0.2, side * 0.35);
+  g.scale.setScalar((r * K) / 0.9);
+  return { group: g, body, hammer, last: [NaN, NaN] as [number, number], turn: Math.PI / 2 };
+}
+
+/** A name on a card, as a sprite over a creep (the nemesis). */
+function nameTag(text: string): Sprite {
+  const w = 512;
+  const h = 128;
+  const map = canvasTexture(w, h, (g) => {
+    g.font = "800 72px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineWidth = 14;
+    g.strokeStyle = "rgba(0,0,0,0.8)";
+    g.strokeText(text, w / 2, h / 2);
+    g.fillStyle = "#ff8a8a";
+    g.fillText(text, w / 2, h / 2);
+  });
+  const s = new Sprite(new SpriteMaterial({ map, transparent: true, depthWrite: false }));
+  s.renderOrder = 6;
+  return s;
+}
+
 function tree(n: () => number): Group {
   const g = new Group();
   const h = 0.5 + n() * 0.5;
@@ -824,6 +959,15 @@ function tree(n: () => number): Group {
   }
   g.rotation.y = n() * 6;
   return g;
+}
+
+/** Free a creep's model, and its name tag if it has one (a sprite, which `scrapModel` doesn't see). */
+function dropCreep(c: Creep) {
+  if (c.tag) {
+    c.tag.material.map?.dispose();
+    c.tag.material.dispose();
+  }
+  scrapModel(c.group);
 }
 
 function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World {
@@ -853,6 +997,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   const live = new Group();
   scene.add(live);
   let shaking = 0;
+  let ryan: ReturnType<typeof ryanModel> | null = null;
+  const fogged = new Fog("#c8d2dc", 11, 26);
 
   // Where the player is pointing: a frame round the square, and the reach of what stands or would stand there.
   const frameBars = new Group();
@@ -888,11 +1034,21 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       }
       g.globalAlpha = 1;
       const scaled = (pts: [number, number][]) => pts.map(([x, y]) => [x * s, y * s] as [number, number]);
+      const zones = (build as { zones?: number[] }).zones;
+      const lanes = (build as { lanes?: number[] }).lanes;
       for (let c = 0; c < build.cols * build.rows; c++) {
         if (closed.has(c) || laid.has(c)) continue;
         tracePath(g, scaled(grid.corners(c, 8)));
         g.fillStyle = grid.hex ? "#58665f" : (c + Math.floor(c / build.cols)) % 2 ? "rgba(255,255,255,0.075)" : "rgba(0,0,0,0.06)";
         g.fill();
+        // Shared roads: whose side it is, in that seat's colour.
+        const owner = zones && lanes && zones[c]! >= 0 ? lanes.indexOf(zones[c]!) : -1;
+        if (owner >= 0) {
+          g.globalAlpha = 0.22;
+          g.fillStyle = seatColour(owner);
+          g.fill();
+          g.globalAlpha = 1;
+        }
         g.strokeStyle = grid.hex ? "#323d38" : "rgba(20,50,24,0.35)";
         g.lineWidth = grid.hex ? 5 : 2;
         g.stroke();
@@ -1040,9 +1196,12 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     shake: () => shaking,
     reset() {
       for (const t of towers.values()) scrapModel(t.group);
-      for (const c of creeps.values()) scrapModel(c.group);
+      for (const c of creeps.values()) dropCreep(c);
       towers.clear();
       creeps.clear();
+      if (ryan) scrapModel(ryan.group);
+      ryan = null;
+      scene.fog = null;
       shaking = 0;
     },
     hear(events) {
@@ -1115,21 +1274,77 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           case "laid":
             fx.burst(x, 0.05, z, 10, "#b99a6b", 0.03, 18, 0.04);
             break;
+          // Wild.
+          case "burrow":
+          case "surface":
+            fx.burst(x, 0.05, z, 14, "#8a6a44", 0.035, 22, 0.05);
+            fx.ring(x, 0.04, z, 0.06, 0.02, 14, "#a0703f");
+            break;
+          case "heal":
+            fx.ring(x, 0.05, z, 0.1, 0.025, 16, "#a6f05a");
+            fx.burst(x, 0.25, z, 5, "#d8ffb0", 0.02, 20, 0.03);
+            break;
+          case "steal":
+          case "pouch":
+            fx.burst(x, 0.25, z, e.kind === "pouch" ? 22 : 10, "#ffd166", 0.04, 26, 0.04);
+            break;
+          case "splitter":
+            fx.burst(x, 0.2, z, 16, "#9b6bff", 0.05, 22, 0.05);
+            break;
+          case "slam":
+            fx.ring(x, 0.04, z, 0.2, 0.06, 16, "#ffd166");
+            fx.burst(x, 0.05, z, 12, "#cdb48a", 0.04, 18, 0.05);
+            shaking = Math.max(shaking, 0.03);
+            break;
+          case "nemesis":
+            fx.ring(x, 0.05, z, 0.2, 0.05, 30, "#ff5a6e");
+            break;
+          case "nemesis-down":
+            fx.burst(x, 0.4, z, 50, "#ffd166", 0.08, 44, 0.06);
+            fx.ring(x, 0.05, z, 0.16, 0.07, 30, "#ffffff");
+            break;
+          case "quake":
+            shaking = Math.max(shaking, 0.2);
+            for (let k = 0; k < 8; k++) fx.burst(Math.random() * FW, 0.05, Math.random() * FH, 8, "#8a6a44", 0.04, 24, 0.05);
+            break;
+          case "rush":
+          case "cleared":
+          case "mutator":
+            fx.burst(FW / 2, 0.5, FH / 2, 40, "#ffd166", 0.08, 40, 0.05);
+            break;
         }
       }
     },
     show({ view, frame, pointer, still }) {
       const build = view.build;
       if (!build) return;
-      const key = `${build.cols}x${build.rows}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${gridOf(build).entries.join(",")}`;
+      const zones = (build as { zones?: number[] }).zones;
+      const key = `${build.cols}x${build.rows}:${bulwarkLook().roadBend}:${build.closed.join(",")}:${siegeGround(build).laid.join(",")}:${gridOf(build).entries.join(",")}:${zones?.join("") ?? ""}`;
       if (key !== landKey) {
         landKey = key;
         buildLand(build);
       }
       const seenTowers = new Set<number>();
       const seenCreeps = new Set<number>();
+      let sawRyan = false;
       for (const t of view.things) {
-        if (t.kind.startsWith("tower:")) {
+        if (t.kind === "hero:ryan") {
+          sawRyan = true;
+          if (!ryan) {
+            ryan = ryanModel(t.r);
+            live.add(ryan.group);
+          }
+          const dx = t.x - ryan.last[0];
+          const dy = t.y - ryan.last[1];
+          const moving = Number.isFinite(dx) && Math.hypot(dx, dy) > 0.5;
+          if (moving) ryan.turn = Math.atan2(dy, dx);
+          ryan.last = [t.x, t.y];
+          ryan.group.position.set(t.x * K, 0, t.y * K);
+          ryan.group.rotation.y = -ryan.turn;
+          const step = still || !moving ? 0 : Math.sin(frame / 6);
+          ryan.body.position.y = Math.abs(step) * 0.12;
+          ryan.hammer.rotation.z = t.mark === "slam" ? -1.3 : 0.4 + step * 0.1;
+        } else if (t.kind.startsWith("tower:")) {
           seenTowers.add(t.id);
           const kind = t.kind.slice(6);
           let tower = towers.get(t.id);
@@ -1142,6 +1357,18 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           }
           tower.group.position.set(t.x * K, 0, t.y * K);
           tower.head.rotation.y = -(((t.angle ?? 27000) / 18000) * Math.PI);
+          // Wild's combos: a ring of light round the plinth.
+          let combo = tower.group.getObjectByName("combo");
+          if (t.mark === "combo" && !combo) {
+            combo = solid(new TorusGeometry(0.29, 0.012, 6, 36), lit("#7df9ff"), false);
+            combo.name = "combo";
+            combo.rotation.x = Math.PI / 2;
+            put(tower.group, combo, 0, 0.13, 0);
+          }
+          if (combo) {
+            combo.visible = t.mark === "combo";
+            combo.scale.setScalar(still ? 1 : 1 + Math.sin(frame / 12 + t.id) * 0.04);
+          }
           const spin = tower.head.getObjectByName("spin");
           if (spin && !still) spin.rotation.y = frame / 30;
           const pulse = tower.head.getObjectByName("pulse");
@@ -1179,6 +1406,41 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             c.body.rotation.z = step * 0.06;
             c.wings.forEach((foot, i) => (foot.position.x = (i ? -1 : 1) * step * 0.22));
           }
+          // Underground (Wild's saboteur): a mound of earth on the move instead.
+          const under = t.mark === "under";
+          if (under !== !!c.under) {
+            c.under = under;
+            if (under && !c.mound) {
+              c.mound = solid(new SphereGeometry(0.8, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), paint("#5b4128", 0.95));
+              c.group.add(c.mound);
+            }
+            c.body.visible = !under;
+            if (c.mound) c.mound.visible = under;
+          }
+          if (under && c.mound) c.mound.scale.set(1, 0.6 + (still ? 0 : Math.abs(Math.sin(frame / 3 + t.id)) * 0.3), 1);
+          // The nemesis: a top hat for every time it got through, and its name.
+          const hats = labelOf(t) ? Math.max(1, Math.min(5, t.level ?? 1)) : 0;
+          if (hats !== (c.hats ?? 0)) {
+            for (const old of c.body.children.filter((o) => o.name === "hat")) scrap(old);
+            for (let k = 0; k < hats; k++) {
+              const hat = new Group();
+              hat.name = "hat";
+              put(hat, drum(0.42, 0.42, 0.06, paint("#1a1a22", 0.6), 16), 0, 0, 0);
+              put(hat, drum(0.28, 0.3, 0.5, paint("#1a1a22", 0.6), 16), 0, 0.28, 0);
+              put(hat, drum(0.305, 0.305, 0.1, paint("#ff5a6e", 0.6), 16), 0, 0.1, 0);
+              put(c.body, hat, 0.1, 2.5 + k * 0.6, 0).rotation.z = (k % 2 ? 1 : -1) * 0.12;
+            }
+            c.hats = hats;
+          }
+          if (labelOf(t) && !c.tag) {
+            c.tag = nameTag(labelOf(t)!);
+            c.group.add(c.tag);
+          }
+          if (c.tag) {
+            const s = c.group.scale.x || 1;
+            c.tag.position.set(0, 3.2 + hats * 0.6, 0);
+            c.tag.scale.set(0.9 / s, 0.225 / s, 1);
+          }
           const slowed = t.mark === "slowed";
           if (slowed !== c.slowed) {
             c.slowed = slowed;
@@ -1190,9 +1452,16 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       for (const [id, t] of towers) if (!seenTowers.has(id)) (scrapModel(t.group), towers.delete(id));
       for (const [id, c] of creeps)
         if (!seenCreeps.has(id)) {
-          scrapModel(c.group);
+          dropCreep(c);
           creeps.delete(id);
         }
+      if (!sawRyan && ryan) {
+        scrapModel(ryan.group);
+        ryan = null;
+      }
+      // Wild's fog: the far side of the field goes grey.
+      const fog = (build as { weather?: { key: string } }).weather?.key === "fog";
+      if (fog !== (scene.fog === fogged)) scene.fog = fog ? fogged : null;
       land.traverse((o) => {
         if (o.name === "cave-glow") ((o as Mesh).material as MeshBasicMaterial).opacity = still ? 0.35 : 0.3 + Math.sin(frame / 14 + o.id) * 0.12;
       });

@@ -3,6 +3,43 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## Wild, the daily run, ascension and playing together, on screen (needs games 0.1.51)
+
+The game half is in open.games (its DESIGN-CHANGES.md). This is what the parlor draws, plays and remembers.
+
+- **Both boards draw everything new.**
+  - **Creeps:** saboteurs (a miner with a lamp and shovel), healers (robe, halo, green cross), bridgers (hard hat, plank), gremlins (ears and a sack of gold), splitters (two blobs down a seam) and splitlings, and Ryan's mum (cardigan, curls, handbag).
+  - **Underground:** a saboteur is a mound of earth on the move, with dust.
+  - **The nemesis** wears a top hat for every time it got through, with its name over it.
+  - **Towers:** bait is a wedge of cheese with a FREE sign; a wall is courses of stone. Towers in a combo get a breathing ring of light under them.
+  - **Ryan:** gold armour, beard, a crown that has seen better days, a cape, and a hammer that comes down when he hits.
+- **Weather:**
+  - fog greys the flat board and hazes the far side of the 3-D one;
+  - a gold rush glints at the flat board's edges;
+  - mum tints it pink;
+  - an earthquake shakes both boards.
+- **Shared roads:** each seat's side is tinted in its colour on the ground, and yours more brightly on the flat board.
+- **Sounds**, made like the rest in `tower/sfx.ts` with no recordings: a crunch for digging, a chime for healing, coins and a cackle for stealing, a wet double pop for a split, a hammer thud, Ryan grumbling (a low voice in a few lumps, its vowel wandering), a rumble, a breath of fog, pouring coins, a doorbell (ding-dong) for mum, arpeggios for a mutator and a cleared level, a hanging question for the draft, a sting when the nemesis is back and a fifth when it's gone, a war horn for a raid. Each has its own cooldown and voice cap, like the others.
+- **The table:**
+  - a row to pick a mutator when one is on offer (each with what it does);
+  - badges for the wave's weather and every mutator in force;
+  - the next wave's weather on the Send button;
+  - Ryan in the shop (pick him, tap anywhere);
+  - shop keys 1 to 8.
+- **Rivals:** your own gold and lives in the rail, and a Raid button for each rival still standing (R raids whoever has most lives).
+- **Traitor:** a line saying whether you are the traitor. The traitor alone gets "Send runners" (R).
+- **Seat names:** words that name seats ("{0} raids {1}", the traitor's reveal) are written with names, through the room's `roomNamed`.
+- **The daily run:** a "Today's run" button on the setup screen and a "Daily (date)" preset, by this device's calendar. Posted to a house, runs of the same day land on the same leaderboard, because the rules (and so the board) include the day.
+- **Ascension:** the setup screen offers levels up to one past the highest cleared on this device (`tower/climb.ts`, remembered when a game says a level was cleared at wave 30). Call: kept per device, not per account, as best scores are.
+- **The engine's event `split` is called `splitter`**, because Skyfire already has a `split` with its own sound.
+
+### Not verified
+
+- **Checked in headless Chrome:** a Wild field set out with every new creep, tower, combo, the nemesis, Ryan, an offer and mutators, drawn by the real flat and 3-D boards, clear, in fog, and as shared roads with two seats: no errors.
+- **Not checked:** the new table controls (offer row, raid buttons, badges) are typechecked but not clicked in a browser. The sounds pass the sound tests with a fake context but nobody has listened to them.
+- **Builds before and after games 0.1.51.** Everything new in the view is read through `tower/ground.ts` (`wildBuild`, `labelOf`), and the daily run's rules are written in `tower/climb.ts` (a test checks they match the game's own), so the parlor builds and typechecks against the published 0.1.50 as well. With 0.1.50 none of it shows; with 0.1.51 all of it does. Raise the range and lockfile once 0.1.51 is out.
+
+
 ## Sounds made as they play, and the hex board (branch `feat/bulwark-hex`, for games 0.1.49)
 
 ### Sounds: no recordings any more
