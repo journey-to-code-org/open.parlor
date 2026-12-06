@@ -1036,8 +1036,38 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       const scaled = (pts: [number, number][]) => pts.map(([x, y]) => [x * s, y * s] as [number, number]);
       const zones = (build as { zones?: number[] }).zones;
       const lanes = (build as { lanes?: number[] }).lanes;
+      // The road's own hexes (see the flat board's ground): filled, the painted road over them, and the
+      // hexes that can be built on laid last, so paint that swings wide at a bend never covers one.
+      const roadCells = new Set<number>();
+      for (const r of build.roads ?? [build.road]) for (const [x, y] of r) {
+        const c = grid.cellAt(x, y);
+        if (c >= 0) roadCells.add(c);
+      }
+      const ink = grid.hex
+        ? { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.45)", stone: "#5c5348", grass: "#2f6a33" }
+        : { shoulder: "#4d3c27", dirt: "#b99a6b", crown: "#c9ac7c", rut: "rgba(77,60,39,0.45)", stone: "#6e5a40", grass: "#2f6a33" };
+      const road = () =>
+        paintRoads(
+          g,
+          grid.roads.map((r) => r.map(([x, y]) => [x * s, y * s] as [number, number])),
+          px,
+          bulwarkLook().roadBend,
+          ink,
+          (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= th }),
+        );
+      if (grid.hex) {
+        for (const c of roadCells) {
+          tracePath(g, scaled(grid.corners(c, -6)));
+          g.fillStyle = ink.shoulder;
+          g.fill();
+          tracePath(g, scaled(grid.corners(c, 26)));
+          g.fillStyle = ink.dirt;
+          g.fill();
+        }
+        road();
+      }
       for (let c = 0; c < build.cols * build.rows; c++) {
-        if (closed.has(c) || laid.has(c)) continue;
+        if (closed.has(c) || laid.has(c) || (grid.hex && roadCells.has(c))) continue;
         tracePath(g, scaled(grid.corners(c, 8)));
         g.fillStyle = grid.hex ? "#58665f" : (c + Math.floor(c / build.cols)) % 2 ? "rgba(255,255,255,0.075)" : "rgba(0,0,0,0.06)";
         g.fill();
@@ -1058,18 +1088,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           g.fill();
         }
       }
-      // Layer by layer, so junctions and branches run together (see paintRoads).
-      paintRoads(
-        g,
-        grid.roads.map((road) => road.map(([x, y]) => [x * s, y * s] as [number, number])),
-        px,
-        bulwarkLook().roadBend,
-        // Cobbles on hexes; the dirt road it always had on the Original's squares.
-        grid.hex
-          ? { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.45)", stone: "#5c5348", grass: "#2f6a33" }
-          : { shoulder: "#4d3c27", dirt: "#b99a6b", crown: "#c9ac7c", rut: "rgba(77,60,39,0.45)", stone: "#6e5a40", grass: "#2f6a33" },
-        (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= th }),
-      );
+      // The Original's squares: the road over them, as it always was.
+      if (!grid.hex) road();
       // Road the waves laid (Tower of Ryan's Siege): packed dirt, a cell at a time.
       for (const c of laid) {
         tracePath(g, scaled(grid.corners(c, 10)));

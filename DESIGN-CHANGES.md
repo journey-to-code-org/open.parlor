@@ -3,6 +3,15 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## The road is its hexes (a fix)
+
+Reported: "I'm able to build on some road nodes." In Classic the game never lets a tower onto a road hex, so this was the drawing, not the rules. The road was painted as one wide smooth ribbon through the hex middles. On a slant and at a tight bend it swung across the corners of hexes beside it: in 30 maps, about two hexes a map that can be built on were a quarter to two fifths painted as road (the worst 42%), and some road hexes' own corners were left bare. From the board you couldn't tell which hexes were road.
+
+- **Now, on hexes, the road is exactly its hexes**, on the flat board and the 3-D one alike. Every road hex is filled with cobbles first, the painted road goes over them for its look (crown and ruts), and the hexes that can be built on are laid last, whole, over any paint that swung wide. So a stone hex is always a hex you can build on, and a cobbled one never is in Classic.
+- **The Original's squares** are drawn as they always were.
+- **Siege and Wild** still allow towers on road hexes by design, wherever every way in keeps a way to the gate. They now look like road, as they are.
+
+
 ## Wild, the daily run, ascension and playing together, on screen (needs games 0.1.51)
 
 The game half is in open.games (its DESIGN-CHANGES.md). This is what the parlor draws, plays and remembers.

@@ -374,8 +374,15 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     }
     const closed = new Set(build.closed);
     const laid = new Set(siegeGround(build).laid);
+    // The road's own hexes: where the waves walk, whatever the paint does at a bend.
+    const roadCells = new Set<number>();
+    for (const r of build.roads ?? [build.road]) for (const [x, y] of r) {
+      const c = grid.cellAt(x, y);
+      if (c >= 0) roadCells.add(c);
+    }
+    const tiles = () => {
     for (let cell = 0; cell < build.cols * build.rows; cell++) {
-      if (closed.has(cell) || laid.has(cell)) continue;
+      if (closed.has(cell) || laid.has(cell) || (grid.hex && roadCells.has(cell))) continue;
       if (grid.hex) {
         // A stone hex to build on: a dark edge, a lit face, a little worn.
         tracePath(g, grid.corners(cell, 10));
@@ -408,13 +415,31 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         g.fillRect(x, y, build.cell - 24, build.cell - 24);
       }
     }
+    };
     // Cobbles on hexes; the dirt road it always had on the Original's squares.
     const ink = grid.hex
       ? { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.5)", stone: "#5c5348", grass: "#2f6a38" }
       : { shoulder: "#5b4a33", dirt: "#cdb48a", crown: "#e4d2ae", rut: "rgba(91,74,51,0.5)", stone: "#6e5a40", grass: "#2f6a38" };
     // Every road, the lanes of a split too, layer by layer so junctions and branches run together.
     // A road that starts inside the field leaves another; one that doesn't run out past the bottom joins another.
-    paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
+    if (grid.hex) {
+      // On hexes the road is its hexes, exactly: each filled with cobbles, the painted road over them
+      // for its look, and the hexes that can be built on laid last, so paint that swings wide at a
+      // bend never makes one of them look like road.
+      for (const cell of roadCells) {
+        tracePath(g, grid.corners(cell, -6));
+        g.fillStyle = ink.shoulder;
+        g.fill();
+        tracePath(g, grid.corners(cell, 26));
+        g.fillStyle = ink.dirt;
+        g.fill();
+      }
+      paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
+      tiles();
+    } else {
+      tiles();
+      paintRoads(g, grid.roads, build.cell, bulwarkLook().roadBend, ink, (r) => ({ start: r[0]![1] >= 0, end: r[r.length - 1]![1] <= FH }));
+    }
     // Road the waves laid (Tower of Ryan's Siege): packed dirt, a hex at a time.
     for (const cell of laid) {
       tracePath(g, grid.corners(cell, 14));
