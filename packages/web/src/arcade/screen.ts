@@ -7,7 +7,7 @@ import { labelOf, siegeGround } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
-import { paintCaveMouth, paintLaidRoad, paintRoads } from "./road";
+import { paintCaveMouth, paintKerbs, paintLaidRoad, paintLane, paintRoads, wallAngle } from "./road";
 import { arcadeAudio, blip, crash, notes, loadSamples, sample } from "./sounds";
 import { BOSS_ART, DROP_ART, STORM_SOUNDS, bossPicture, hazardArt, type StormSound } from "./storm/assets";
 import { createTowerSfx } from "./tower/sfx";
@@ -444,7 +444,20 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     }
     // Road the waves laid (Tower of Ryan's Siege and Wild): new road, joined on to the old.
     if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid);
-    else
+    if (grid.hex) {
+      // Kerbs where road meets ground, on the hexes' own edges; then the lanes on from the first hex
+      // up to its cave and from the last down to the gate, kerbed too.
+      paintKerbs(g, roadCells, (c) => roadCells.has(c) || laid.has(c), grid, () => false);
+      const half = build.cell * 0.34;
+      for (const e of grid.entries) {
+        const [x, y] = grid.centre(e);
+        paintLane(g, [x, -60], [x, y], half, ink);
+      }
+      if (grid.exit >= 0) {
+        const [x, y] = grid.centre(grid.exit);
+        paintLane(g, [x, y], [x, FH + 60], half, ink);
+      }
+    } else if (!grid.hex)
       for (const cell of laid) {
         tracePath(g, grid.corners(cell, 14));
         g.fillStyle = "#5b4a33";
@@ -1470,6 +1483,18 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
+      // Which way each wall runs (Tower of Ryan's Wild): along the road beside it, or across the road under it.
+      const walled = view.build && view.things.some((t) => t.kind === "tower:wall") ? view.build : null;
+      const wallGrid = walled ? gridOf(walled) : null;
+      const wallRoad = new Set<number>();
+      if (walled && wallGrid) {
+        for (const r of walled.roads ?? [walled.road]) for (const [x, y] of r) {
+          const c = wallGrid.cellAt(x, y);
+          if (c >= 0) wallRoad.add(c);
+        }
+        for (const c of siegeGround(walled).laid) wallRoad.add(c);
+      }
+      const wallTurn = (t: { x: number; y: number }) => (wallGrid?.hex ? wallAngle(wallGrid.cellAt(t.x, t.y), (c) => wallRoad.has(c), wallGrid) : 0);
       for (const t of view.things) {
         const colour = toneOf(t.tone);
         if (t.kind === "bullet") {
@@ -1789,12 +1814,17 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.textBaseline = "middle";
             ctx.fillText("FREE", 115, -219);
           } else if (kind === "wall") {
-            // Stone blocks, a course higher each level.
-            for (let k = 0; k < level + 1; k++) {
-              const y = 90 - k * 80;
-              const off = k % 2 ? 50 : 0;
-              for (let b = 0; b < 3; b++) shape(k % 2 ? "#8b8f99" : "#9da2ab", () => ctx.roundRect(-170 + off + b * 105 - (off ? 50 : 0), y - 70, 100, 72, 10), 9);
+            // Seen from above: a run of stone blocks, turned to run along the road beside it (or across
+            // the road it stands on), a row thicker at level 2 and a coping at level 3.
+            ctx.rotate(wallTurn(t));
+            ctx.fillStyle = "rgba(0,0,0,0.28)";
+            ctx.fillRect(-215, -50, 440, 130 + (level > 1 ? 70 : 0));
+            for (let row = 0; row < (level > 1 ? 2 : 1); row++) {
+              const y = -55 + row * 75;
+              const off = row % 2 ? 45 : 0;
+              for (let b = 0; b < 4; b++) shape(row % 2 ? "#8b8f99" : "#9da2ab", () => ctx.roundRect(-215 + off + b * 100 - (off ? 45 : 0), y, 94, 70, 10), 9);
             }
+            if (level === 3) shape("#c4c8d0", () => ctx.roundRect(-205, -75, 410, 40, 12), 8);
           } else if (kind === "frost") {
             // A crystal spire: a tall shard, more round it each level, and a cold glow.
             ctx.drawImage(stamp(colour, false), -230, -230, 460, 460);

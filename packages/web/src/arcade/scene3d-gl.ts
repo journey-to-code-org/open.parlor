@@ -75,7 +75,7 @@ import { BOSS_ART, DROP_ART, PLACE_ART, bossPicture, hazardArt, type BossArt } f
 import { paintBulletGlow, paintDropping } from "./storm/dropping";
 import { stormLook } from "./storm/mode";
 import { CANYON, PLACES, placeFlash, placeTurn, stormNextPlace, stormPlace, type StormPlace } from "./storm/place";
-import { paintLaidRoad, paintRoads } from "./road";
+import { paintKerbs, paintLaidRoad, paintLane, paintRoads, wallAngle } from "./road";
 import { toneOf } from "./screen";
 
 const K = 0.001;
@@ -684,12 +684,13 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
     const sign = put(g, box(0.16, 0.08, 0.015, paint("#ff8ad8", 0.5)), 0.14, 0.42, -0.12);
     sign.rotation.y = -0.4;
   } else if (kind === "wall") {
-    // Wild's wall: stone blocks, a course higher each level.
+    // Wild's wall: stone blocks along x, a course higher each level, in the head so it turns to run
+    // along the road beside it (or across the road it stands on).
     const stone = [paint("#8b8f99", 0.9), paint("#9da2ab", 0.9)];
     for (let k = 0; k < level + 1; k++) {
-      for (let b = 0; b < 3; b++) {
-        const block = put(g, box(0.13, 0.07, 0.14, stone[(k + b) % 2]!), (b - 1) * 0.14 + (k % 2) * 0.05, 0.16 + k * 0.075, 0);
-        block.rotation.y = (b - 1) * 0.05;
+      for (let b = 0; b < 4; b++) {
+        const block = put(head, box(0.11, 0.07, 0.12, stone[(k + b) % 2]!), (b - 1.5) * 0.115 + (k % 2 ? 0.03 : -0.03), 0.16 + k * 0.075, 0);
+        block.rotation.y = ((b * 7 + k * 3) % 5 - 2) * 0.02;
       }
     }
   } else {
@@ -1123,6 +1124,19 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       if (!grid.hex) road();
       // Road the waves laid (Tower of Ryan's Siege and Wild): new road joined on to the old (see road.ts).
       if (grid.hex && laid.size) paintLaidRoad(g, [...laid], (c) => roadCells.has(c), grid, s);
+      if (grid.hex) {
+        // Kerbs where road meets ground, and the lanes on to the caves and the gate (see road.ts).
+        paintKerbs(g, roadCells, (c) => roadCells.has(c) || laid.has(c), grid, () => false, s);
+        const half = build.cell * 0.34;
+        for (const e of grid.entries) {
+          const [x, y] = grid.centre(e);
+          paintLane(g, [x, -60], [x, y], half, ink, s);
+        }
+        if (grid.exit >= 0) {
+          const [x, y] = grid.centre(grid.exit);
+          paintLane(g, [x, y], [x, FH / K + 60], half, ink, s);
+        }
+      }
       else for (const c of laid) {
         tracePath(g, scaled(grid.corners(c, 10)));
         g.fillStyle = "#4d3c27";
@@ -1180,17 +1194,23 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     const crag = paint("#70747e", 0.95);
     const timber = paint("#8a5a2c", 0.8);
     const doors = grid.entries.length ? grid.entries.map((e) => [grid.centre(e)[0], grid.centre(e)[1] - build.cell] as const) : [build.road[0]!];
+    // The lane over the grass to each cave, painted as the board paints the lanes on it (paintLane),
+    // so the two meet without a seam: the same width, crown, ruts and kerbs.
+    const laneHalf = build.cell * 0.34;
     const lane = grid.hex
-      ? canvasTexture(64, 128, (g) => {
-          g.fillStyle = "#4a4038";
-          g.fillRect(0, 0, 64, 128);
-          g.fillStyle = "#8f8576";
-          g.fillRect(8, 0, 48, 128);
-          g.fillStyle = "#a89d8c";
-          g.fillRect(22, 0, 20, 128);
-          g.fillStyle = "rgba(60,52,44,0.5)";
-          g.fillRect(17, 0, 3, 128);
-          g.fillRect(44, 0, 3, 128);
+      ? canvasTexture(Math.round(laneHalf * 2.4 * (128 / build.cell)), 256, (g) => {
+          const k = 128 / build.cell;
+          const w = laneHalf * 2.4 * k;
+          g.fillStyle = "#2f6a33";
+          g.fillRect(0, 0, w, 256);
+          paintLane(
+            g,
+            [w / 2 / k, -10],
+            [w / 2 / k, 256 / k + 10],
+            laneHalf,
+            { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.45)", stone: "#5c5348", grass: "#2f6a33" },
+            k,
+          );
         })
       : null;
     for (const [sx, sy] of doors) {
@@ -1198,7 +1218,9 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       if (lane) {
         // The road from the edge of the board up to the mouth.
         const long = -mouthZ + 0.05;
-        const path = new Mesh(new PlaneGeometry(cell * 0.9, long).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: lane, roughness: 1 }));
+        lane.wrapT = RepeatWrapping;
+        lane.repeat.set(1, long / ((256 * build.cell * K) / 128));
+        const path = new Mesh(new PlaneGeometry(laneHalf * K * 2.4, long).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: lane, roughness: 1 }));
         path.receiveShadow = true;
         put(land, path, sx * K, 0.003, mouthZ + long / 2 - 0.02);
       }
@@ -1218,7 +1240,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       put(mouth, tunnel, 0, 0, -0.33);
       put(mouth, new Mesh(new CircleGeometry(0.4, 20, 0, Math.PI), lit("#0b0712")), 0, 0, -0.67);
       if (lane) {
-        const floor = new Mesh(new PlaneGeometry(cell * 0.9, 0.7).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: lane, color: "#6a6070" }));
+        const floor = new Mesh(new PlaneGeometry(laneHalf * K * 2.4, 0.7).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: lane, color: "#6a6070" }));
         put(mouth, floor, 0, 0.004, -0.33);
       }
       const glowMouth = new Mesh(new CircleGeometry(0.34, 20, 0, Math.PI), new MeshBasicMaterial({ color: "#8a4dff", transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
@@ -1454,6 +1476,18 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       const seenTowers = new Set<number>();
       const seenCreeps = new Set<number>();
       let sawRyan = false;
+      // Which way each wall runs: along the road beside it, or across the road under it.
+      const walls = view.things.some((t) => t.kind === "tower:wall");
+      const wallGrid = walls ? gridOf(build) : null;
+      const wallRoad = new Set<number>();
+      if (wallGrid) {
+        for (const r of build.roads ?? [build.road]) for (const [x, y] of r) {
+          const c = wallGrid.cellAt(x, y);
+          if (c >= 0) wallRoad.add(c);
+        }
+        for (const c of siegeGround(build).laid) wallRoad.add(c);
+      }
+      const wallTurn = (t: { x: number; y: number }) => (wallGrid?.hex ? wallAngle(wallGrid.cellAt(t.x, t.y), (c) => wallRoad.has(c), wallGrid) : 0);
       for (const t of view.things) {
         if (t.kind === "hero:ryan") {
           sawRyan = true;
@@ -1483,7 +1517,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             live.add(made.group);
           }
           tower.group.position.set(t.x * K, 0, t.y * K);
-          tower.head.rotation.y = -(((t.angle ?? 27000) / 18000) * Math.PI);
+          tower.head.rotation.y = kind === "wall" ? -wallTurn(t) : -(((t.angle ?? 27000) / 18000) * Math.PI);
           // Wild's combos: a ring of light round the plinth.
           let combo = tower.group.getObjectByName("combo");
           if (t.mark === "combo" && !combo) {

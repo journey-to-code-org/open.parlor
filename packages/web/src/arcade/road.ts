@@ -402,3 +402,130 @@ export function paintCaveMouth(g: CanvasRenderingContext2D, x: number, y: number
     g.fillText(label, lx, Y - u(110));
   }
 }
+
+/** What a kerb is drawn with: the stone's shadow, its top, and the joints between stones. */
+export interface KerbInk {
+  base: string;
+  top: string;
+  joint: string;
+}
+export const KERB: KerbInk = { base: "#3a3530", top: "#b7ada0", joint: "rgba(40,34,28,0.55)" };
+
+/** One kerb along a straight line, from (ax, ay) to (bx, by), in canvas units; `w` its width. */
+function kerbLine(g: CanvasRenderingContext2D, ax: number, ay: number, bx: number, by: number, w: number, ink: KerbInk) {
+  g.lineCap = "butt";
+  g.strokeStyle = ink.base;
+  g.lineWidth = w;
+  g.beginPath();
+  g.moveTo(ax, ay);
+  g.lineTo(bx, by);
+  g.stroke();
+  g.strokeStyle = ink.top;
+  g.lineWidth = w * 0.55;
+  g.stroke();
+  // Joints, a stone's length apart.
+  const len = Math.hypot(bx - ax, by - ay);
+  const stones = Math.max(1, Math.round(len / (w * 3)));
+  g.strokeStyle = ink.joint;
+  g.lineWidth = Math.max(1, w * 0.12);
+  for (let i = 1; i < stones; i++) {
+    const t = i / stones;
+    const x = ax + (bx - ax) * t;
+    const y = ay + (by - ay) * t;
+    const nx = -(by - ay) / len;
+    const ny = (bx - ax) / len;
+    g.beginPath();
+    g.moveTo(x - nx * w * 0.5, y - ny * w * 0.5);
+    g.lineTo(x + nx * w * 0.5, y + ny * w * 0.5);
+    g.stroke();
+  }
+  g.lineCap = "round";
+}
+
+/**
+ * Kerbs where road meets ground (Tower of Ryan's hexes): along every side of the hexes `cells` whose
+ * neighbour is not road (`isRoad`: road the waves laid counts), exactly on the hex's edge, so the road and the hexes to build on meet at a
+ * line, not a ragged gap. Sides off the board are left open (the road runs on to a cave or the gate)
+ * when `open` says so. `k` scales field units to the canvas.
+ */
+export function paintKerbs(g: CanvasRenderingContext2D, cells: Iterable<number>, isRoad: (cell: number) => boolean, grid: RoadGrid, open: (cell: number) => boolean, k = 1, ink: KerbInk = KERB): void {
+  const w = grid.radius * 0.16 * k;
+  for (const cell of cells) {
+    const pts = grid.corners(cell, 0).map(([x, y]) => [x * k, y * k] as const);
+    grid.across(cell).forEach((n, side) => {
+      if (n >= 0 ? isRoad(n) : open(cell)) return;
+      const [ax, ay] = pts[side]!;
+      const [bx, by] = pts[(side + 1) % pts.length]!;
+      kerbLine(g, ax, ay, bx, by, w, ink);
+    });
+  }
+}
+
+/**
+ * A straight lane of road between two points (a cave's mouth and the first hex of its road, or the
+ * last and the gate), paved like the hexes, with a crown, ruts, and a kerb down each side. `half`:
+ * half its width, in field units.
+ */
+export function paintLane(g: CanvasRenderingContext2D, from: readonly [number, number], to: readonly [number, number], half: number, ink: RoadInk, k = 1, kerb: KerbInk = KERB): void {
+  const [ax, ay] = [from[0] * k, from[1] * k];
+  const [bx, by] = [to[0] * k, to[1] * k];
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  const nx = (-(by - ay) / len) * half * k;
+  const ny = ((bx - ax) / len) * half * k;
+  g.beginPath();
+  g.moveTo(ax + nx, ay + ny);
+  g.lineTo(bx + nx, by + ny);
+  g.lineTo(bx - nx, by - ny);
+  g.lineTo(ax - nx, ay - ny);
+  g.closePath();
+  g.fillStyle = ink.dirt;
+  g.fill();
+  g.lineCap = "butt";
+  g.strokeStyle = ink.crown;
+  g.lineWidth = half * k * 0.9;
+  g.beginPath();
+  g.moveTo(ax, ay);
+  g.lineTo(bx, by);
+  g.stroke();
+  g.strokeStyle = ink.rut;
+  g.lineWidth = Math.max(1.5, half * k * 0.06);
+  for (const side of [-0.3, 0.3]) {
+    g.beginPath();
+    g.moveTo(ax + nx * side, ay + ny * side);
+    g.lineTo(bx + nx * side, by + ny * side);
+    g.stroke();
+  }
+  const w = half * 0.32 * k;
+  kerbLine(g, ax + nx, ay + ny, bx + nx, by + ny, w, kerb);
+  kerbLine(g, ax - nx, ay - ny, bx - nx, by - ny, w, kerb);
+}
+
+/**
+ * Which way a wall on `cell` runs, in radians (0: along +x): beside a road, parallel to the side it
+ * shares with the road (the first such side, going round from down-left, or along the most of them);
+ * on a road hex itself, across the way the road goes, as a barricade; with no road near, flat.
+ */
+export function wallAngle(cell: number, isRoad: (cell: number) => boolean, grid: RoadGrid): number {
+  const pts = grid.corners(cell, 0);
+  const sides = grid.across(cell);
+  const edge = (side: number) => {
+    const [ax, ay] = pts[side]!;
+    const [bx, by] = pts[(side + 1) % pts.length]!;
+    return Math.atan2(by - ay, bx - ax);
+  };
+  const roadSides = sides.map((n, i) => (n >= 0 && isRoad(n) ? i : -1)).filter((i) => i >= 0);
+  if (isRoad(cell)) {
+    // The way the road runs through: between its two roadmost sides, if it has two opposite, else
+    // towards the one there is. A barricade goes across that.
+    const [cx, cy] = grid.centre(cell);
+    const towards = roadSides.map((i) => {
+      const [nx, ny] = grid.centre(sides[i]!);
+      return Math.atan2(ny - cy, nx - cx);
+    });
+    if (!towards.length) return 0;
+    return towards[0]! + Math.PI / 2;
+  }
+  if (!roadSides.length) return 0;
+  // The side of the most road: where two or more road sides meet, the middle one of the run.
+  return edge(roadSides[Math.floor((roadSides.length - 1) / 2)]!);
+}

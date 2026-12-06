@@ -11,6 +11,21 @@ Reported: "I'm able to build on some road nodes." In Classic the game never lets
 - **The Original's squares** are drawn as they always were.
 - **Siege and Wild** still allow towers on road hexes by design, wherever every way in keeps a way to the gate. They now look like road, as they are.
 
+### Kerbs, lanes and walls that follow the road
+
+Asked for: a genuine transition between the hexes and the roads round them, including where the roads leave the caves, and walls turned to run along the roads.
+
+- **Kerbs** (`paintKerbs` in `road.ts`, both boards): a line of kerb stones on every side of a road hex whose neighbour is ground. It sits exactly on the hexes' shared edge, so a road hex and a hex to build on now meet at one line. Before, a ragged band of road paint and grass sat between them. There's no kerb between two road hexes, or between road and road the waves laid, so the road reads as one surface.
+- **Lanes off the board** (`paintLane`): from each way in's first hex up to its cave, and from the last hex down to the gate, a straight paved lane with the same crown, ruts and a kerb down each side.
+  - On the 3-D board, the stretch over the grass to each cave mouth is painted by the same function at the same width, so where it meets the board there is no seam.
+  - Earlier the grass stretch had its own plain texture, narrower than the road.
+- **Walls run with the road** (`wallAngle`):
+  - beside a road, a wall runs parallel to the side it shares with it (along the middle of them where it touches several);
+  - on a road hex (Siege and Wild), it runs across the road, as a barricade. Call: across, not along. A wall running along the road it blocks would look like a lane divider, not like the block it is.
+  - With no road near, it lies flat.
+  - The flat board's wall is now drawn from above: a run of blocks, a row thicker at level 2 and a coping at level 3, turned. The 3-D wall's blocks turn in its head; its hex plinth stays square to the grid.
+  - A test checks the three cases on a real field.
+
 ### Where roads meet the caves, and where they are laid or tunnelled
 
 Asked for: better graphics where the caves meet the roads, and where roads are built or tunnelled.
