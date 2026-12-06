@@ -435,7 +435,7 @@
     "bulwark": {
       "name": "Tower of Ryan",
       "emoji": "🏯",
-      "blurb": "A tower defence with no end: a new road every game, waves on a clock, and gold that grows if you can bear not to spend it. Hold the gate alone or with up to four.",
+      "blurb": "A tower defence with no end: new roads every game, waves on a clock, and gold that grows if you can bear not to spend it. Hold the gate alone or with up to four.",
       "solo": true
     },
     "chipstack": {
