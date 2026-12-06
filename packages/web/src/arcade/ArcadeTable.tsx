@@ -428,7 +428,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           const onRoad = roadPlacing(item);
           const cell = hover[1] * build.cols + hover[0];
           const fits = onRoad === "never" ? !build.closed.includes(cell) : onRoad === "also" || buildableOf(build as ArcadeBuild, gridOf(build as ArcadeBuild), "only").road.includes(cell);
-          pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!item.locked && fits && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])), building: item.key !== "ryan", onRoad };
+          pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!item.locked && fits && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])), building: item.key !== "ryan" && !item.locked, onRoad };
         }
         // Something picked to build and nothing chosen: the screens show where it may go, hover or not.
         else if (item && item.key !== "ryan" && !item.locked) pointer = { building: true, onRoad: roadPlacing(item) };
