@@ -885,7 +885,40 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                 </button>
               ))
             )}
+            {/* Powers, at the end of the shop (which wraps, so they never push the rail off a phone): a meteor is aimed with the next tap on the field (M); a blizzard goes off at once (B). */}
+            {!standing &&
+              build.powers?.map((p) => {
+                const wait = Math.ceil((p.wait[meSeat] ?? 0) / game.rate);
+                const aiming = pick === `power:${p.key}`;
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    className="arcade-btn item arcade-power"
+                    data-tone={p.tone}
+                    aria-pressed={aiming}
+                    disabled={wait > 0 || p.cost > myBank}
+                    title={`${p.hint} (${p.key === "meteor" ? "M" : "B"})`}
+                    onClick={() => {
+                      uiSound?.play("ui");
+                      if (!p.aimed) return controls.order?.("power", 0, 0, p.key);
+                      setChosen(null);
+                      setPick(aiming ? null : `power:${p.key}`);
+                    }}
+                  >
+                    <b>{aiming ? "Tap a hex" : p.label}</b>
+                    <small>{wait > 0 ? `${wait}s` : p.cost}</small>
+                  </button>
+                );
+              })}
           </div>
+        )}
+        {/* Wild's contract on this wave: a line of its own, so it never pushes the rail off a phone. */}
+        {build?.contract && !ending && (
+          <p className="arcade-tip arcade-contract-line" data-broken={build.contract.broken ? "" : undefined} title={build.contract.hint}>
+            <b>{build.contract.broken ? "✗ Contract broken:" : "📜 Contract:"}</b> {build.contract.label}. {build.contract.hint} Bounty {build.contract.reward}
+            {build.contract.inTicks !== undefined && !build.contract.broken ? `, ${Math.ceil(build.contract.inTicks / game.rate)}s left` : ""}.
+          </p>
         )}
         {/* What the thing picked does, and where it goes: on the page, not only in a tooltip, so it reads on a phone too. */}
         {build && !standing && !ending && pickedItem && (
@@ -937,40 +970,6 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                       <small>{build.raid}</small>
                     </button>
                   )}
-              {/* Powers: a meteor is aimed with the next tap on the field (M); a blizzard goes off at once (B). */}
-              {!ending &&
-                build.powers?.map((p) => {
-                  const wait = Math.ceil((p.wait[meSeat] ?? 0) / game.rate);
-                  const aiming = pick === `power:${p.key}`;
-                  return (
-                    <button
-                      key={p.key}
-                      type="button"
-                      className="arcade-btn arcade-power"
-                      data-tone={p.tone}
-                      aria-pressed={aiming}
-                      disabled={wait > 0 || p.cost > myBank}
-                      title={`${p.hint} (${p.key === "meteor" ? "M" : "B"})`}
-                      onClick={() => {
-                        uiSound?.play("ui");
-                        if (!p.aimed) return controls.order?.("power", 0, 0, p.key);
-                        setChosen(null);
-                        setPick(aiming ? null : `power:${p.key}`);
-                      }}
-                    >
-                      <b>{aiming ? "Tap a hex" : p.label}</b>
-                      <small>{wait > 0 ? `${wait}s` : p.cost}</small>
-                    </button>
-                  );
-                })}
-              {/* Wild's contract on this wave: its terms, the bounty, and whether it still holds. */}
-              {build.contract && (
-                <span className="arcade-badge arcade-contract" data-tone={build.contract.broken ? "grey" : "gold"} data-broken={build.contract.broken ? "" : undefined} title={build.contract.hint}>
-                  {build.contract.broken ? "✗ " : "📜 "}
-                  {build.contract.label} · {build.contract.reward}
-                  {build.contract.inTicks !== undefined && !build.contract.broken ? ` · ${Math.ceil(build.contract.inTicks / game.rate)}s` : ""}
-                </span>
-              )}
               {build.weather && (
                 <span className="arcade-badge" data-tone={build.weather.tone} title={build.weather.hint}>
                   {build.weather.label}
