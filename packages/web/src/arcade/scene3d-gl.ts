@@ -623,8 +623,6 @@ interface World {
   reset(): void;
   /** How hard the picture is shaking just now, in scene units. */
   shake(): number;
-  /** How far past the field's near edge to keep in the picture, in scene units (Tower of Ryan's road going on south). */
-  beyond?: number;
   /** The whole picture gone a colour for a moment (a flash of lightning, a blast): red, green, blue, and how much. */
   flash?(): readonly [number, number, number, number];
   /**
@@ -1465,7 +1463,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         put(land, mesh, FW / 2, -0.004, ((from + to) / 2) * K);
       };
       strip(-REACH_OUT + 200, 0);
-      // Past the gate the road goes on south, winding over the fields to a far town. One strip of
+      // Past the gate the road goes on south, out of the picture. One strip of
       // ground from the board's edge down, and the road on it the board's own road carried on: the
       // same line as it crosses the edge (so the two meet without a step), then easing into gentle
       // bends. The fences follow the very same line.
@@ -1478,7 +1476,8 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       const turnAt = F + 300;
       const lineX = (y: number) => bx + slope * (Math.min(y, turnAt) - by);
       const southX = (y: number) => lineX(y) + (y > turnAt ? 380 * Math.sin((y - turnAt) / 760) * Math.min(1, (y - turnAt) / 900) : 0);
-      const end = F + 4200;
+      // Only as far as the picture shows past the wall, and a little more.
+      const end = F + 1500;
       const way: [number, number][] = [[ax, ay]];
       for (let y = Math.max(ay + 60, F - 300); y <= end + 200; y += 90) way.push([southX(y), y]);
       const sh = Math.round((end - F) * s);
@@ -1510,20 +1509,6 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           rail.rotation.y = -Math.atan2(nz - pz2, nx - px2);
         }
       }
-      // The far town, at the road's end: houses with red roofs, and a spire.
-      const tx = southX(end) * K;
-      const walls = paint("#d8c8a8", 0.85);
-      const roof = paint("#9b4a3a", 0.8);
-      for (let i = 0; i < 9; i++) {
-        const hx = tx + (i % 2 ? -1 : 1) * (0.7 + n() * 1.6);
-        const hz = end * K - 0.6 - n() * 1.2;
-        const w = 0.22 + n() * 0.12;
-        put(land, box(w, 0.18, w * 0.8, walls), hx, 0.09, hz);
-        const r = put(land, spike(w * 0.8, 0.16, roof, 4), hx, 0.26, hz);
-        r.rotation.y = Math.PI / 4;
-      }
-      put(land, drum(0.05, 0.06, 0.5, walls, 8), tx - 0.4, 0.25, end * K - 0.9);
-      put(land, spike(0.07, 0.22, roof, 8), tx - 0.4, 0.61, end * K - 0.9);
     }
     // Round the board: a fence down each side, and a ruined wall in the woods.
     if (grid.hex) {
@@ -1645,7 +1630,6 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   return {
     tilt: 0.6,
     headroom: 0.9,
-    beyond: 1.1,
     shake: () => shaking,
     reset() {
       for (const t of towers.values()) scrapModel(t.group);
@@ -3919,8 +3903,7 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
     const away = new Vector3(0, Math.cos(world.tilt), Math.sin(world.tilt));
     let far = FH * 2;
     let cz = FH / 2;
-    const near = FH + (world.beyond ?? 0);
-    const corners: [number, number, number][] = [[0, 0, 0], [FW, 0, 0], [0, 0, near], [FW, 0, near], [0, world.headroom, 0], [FW, world.headroom, 0], [0, 0.25, near], [FW, 0.25, near]];
+    const corners: [number, number, number][] = [[0, 0, 0], [FW, 0, 0], [0, 0, FH], [FW, 0, FH], [0, world.headroom, 0], [FW, world.headroom, 0], [0, 0.25, FH], [FW, 0.25, FH]];
     for (let i = 0; i < 30; i++) {
       aim.set(FW / 2, 0, cz);
       camera.position.copy(aim).addScaledVector(away, far);
