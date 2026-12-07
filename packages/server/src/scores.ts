@@ -48,6 +48,41 @@ function logFrom(input: Record<string, unknown>): ArcadeLog<unknown> | undefined
   }
 }
 
+/** A run checked by playing it again here: what it really earned, or why it can't be taken. */
+export type CheckedRun = { ok: true; game: ArcadeGameId; rules: Record<string, unknown>; seats: number; seed: number; score: number; stage: string; ticks: number } | { ok: false; error: string };
+
+/**
+ * A finished run as sent (`{ game, rules, seats, seed, log | logz, score }`), played again here: kept
+ * only if it is over and earns the score it claims. Used by a house's scores and the parlor's
+ * leaderboard (standings.ts) alike.
+ */
+export function checkRun(input: Record<string, unknown>): CheckedRun {
+  if (!isArcadeGame(input.game)) return { ok: false, error: "That is not an arcade game." };
+  const game = arcadeGame(input.game)!;
+  const seats = input.seats;
+  const seed = input.seed;
+  const log = logFrom(input);
+  const sound =
+    typeof seats === "number" && Number.isInteger(seats) && seats >= game.seats.min && seats <= game.seats.max &&
+    typeof seed === "number" && Number.isSafeInteger(seed) && seed >= 0 &&
+    typeof input.score === "number" && Number.isSafeInteger(input.score) && input.score >= 0 &&
+    !!log && typeof log === "object" && Array.isArray(log.changes) && log.changes.length <= MOST_CHANGES && typeof log.ticks === "number";
+  if (!sound) return { ok: false, error: "That is not a run." };
+  const rules = game.normalize(input.rules) as Record<string, unknown>;
+  if (game.validate(rules as never).length) return { ok: false, error: "Those are not rules this game can be played by." };
+  let state: unknown;
+  try {
+    state = replay(game, rules, seats as number, seed as number, log!, LONGEST * game.rate);
+  } catch {
+    return { ok: false, error: "That run can't be played back." };
+  }
+  const view = game.view(state as never);
+  const summary = game.summary(state as never);
+  if (!view.over) return { ok: false, error: "That run is not over." };
+  if (summary.score !== input.score) return { ok: false, error: "That run does not earn that score." };
+  return { ok: true, game: input.game, rules, seats: seats as number, seed: seed as number, score: summary.score, stage: view.stage, ticks: summary.ticks };
+}
+
 export function createScores(sync: Sync) {
   const runsOf = async (house: string, game: ArcadeGameId): Promise<Run[]> => {
     const doc = (await sync.documents()).get("scores", `${house}/${game}`);
@@ -68,33 +103,14 @@ export function createScores(sync: Sync) {
     async handle(house: { slug: string; members: Member[] }, me: Member, method: string, input: Record<string, unknown>, query: URLSearchParams, now = Date.now()): Promise<{ status: number; body: unknown }> {
       const asked = method === "POST" ? input.game : query.get("game");
       if (!isArcadeGame(asked)) return { status: 400, body: { error: "That is not an arcade game." } };
-      const game = arcadeGame(asked)!;
       const runs = await runsOf(house.slug, asked);
       if (method === "GET") return { status: 200, body: { game: asked, runs: shown(runs, house, me) } };
 
-      const seats = input.seats;
-      const seed = input.seed;
-      const log = logFrom(input);
-      const sound =
-        typeof seats === "number" && Number.isInteger(seats) && seats >= game.seats.min && seats <= game.seats.max &&
-        typeof seed === "number" && Number.isSafeInteger(seed) && seed >= 0 &&
-        typeof input.score === "number" && Number.isSafeInteger(input.score) && input.score >= 0 &&
-        !!log && typeof log === "object" && Array.isArray(log.changes) && log.changes.length <= MOST_CHANGES && typeof log.ticks === "number";
-      if (!sound) return { status: 400, body: { error: "That is not a run." } };
-      const rules = game.normalize(input.rules) as Record<string, unknown>;
-      if (game.validate(rules as never).length) return { status: 400, body: { error: "Those are not rules this game can be played by." } };
-      // Play it again, here. A run that is not over, or does not earn what it claims, is not kept.
-      let state: unknown;
-      try {
-        state = replay(game, rules, seats as number, seed as number, log!, LONGEST * game.rate);
-      } catch {
-        return { status: 400, body: { error: "That run can't be played back." } };
-      }
-      const view = game.view(state as never);
-      const summary = game.summary(state as never);
-      if (!view.over) return { status: 400, body: { error: "That run is not over." } };
-      if (summary.score !== input.score) return { status: 400, body: { error: "That run does not earn that score." } };
-
+      const checked = checkRun({ ...input, game: asked });
+      if (!checked.ok) return { status: 400, body: { error: checked.error } };
+      const { rules, seats, seed } = checked;
+      const summary = { score: checked.score, ticks: checked.ticks };
+      const view = { stage: checked.stage };
       const board = `${seats}:${JSON.stringify(rules)}`;
       const mine = runs.find((r) => r.member === me.id && r.board === board);
       const kept = !mine || summary.score > mine.score;

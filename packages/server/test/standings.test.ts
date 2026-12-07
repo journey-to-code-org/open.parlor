@@ -1,0 +1,88 @@
+// The parlor's leaderboard: everyone, at whichever game. Tables count as they finish; arcade runs
+// are played again before they're kept; one standing across the lot, in parlor points.
+import { memoryLog } from "@zubra/sync/server";
+import { arcadeGame, recorder } from "@journey-to-code/games";
+import { afterEach, describe, expect, it } from "vitest";
+import { createCardRoom } from "../src/app.js";
+import { createStandings, finishOf, POINTS } from "../src/standings.js";
+
+const BASE = "http://test";
+let open: ReturnType<typeof createCardRoom>[] = [];
+afterEach(() => {
+  open.forEach((c) => c.close());
+  open = [];
+});
+
+function phone(app: ReturnType<typeof createCardRoom>) {
+  let cookie = "";
+  return async (path: string, body?: unknown) => {
+    const response = (await app.fetch(new Request(BASE + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", cookie }, body: body ? JSON.stringify(body) : undefined })))!;
+    const set = response.headers.get("set-cookie");
+    if (set) cookie = set.split(";")[0]!;
+    return { status: response.status, body: await response.json() };
+  };
+}
+
+/** A whole game of Tower of Ryan played badly by the computer, written down. */
+function run(seed: number) {
+  const game = arcadeGame("bulwark")!;
+  const rules = game.presets[0]!;
+  const state = game.newGame(rules, 1, seed);
+  const rec = recorder(game, 1);
+  let r = seed;
+  const rand = () => ((r = (Math.imul(r, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  for (let i = 0; i < game.rate * 60 * 40 && !game.view(state).over; i++) game.step(state, rec.tick([game.bot(state, 0, { skill: 0, sloppy: 0.5 }, rand)]));
+  return { game: "bulwark", rules, seats: 1, seed, log: rec.log, score: game.summary(state).score };
+}
+
+describe("the parlor's leaderboard", () => {
+  it("reads how every kind of table finished", () => {
+    expect(finishOf({ phase: "finished", winner: 1, scores: [] }, 4)).toEqual({ won: [false, true, false, true], places: [1, 0, 1, 0] });
+    expect(finishOf({ game: "palace", phase: "finished", finished: [2, 0], loser: 1 }, 3)).toEqual({ places: [1, 2, 0], won: [false, false, true] });
+    expect(finishOf({ over: true, order: [1, 0, 2], winners: [1], teams: false }, 3)).toEqual({ places: [1, 0, 2], won: [false, true, false] });
+    expect(finishOf({ over: true, order: [0, 2, 1, 3], winners: [0, 2], teams: true }, 4)!.places).toEqual([0, 1, 0, 1]);
+    expect(finishOf({ over: true, score: 3, rules: "x" }, 1)).toBeNull();
+  });
+
+  it("counts people at tables (not bots), and puts tables and arcade runs in one standing", async () => {
+    const docs = new Map<string, Record<string, unknown>>();
+    const sync = { write: async (c: string, k: string, f: Record<string, unknown>) => void docs.set(`${c}/${k}`, f), documents: async () => ({ get: (c: string, k: string) => docs.get(`${c}/${k}`) }) };
+    const s = createStandings(sync, { now: () => 1000 });
+    await s.tableFinished("hearts", { over: true, order: [1, 0, 2, 3], winners: [1], teams: false }, ["ann", "bo", null, "cy"], ["Ann", "Bo", "Bot", "Cy"]);
+    await s.tableFinished("spades", { phase: "finished", winner: 0 }, ["ann", null, "cy", null], ["Ann", "B1", "Cy", "B2"]);
+    const people = docs.get("standings/people")!.people as Record<string, { tables: Record<string, { played: number; won: number; beat: number }> }>;
+    expect(people.ann!.tables.hearts).toEqual({ played: 1, won: 0, beat: 1 });
+    expect(people.bo!.tables.hearts).toEqual({ played: 1, won: 1, beat: 2 });
+    expect(people.ann!.tables.spades).toEqual({ played: 1, won: 1, beat: 0 });
+    expect(Object.keys(people).sort()).toEqual(["ann", "bo", "cy"]);
+    // A name a public table wouldn't show isn't counted.
+    await s.tableFinished("hearts", { over: true, order: [0, 1], winners: [0], teams: false }, ["zz", "ann"], ["shithead", "Ann"]);
+    expect("zz" in (docs.get("standings/people")!.people as object)).toBe(false);
+    expect(POINTS.win).toBe(3);
+  });
+
+  it("keeps an arcade run only once it's played again here, and ranks everyone together", async () => {
+    const app = createCardRoom({ log: memoryLog({ keep: "latest" }), botDelay: 5 });
+    open.push(app);
+    const bo = phone(app);
+    const ann = phone(app);
+    const r = run(5);
+    expect((await bo("/leaders/runs", { ...r, score: r.score + 1, name: "Bo" })).status).toBe(400);
+    expect((await bo("/leaders/runs", { ...r, name: "" })).status).toBe(400);
+    const kept = await bo("/leaders/runs", { ...r, name: "Bo" });
+    expect(kept.status).toBe(200);
+    expect(kept.body).toMatchObject({ kept: true, place: 0 });
+    // The same score again is not kept twice.
+    expect((await bo("/leaders/runs", { ...r, name: "Bo" })).body.kept).toBe(false);
+    const seen = (await ann("/leaders")).body;
+    expect(seen.overall[0]).toMatchObject({ name: "Bo", points: POINTS.arcade(0), me: false });
+    expect(seen.arcade[0]).toMatchObject({ game: "bulwark" });
+    expect(seen.arcade[0].boards[0].runs[0]).toMatchObject({ name: "Bo", score: r.score });
+    expect((await bo("/leaders")).body.overall[0].me).toBe(true);
+    // Taking yourself off it, and back.
+    await bo("/leaders/hide", { hidden: true });
+    expect((await ann("/leaders")).body.overall).toEqual([]);
+    await bo("/leaders/hide", { hidden: false });
+    expect((await ann("/leaders")).body.overall).toHaveLength(1);
+  }, 60_000);
+});

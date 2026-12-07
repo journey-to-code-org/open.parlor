@@ -57,10 +57,12 @@ const props = defineProps<{
   /** Whether this parlor has the page its server draws itself, with every game on it (`games`). */
   canList?: boolean;
   canDaily?: boolean;
+  /** Whether this parlor keeps a leaderboard of everyone, at every game (the server's standings). */
+  canLeaders?: boolean;
   /** "What's new": the changes merged lately, newest first. */
   news?: { title: string; url: string; merged: string }[];
 }>();
-const emit = defineEmits<{ pick: [id: string]; house: [slug: string]; lobby: []; wifi: []; move: []; ask: [] }>();
+const emit = defineEmits<{ pick: [id: string]; house: [slug: string]; lobby: []; wifi: []; move: []; ask: []; leaders: [] }>();
 // The sheet for choosing what is kept for playing offline is the React app's (offline/OfflineGames.tsx): it listens for this.
 const offlineGames = () => dispatchEvent(new CustomEvent("parlor:offline-games"));
 // The page about how the parlor is made: one set of Zubra components, checked in every framework
@@ -341,6 +343,7 @@ async function toShelf(id: string) {
       <span aria-hidden="true">🪑</span>
       <span>No open tables right now. Pick a game and choose “Find players” to start one.</span>
       <button type="button" class="tool-link" @click="emit('lobby')">See the lobby</button>
+      <button v-if="canLeaders" type="button" class="tool-link" @click="emit('leaders')">🏆 Leaderboard</button>
     </p>
 
     <section class="games" aria-label="Games">
@@ -523,6 +526,7 @@ async function toShelf(id: string) {
 
     <p class="fine">Pick a game to practice against the computer, start a family table, find players, or take on a challenger.</p>
     <p class="fine links">
+      <button v-if="canLeaders" type="button" class="design" @click="emit('leaders')">🏆 The parlor's leaderboard: everyone, every game</button>
       <a class="design" href="watch/">👀 Watch a game</a>
       <a class="design" href="designer/">🎨 Design your own deck of cards</a>
       <a v-if="canList" class="design" href="games">📋 Every game on one page</a>

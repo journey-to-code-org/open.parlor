@@ -38,6 +38,7 @@ const Sketchbook = lazyScreen(() => import("./word/Sketchbook").then((m) => m.Sk
 const IdleTable = lazyScreen(() => import("./idle/IdleTable").then((m) => m.IdleTable));
 const Shootout = lazyScreen(() => import("./drive/Shootout").then((m) => m.Shootout));
 const ArcadeTable = lazyScreen(() => import("./arcade/ArcadeTable").then((m) => m.ArcadeTable));
+const LeadersPage = lazyScreen(() => import("./LeadersPage").then((m) => m.LeadersPage));
 const AirHockeyTable = lazyScreen(() => import("./arcade/AirHockeyTable").then((m) => m.AirHockeyTable));
 const QuestTable = lazyScreen(() => import("./quest/QuestTable").then((m) => m.QuestTable));
 const Peekaboo = lazyScreen(() => import("./peekaboo/Peekaboo").then((m) => m.Peekaboo));
@@ -48,6 +49,7 @@ const LaneEditor = lazyScreen(() => import("./golf/editors").then((m) => m.LaneE
 
 type Screen =
   | { kind: "home" }
+  | { kind: "leaders" }
   | { kind: "setup" }
   | { kind: "lobby" }
   | { kind: "local"; name: string; preset: RulePreset; seed: number }
@@ -244,6 +246,10 @@ export function App() {
             setScreen({ kind: "move" });
             scrollTo(0, 0);
           }}
+          onLeaders={() => {
+            setScreen({ kind: "leaders" });
+            scrollTo(0, 0);
+          }}
           onWifi={() => {
             go({ wifi: "join" });
             setScreen({ kind: "wifi-join" });
@@ -253,6 +259,12 @@ export function App() {
       </Suspense>
     );
   if (screen.kind === "lobby") return <LobbyPage onOpenTable={(id) => openTable(id, null)} onLeave={home} />;
+  if (screen.kind === "leaders")
+    return (
+      <Suspense fallback={<main className="leaders" />}>
+        <LeadersPage onLeave={home} onPick={pickGame} />
+      </Suspense>
+    );
   if (screen.kind === "local") return <LocalTable key={screen.seed} {...screen} onLeave={home} />;
   if (screen.kind === "local-palace") return <LocalPalace key={screen.seed} {...screen} onLeave={home} />;
   if (screen.kind === "wifi-host") return <WifiHost key={screen.seed} {...screen} onLeave={() => setScreen({ kind: "setup" })} />;

@@ -11,8 +11,8 @@ import { gridOf, onRoad } from "./tower/hexgrid";
 import { arcadeGame, points, recorder, shortly, type ArcadeBuild, type ArcadeGameId, type ArcadeLog, type ArcadeMarket, type ArcadeView } from "@journey-to-code/games";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { loadFeedbackSettings, saveFeedbackSettings } from "../feedback/sounds";
-import { loadArcadeBest, loadArcadeHouse, loadAutofire, saveArcadeBest, type ArcadeRules } from "../storage";
-import { boardOf, sendRun, type HouseRun } from "./scores";
+import { loadArcadeBest, loadArcadeHouse, loadAutofire, loadName, saveArcadeBest, type ArcadeRules } from "../storage";
+import { boardOf, OFF_THE_BOARD, sendRun, sendToLeaders, type HouseRun } from "./scores";
 import { wants3d } from "../display";
 import { controlsFor } from "./controls";
 import { createPredictor, type Frame } from "./predict";
@@ -162,6 +162,9 @@ const clock = (ticks: number, rate: number) => `${Math.floor(ticks / rate / 60)}
 /** How often saved-up orders go to the table, and how many at once (the server takes no more). */
 const SEND_EVERY_MS = 350;
 const SEND_AT_MOST = 24;
+
+/** 1st, 2nd, 3rd, 4th… */
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 
 export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, watch, replay, live: table, stream, onLeave }: Props) {
   // At a table on the server, either way: the game is everyone's, so no pause, no second go, no score of one's own.
@@ -446,6 +449,15 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         }
         setEnding({ score: sum.score, best: now, isBest, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores, ...(towerNotes ? { notes: towerNotes } : {}) });
         if (isBest && sum.score > 0) notes([523, 659, 784, 1046, 1318]);
+        // Every run played here (not watched, not a shared table's) goes to the parlor's leaderboard,
+        // checked there by playing it again; its place there is added to the end card.
+        const name = loadName().trim();
+        if (!watch && !table && !stream && name && sum.score > 0 && !OFF_THE_BOARD.has(id))
+          void sendToLeaders({ game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score, name }).then((got) => {
+            if (!live || !got?.kept || got.place < 0 || got.place >= 10) return;
+            const line = got.place === 0 ? "🏆 Top of the parlor's leaderboard for these rules!" : `🏆 ${ordinal(got.place + 1)} on the parlor's leaderboard for these rules.`;
+            setEnding((e) => (e ? { ...e, notes: [...(e.notes ?? []), line] } : e));
+          });
         if (house && !watch) {
           setPosted({ state: "sending" });
           const board = boardOf(id, rules, seats);

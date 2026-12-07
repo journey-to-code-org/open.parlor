@@ -488,3 +488,21 @@ This is the screen half. The game half (Siege mode, enemies that smash towers, r
 - **How any of it sounds.** None of the sounds were listened to.
 - **The game in a browser, and console errors.** There was no network to install this repo's dependencies. `arcade/screen.ts` and the new `tower/` files were type-checked alone against both games packages, and passed. `scene3d-gl.ts` and `ArcadeTable.tsx` were not compiled: three.js and React were missing.
 - Both modes were played headless in open.games, by its computer player and by tests.
+
+## The parlor's leaderboard: everyone, every game
+
+Asked for: "a leaderboard that spans everyone playing whichever game they are playing on this server". The calls made:
+
+- **Who counts.** People, not computer players. A person is the browser's player cookie (the one rooms already use); the name shown is the name they played under, and a name the lobby's name filter would refuse is not counted. Nobody signs up.
+- **What counts.**
+  - *Table games* (Spades, Palace, every kit game), at any table on the server: house, lobby or link. A finished table records, for each person at it: played, won, and how many people they finished ahead of. Games whose summary doesn't say who won (no order, no winners) aren't counted.
+  - *Arcade runs*, sent from the end of a run played on the device. The server plays the run again (the same check the houses' score boards use, now `checkRun` in `scores.ts`) and keeps each person's best per board, a board being the game, its rules and its seats. Watched runs, shared tables' runs, runs with no score, and runs played with no name set aren't sent. Air Hockey (no score to rank) and Zubra Quest (kept on the device) aren't on it.
+- **One standing across the lot, in parlor points.** 3 for a table game won, 1 more for every person finished ahead of, and 10 down to 1 for a place in the top ten on any arcade board. Winning counts most; playing a lot counts a little; the arcade is worth as much as a few wins, so neither side drowns the other.
+- **Opting out.** "Take me off the leaderboard" on the page hides that player from every list (they're still counted, so coming back loses nothing).
+- **Where it is.** `GET /leaders` on the server (`standings.ts`), kept in the sync documents under `standings/…`; a 🏆 Leaderboard link on the front page (shown only where the server has it), and a line on an arcade run's end card when it makes the top ten.
+- **Limits.** 5000 people, 400 kept runs a game; the page shows the top 100 overall and 25 a board.
+
+### Not verified
+
+- The server's tests (`test/standings.test.ts`) couldn't be run here: its dependencies weren't installed. The standings logic was run under bun with those modules stubbed, and passed.
+- The page in a browser. `LeadersPage.tsx`, `ArcadeTable.tsx` and `scores.ts` were type-checked against the games package; styles were not looked at.

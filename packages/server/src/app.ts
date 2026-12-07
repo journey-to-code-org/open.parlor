@@ -3,6 +3,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createSyncServer, memoryLog, type Log } from "@zubra/sync/server";
 import { createRooms, type RoomDoc } from "@journey-to-code/rooms/server";
+import { createStandings } from "./standings.js";
 import { createCatalogue } from "./catalogue.js";
 import { createTunables } from "./tunables.js";
 import { createPromote, type PromoteOptions } from "./promote.js";
@@ -161,6 +162,12 @@ export function createCardRoom(
       // A tournament match that just ended moves its winner on.
       if (talk.finished(after) && !talk.finished(before)) void houses.tableFinished(id, tableRoom.summary!(after)).catch((e) => console.error("tournament", e));
       if (talk.finished(after)) lobby.finished(id);
+      // The parlor's leaderboard counts everyone at a table that just finished, whatever the game.
+      if (talk.finished(after) && !talk.finished(before))
+        void rooms
+          .holders(id)
+          .then((holders) => standings.tableFinished(gameOfRoom(room), tableRoom.summary!(after), room.seats.map((s, i) => (s.bot ? null : (holders[i] ?? null))), room.seats.map((s) => s.name)))
+          .catch((e) => console.error("standings", e));
     },
     // A table's chat is the parlor's (tablechat.ts): the rooms kit's own takes nothing more.
     beforeSay: () => ({ error: "Update the page to talk at this table." }),
@@ -170,6 +177,8 @@ export function createCardRoom(
   const push = createPush(rooms.sync, options.push);
   const ai = createAi(options.ai);
   const catalogue = createCatalogue(rooms.sync);
+  // Everyone, at whichever game: the parlor's leaderboard (standings.ts).
+  const standings = createStandings(rooms.sync, { blockedWords: options.lobby?.blockedNames });
   const tunables = createTunables(rooms.sync);
   const promote = createPromote(rooms.sync, options.promote);
   const assistant = createAssistant(ai, tunables, promote);
@@ -223,7 +232,7 @@ export function createCardRoom(
   }
 
   /** Everything a blocked player may not do: sit, move, talk, make houses, challenges or designs. Reading is left alone. */
-  const ACTS = ["/rooms", "/houses", "/_zb/chat", "/challenges", "/lobby", "/designs", "/courses", "/push", "/spectate", "/tv", "/bugs", "/me", "/surprises"];
+  const ACTS = ["/rooms", "/houses", "/_zb/chat", "/challenges", "/lobby", "/designs", "/courses", "/push", "/spectate", "/tv", "/bugs", "/me", "/surprises", "/leaders"];
   /** A table's chat (tablechat.ts): the parlor's, under the rooms kit's address. */
   const TABLE_CHAT = /^\/rooms\/[^/]+\/(chat|say)$/;
   const under = (pathname: string, mounts: string[]) => mounts.some((m) => pathname === m || pathname.startsWith(`${m}/`));
@@ -233,7 +242,7 @@ export function createCardRoom(
   }
   /** The routes that aren't the rooms kit's own. */
   const ours = async (request: Request) =>
-    (await refusal(request)) ?? (await github.fetch(request)) ?? (await moderation.fetch(request)) ?? (await pushRoutes(request)) ?? (await bugs.fetch(request)) ?? (await news.fetch(request)) ?? (await designs.fetch(request)) ?? (await courses.fetch(request)) ?? (await catalogue.fetch(request)) ?? (await tunables.fetch(request)) ?? (await pages.fetch(request)) ?? (await spectate.fetch(request)) ?? (await tv.fetch(request)) ?? (await challenges.fetch(request)) ?? (await devices.fetch(request)) ?? (await calls.fetch(request)) ?? (await foreheads.fetch(request)) ?? (await surprises.fetch(request)) ?? (await lobby.fetch(request)) ?? (await tables.fetch(request)) ?? (await houses.fetch(request));
+    (await refusal(request)) ?? (await github.fetch(request)) ?? (await moderation.fetch(request)) ?? (await pushRoutes(request)) ?? (await bugs.fetch(request)) ?? (await news.fetch(request)) ?? (await designs.fetch(request)) ?? (await courses.fetch(request)) ?? (await catalogue.fetch(request)) ?? (await tunables.fetch(request)) ?? (await pages.fetch(request)) ?? (await spectate.fetch(request)) ?? (await tv.fetch(request)) ?? (await challenges.fetch(request)) ?? (await devices.fetch(request)) ?? (await calls.fetch(request)) ?? (await foreheads.fetch(request)) ?? (await surprises.fetch(request)) ?? (await standings.fetch(request)) ?? (await lobby.fetch(request)) ?? (await tables.fetch(request)) ?? (await houses.fetch(request));
 
   return {
     rooms,
@@ -306,7 +315,7 @@ export function createCardRoom(
         req.headers.cookie = as.cookie;
         return this.handle(req, res);
       }
-      if (TABLE_CHAT.test(url.pathname) || under(url.pathname, ["/houses", "/challenges", "/lobby", "/push", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/spectate", "/tv", "/bugs", "/news", "/me", "/calls", "/foreheads", "/surprises", ...PAGE_MOUNTS])) {
+      if (TABLE_CHAT.test(url.pathname) || under(url.pathname, ["/houses", "/challenges", "/lobby", "/push", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/spectate", "/tv", "/bugs", "/news", "/me", "/calls", "/foreheads", "/surprises", "/leaders", ...PAGE_MOUNTS])) {
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {

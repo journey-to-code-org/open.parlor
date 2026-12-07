@@ -1,0 +1,263 @@
+// The parlor's leaderboard: everyone, at whichever game. Two kinds of result go into it.
+//
+// - Tables (Spades, Palace, and every kit game): when a table finishes, each person at it (a bot
+//   isn't anyone) is counted: a game played, a win if they won, and the players they finished
+//   ahead of. Wherever the table was: a house's, the lobby's, a link's.
+// - Arcade runs: a finished run sent in (POST /leaders/runs) is played again here like a house's
+//   (scores.ts), and each person's best is kept, per game and per set of rules and crew.
+//
+// Out of those, one standing across the lot, in parlor points:
+//   a table won: 3; and 1 for every person (not bot) finished ahead of;
+//   an arcade game: a place in its top ten on any of its boards: 10 for the top down to 1 (the
+//   best place each person has in each game counts once).
+//
+// A person is the browser's player (its cookie), named by the name they played under. Anyone can
+// take themselves off it (POST /leaders/hide), and back on.
+import { ARCADE_GAMES, arcadeGame, isArcadeGame, type ArcadeGameId } from "@journey-to-code/games";
+import { newPlayerId, playerCookie, playerOf } from "@journey-to-code/rooms/server";
+import { checkRun } from "./scores.js";
+import { nameOk } from "./names.js";
+
+interface Sync {
+  write(collection: string, key: string, fields: Record<string, unknown>): Promise<unknown>;
+  documents(): Promise<{ get(collection: string, key: string): Record<string, unknown> | undefined }>;
+}
+
+/** One person's tables, game by game. */
+export interface TableLine {
+  played: number;
+  won: number;
+  /** People (not bots) they finished ahead of. */
+  beat: number;
+}
+interface Person {
+  name: string;
+  /** When they last finished something (ms). */
+  at: number;
+  tables: Record<string, TableLine>;
+}
+/** An arcade run that was checked and kept. */
+export interface KeptRun {
+  player: string;
+  name: string;
+  score: number;
+  board: string;
+  rules: Record<string, unknown>;
+  seats: number;
+  seed: number;
+  stage: string;
+  at: number;
+}
+
+/** How a table finished, seat by seat: its place (0 first; partners share one) and whether it won. */
+export interface Finish {
+  places: number[];
+  won: boolean[];
+}
+
+/** The most people kept, the most runs kept for a game, how many places on a board score. */
+const PEOPLE = 5000;
+const RUNS = 400;
+const TOP = 10;
+/** Parlor points. */
+export const POINTS = { win: 3, beat: 1, arcade: (place: number) => Math.max(0, TOP - place) };
+
+/**
+ * How a finished table's seats came out, from its summary: Spades by the winning side; Palace by
+ * the order they went out; a kit game by its own order and winners. Null for anything else (an
+ * arcade game played at a table is everyone on one side).
+ */
+export function finishOf(summary: unknown, seats: number): Finish | null {
+  const s = summary as Record<string, unknown> | null;
+  if (!s) return null;
+  // Spades: two sides, seats 0 and 2 against 1 and 3.
+  if ((s.winner === 0 || s.winner === 1) && s.phase === "finished" && !("game" in s)) {
+    const won = Array.from({ length: seats }, (_, i) => i % 2 === s.winner);
+    return { won, places: won.map((w) => (w ? 0 : 1)) };
+  }
+  // Palace: out first is first; the one left with cards is last.
+  if (s.game === "palace" && s.phase === "finished" && Array.isArray(s.finished) && typeof s.loser === "number") {
+    const order = [...(s.finished as number[]), s.loser];
+    const places = Array.from({ length: seats }, (_, i) => Math.max(0, order.indexOf(i)));
+    return { places, won: places.map((p) => p === 0) };
+  }
+  // A kit game: its order best to worst (partners together), and its winners.
+  if (s.over === true && Array.isArray(s.order)) {
+    const order = s.order as number[];
+    const winners = Array.isArray(s.winners) ? (s.winners as number[]) : order.slice(0, 1);
+    // Partners finish together: winners first, everyone else after.
+    const places = Array.from({ length: seats }, (_, i) => {
+      if (s.teams) return winners.includes(i) ? 0 : 1;
+      const at = order.indexOf(i);
+      return at < 0 ? seats : at;
+    });
+    return { places, won: Array.from({ length: seats }, (_, i) => winners.includes(i)) };
+  }
+  return null;
+}
+
+export function createStandings(sync: Sync, { blockedWords = [] as string[], now = Date.now } = {}) {
+  const people = async (): Promise<Record<string, Person>> => ((await sync.documents()).get("standings", "people")?.people as Record<string, Person> | undefined) ?? {};
+  const hidden = async (): Promise<string[]> => ((await sync.documents()).get("standings", "hidden")?.players as string[] | undefined) ?? [];
+  const runsOf = async (game: ArcadeGameId): Promise<KeptRun[]> => ((await sync.documents()).get("standings", `arcade/${game}`)?.runs as KeptRun[] | undefined) ?? [];
+  const named = (name: unknown) => {
+    const n = typeof name === "string" ? name.trim().slice(0, 24) : "";
+    return n && nameOk(n, blockedWords) ? n : "";
+  };
+  // One write at a time: a finished table and a run sent in at once would each overwrite the other.
+  let queue = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>) => {
+    const done = queue.then(work);
+    queue = done.then(
+      () => undefined,
+      () => undefined,
+    );
+    return done;
+  };
+
+  /** The standings, as everyone sees them (`me` marks the asker's own lines). */
+  async function standings(me: string | null) {
+    const [all, off] = [await people(), new Set(await hidden())];
+    const overall = new Map<string, { name: string; points: number; won: number; played: number; beat: number; arcade: number; games: Set<string> }>();
+    const line = (player: string, name: string) => {
+      let l = overall.get(player);
+      if (!l) overall.set(player, (l = { name, points: 0, won: 0, played: 0, beat: 0, arcade: 0, games: new Set() }));
+      return l;
+    };
+    const tables: Record<string, { player: string; name: string; played: number; won: number; beat: number }[]> = {};
+    for (const [player, p] of Object.entries(all)) {
+      if (off.has(player)) continue;
+      for (const [game, t] of Object.entries(p.tables)) {
+        const l = line(player, p.name);
+        l.played += t.played;
+        l.won += t.won;
+        l.beat += t.beat;
+        l.points += t.won * POINTS.win + t.beat * POINTS.beat;
+        l.games.add(game);
+        (tables[game] ??= []).push({ player, name: p.name, ...t });
+      }
+    }
+    const arcade: { game: string; name: string; emoji: string; boards: { board: string; label: string; runs: (Omit<KeptRun, "player" | "rules" | "board"> & { me: boolean; place: number })[] }[] }[] = [];
+    for (const g of ARCADE_GAMES) {
+      const runs = (await runsOf(g.id)).filter((r) => !off.has(r.player));
+      if (!runs.length) continue;
+      const boards = new Map<string, KeptRun[]>();
+      for (const r of runs) (boards.get(r.board) ?? boards.set(r.board, []).get(r.board)!).push(r);
+      // The best place each person has in this game, over its boards: that's what counts overall.
+      const bestPlace = new Map<string, number>();
+      const shown = [...boards.entries()]
+        .map(([board, list]) => {
+          const ranked = list.sort((a, b) => b.score - a.score || a.at - b.at);
+          ranked.forEach((r, place) => bestPlace.set(r.player, Math.min(bestPlace.get(r.player) ?? TOP, place)));
+          const rules = ranked[0]!.rules as { name?: string };
+          return { board, label: `${rules.name ?? "Rules"}${ranked[0]!.seats > 1 ? ` · ${ranked[0]!.seats} seats` : ""}`, runs: ranked.slice(0, 25).map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, place, me: player === me })), size: list.length };
+        })
+        .sort((a, b) => b.size - a.size)
+        .map(({ size: _s, ...b }) => b);
+      for (const [player, place] of bestPlace) {
+        const r = runs.find((x) => x.player === player)!;
+        const l = line(player, all[player]?.name ?? r.name);
+        l.arcade += POINTS.arcade(place);
+        l.points += POINTS.arcade(place);
+        l.games.add(g.id);
+      }
+      arcade.push({ game: g.id, name: g.name, emoji: g.emoji, boards: shown });
+    }
+    const ranked = [...overall.entries()]
+      .filter(([, l]) => l.points > 0 || l.played > 0)
+      .sort((a, b) => b[1].points - a[1].points || b[1].won - a[1].won || a[1].name.localeCompare(b[1].name))
+      .map(([player, l], place) => ({ place, name: l.name, points: l.points, won: l.won, played: l.played, beat: l.beat, arcade: l.arcade, games: l.games.size, me: player === me }));
+    return {
+      overall: ranked.slice(0, 100),
+      // Where the asker stands, if past the hundred shown.
+      mine: ranked.find((r) => r.me) ?? null,
+      tables: Object.entries(tables).map(([game, rows]) => ({
+        game,
+        rows: rows
+          .sort((a, b) => b.won - a.won || b.beat - a.beat || a.played - b.played)
+          .slice(0, 25)
+          .map(({ player, ...r }) => ({ ...r, me: player === me })),
+      })),
+      arcade,
+      hidden: me ? off.has(me) : false,
+      points: { win: POINTS.win, beat: POINTS.beat, arcadeTop: TOP },
+    };
+  }
+
+  return {
+    /**
+     * A table finished: count each person at it. `holders` is the player sitting at each seat (null
+     * for a bot or an empty one), `names` what each seat was called.
+     */
+    tableFinished(game: string, summary: unknown, holders: (string | null)[], names: (string | undefined)[]) {
+      const finish = finishOf(summary, holders.length);
+      if (!finish) return Promise.resolve();
+      const people = holders.map((h, i) => (h ? { player: h, name: named(names[i]) } : null));
+      if (!people.some((p) => p?.name)) return Promise.resolve();
+      return inTurn(async () => {
+        const all = await (async () => ((await sync.documents()).get("standings", "people")?.people as Record<string, Person> | undefined) ?? {})();
+        people.forEach((p, seat) => {
+          if (!p?.name) return;
+          const person = (all[p.player] ??= { name: p.name, at: 0, tables: {} });
+          person.name = p.name;
+          person.at = now();
+          const line = (person.tables[game] ??= { played: 0, won: 0, beat: 0 });
+          line.played++;
+          if (finish.won[seat]) line.won++;
+          // People finished ahead of: every other person whose place is worse.
+          line.beat += people.filter((o, other) => o && other !== seat && finish.places[other]! > finish.places[seat]!).length;
+        });
+        // The longest-quiet go first once there are too many.
+        const kept = Object.entries(all)
+          .sort((a, b) => b[1].at - a[1].at)
+          .slice(0, PEOPLE);
+        await sync.write("standings", "people", { people: Object.fromEntries(kept), deleted: false });
+      });
+    },
+
+    /** Answers /leaders requests; null for anything else. */
+    async fetch(request: Request): Promise<Response | null> {
+      const url = new URL(request.url);
+      if (url.pathname !== "/leaders" && !url.pathname.startsWith("/leaders/")) return null;
+      const known = playerOf(request);
+      // Someone new sending something in becomes a player here, as at a house.
+      const me = known ?? (request.method === "POST" ? newPlayerId() : null);
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...(me && !known ? { "set-cookie": playerCookie(me, request) } : {}) } });
+      if (url.pathname === "/leaders" && request.method === "GET") return json(await standings(me));
+      if (request.method !== "POST" || !me) return json({ error: "Not found" }, 404);
+      const input = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      if (url.pathname === "/leaders/hide") {
+        const hide = input.hidden === true;
+        await inTurn(async () => {
+          const off = new Set(await hidden());
+          if (hide) off.add(me);
+          else off.delete(me);
+          await sync.write("standings", "hidden", { players: [...off], deleted: false });
+        });
+        return json({ hidden: hide });
+      }
+      if (url.pathname === "/leaders/runs") {
+        const name = named(input.name);
+        if (!name) return json({ error: "A run on the leaderboard needs a name to go with it." }, 400);
+        if (!isArcadeGame(input.game)) return json({ error: "That is not an arcade game." }, 400);
+        const checked = checkRun(input);
+        if (!checked.ok) return json({ error: checked.error }, 400);
+        const game = checked.game;
+        const board = `${checked.seats}:${JSON.stringify(checked.rules)}`;
+        const result = await inTurn(async () => {
+          const runs = await runsOf(game);
+          const mine = runs.find((r) => r.player === me && r.board === board);
+          if (mine && mine.score >= checked.score) return { kept: false, best: mine.score };
+          const run: KeptRun = { player: me, name, score: checked.score, board, rules: checked.rules, seats: checked.seats, seed: checked.seed, stage: checked.stage, at: now() };
+          // Keep the best of every board, most recent first among the rest.
+          const next = [...runs.filter((r) => r !== mine), run].sort((a, b) => b.score - a.score).slice(0, RUNS);
+          await sync.write("standings", `arcade/${game}`, { runs: next, deleted: false });
+          return { kept: true, best: checked.score };
+        });
+        const place = (await runsOf(game)).filter((r) => r.board === board).sort((a, b) => b.score - a.score || a.at - b.at).findIndex((r) => r.player === me);
+        return json({ ...result, place, game: arcadeGame(game)!.name });
+      }
+      return json({ error: "Not found" }, 404);
+    },
+  };
+}
