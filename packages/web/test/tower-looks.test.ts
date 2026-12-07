@@ -90,3 +90,38 @@ describe("Tower of Ryan's end card", () => {
     expect(tallyLines(new RunCounter().tally(3, [])).map((l) => l.label)).toEqual(["Waves held"]);
   });
 });
+
+describe("Tower of Ryan's feats and best waves", () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+
+  it("earns each feat once, and says which is closest next", async () => {
+    const { settleFeats, featsDone } = await import("../src/arcade/tower/feats");
+    store.clear();
+    const run = new RunCounter();
+    run.see([], [{ kind: "boss-down", x: 0, y: 0 }], 12);
+    const t = run.tally(13, []);
+    const first = settleFeats(t, { mode: "classic" });
+    expect(first.earned.map((f) => f.id).sort()).toEqual(["boss1", "clean10", "wave10"]);
+    expect(featsDone().sort()).toEqual(["boss1", "clean10", "wave10"]);
+    // Twelve waves held of twenty: the closest one left.
+    expect(first.next?.feat.id).toBe("wave20");
+    expect(first.next?.near).toBeCloseTo(0.6);
+    expect(settleFeats(t, { mode: "classic" }).earned).toEqual([]);
+  });
+
+  it("keeps the best wave per rules, and says how near a run came", async () => {
+    const { bestKey, bestLine, bestWave, reachWave } = await import("../src/arcade/tower/feats");
+    store.clear();
+    const key = bestKey({ mode: "wild", toughness: 100, lives: 20 });
+    expect(bestWave(key)).toBe(0);
+    expect(reachWave(key, 12)).toBe(true);
+    expect(reachWave(key, 9)).toBe(false);
+    expect(bestWave(key)).toBe(12);
+    expect(bestKey({ mode: "wild", id: "daily" })).not.toBe(key);
+    expect(bestLine(14, 12)).toMatch(/New best: wave 14/);
+    expect(bestLine(10, 12)).toMatch(/2 waves short/);
+    expect(bestLine(3, 12)).toMatch(/Your best here: wave 12/);
+    expect(bestLine(5, 0)).toMatch(/First run/);
+  });
+});

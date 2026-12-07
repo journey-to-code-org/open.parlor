@@ -2861,6 +2861,15 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 /* Not in this game: shown, dimmed, so players know it exists. */
 .arcade-btn.item[data-locked] { opacity: 0.5; border-bottom-style: dashed; }
 .arcade-btn.item[data-locked] small { color: rgba(255, 255, 255, 0.7); }
+/* A word over the field for a moment (Tower of Ryan's new best wave): over the picture, taking no room. */
+.arcade-toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); padding: 10px 18px; border-radius: 10px; background: rgba(14, 21, 48, 0.88); color: #ffd166; font-weight: 900; font-size: 1.3rem; letter-spacing: 0.02em; pointer-events: none; box-shadow: 0 0 24px rgba(255, 209, 102, 0.45); animation: arcade-toast 2.6s ease-out both; }
+@keyframes arcade-toast { 0% { opacity: 0; transform: translate(-50%, 12px) scale(0.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 20% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .arcade-toast { animation: none; } }
+.arcade-tip.arcade-streak-line { background: #2a1606; color: #ffd8a8; }
+.arcade-tip.arcade-streak-line b { color: #ff9f43; }
+/* The end card's lines about bests and feats: the new ones gold. */
+.arcade-note { margin: 4px 0; }
+.arcade-note.new { color: #ffd166; font-weight: 700; }
 /* Tower of Ryan's shop, drawn: a picture of each thing over its name (smaller on a phone). */
 .arcade-btn.item .arcade-icon { display: block; margin: 0 auto 2px; }
 /* On a phone the picture stands in for the name (which the tip line under the shop still gives), so the shop takes no more room. */

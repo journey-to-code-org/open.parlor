@@ -1601,11 +1601,11 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         if (e.kind === "nope" && e.seat !== me) continue;
         if (e.text && words.length < 40 && e.kind !== "boom" && e.kind !== "hazard" && e.kind !== "boss-pose") {
           const big = e.kind === "perfect" || e.kind === "extend" || e.kind === "medal-lost" || ["quake", "fog", "rush", "mum", "offer", "mutator", "cleared", "out"].includes(e.kind);
-          const wild = ["quake", "fog", "rush", "mum", "offer", "mutator", "cleared", "nemesis", "nemesis-down", "raid", "out", "grumble", "upkeep", "blizzard", "promoted", "enraged", "contract", "contract-paid", "contract-broken"].includes(e.kind);
+          const wild = ["quake", "fog", "rush", "mum", "offer", "mutator", "cleared", "nemesis", "nemesis-down", "raid", "out", "grumble", "upkeep", "blizzard", "promoted", "enraged", "contract", "contract-paid", "contract-broken", "streak", "streak-lost"].includes(e.kind);
           const colour =
-            e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "pouch" || e.kind === "mutator" || e.kind === "cleared" || e.kind === "grumble" || e.kind === "promoted" || e.kind === "contract" || e.kind === "contract-paid"
+            e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "pouch" || e.kind === "mutator" || e.kind === "cleared" || e.kind === "grumble" || e.kind === "promoted" || e.kind === "contract" || e.kind === "contract-paid" || e.kind === "streak"
               ? "#ffd166"
-              : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" || e.kind === "tower-down" || e.kind === "steal" || e.kind === "raid" || e.kind === "out" || e.kind === "nemesis" || e.kind === "enraged" || e.kind === "contract-broken"
+              : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" || e.kind === "tower-down" || e.kind === "steal" || e.kind === "raid" || e.kind === "out" || e.kind === "nemesis" || e.kind === "enraged" || e.kind === "contract-broken" || e.kind === "streak-lost"
                 ? "#ff8a8a"
                 : "#ffffff";
           const slow = big || wild || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "nope" || e.kind === "frenzy" || e.kind === "lucky" || e.kind === "cashout";

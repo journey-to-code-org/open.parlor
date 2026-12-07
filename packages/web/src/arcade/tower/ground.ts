@@ -36,6 +36,8 @@ export type WildBuild = Omit<Build, "next" | "shop"> & {
   secrets?: { seat: number; text: string; raid?: boolean }[];
   /** Powers (games 0.1.52): a meteor on a hex, a blizzard over the field; `wait`, ticks each seat has to wait. */
   powers?: { key: string; label: string; hint: string; cost: number; tone: string; aimed: boolean; wait: number[] }[];
+  /** Wild's perfect streak (games 0.1.53). */
+  streak?: number;
   /** Wild's contract on this wave (games 0.1.52). */
   contract?: { key: string; label: string; hint: string; reward: number; broken: boolean; inTicks?: number };
 };

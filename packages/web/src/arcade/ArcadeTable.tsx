@@ -23,6 +23,7 @@ import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
 import { createArcadeScreen, toneOf, type ArcadePointer } from "./screen";
 import { ShopIcon } from "./tower/ShopIcon";
 import { RunCounter, tallyLines } from "./tower/looks";
+import { bestKey, bestLine, bestWave, reachWave, settleFeats } from "./tower/feats";
 import { lookMotion } from "./bulwark-look";
 import { arcadeAudio, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { createTowerSfx, setTowerVolume, towerVolume } from "./tower/sfx";
@@ -121,6 +122,8 @@ interface Ending {
   stage: string;
   time: string;
   scores: number[];
+  /** Tower of Ryan: the best wave, the feats this run did, and the one it came closest to. */
+  notes?: string[];
 }
 /** What the house made of the run: still on its way, kept or not, or never got there. */
 type Posted = { state: "sending" } | { state: "failed" } | { state: "done"; kept: boolean; best: number; place: number; top: HouseRun[] };
@@ -173,8 +176,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [run, setRun] = useState(0);
   const [paused, setPaused] = useState(false);
   const [ending, setEnding] = useState<Ending | null>(null);
-  /** Tower of Ryan's run, counted as it goes, for the end card. */
+  /** Tower of Ryan's run, counted as it goes, for the end card; the best wave before it, and whether it's been beaten yet. */
   const runCounter = useRef(new RunCounter());
+  const bestBefore = useRef({ key: "", wave: 0, beaten: false });
+  /** A moment worth a word over the field (a new best wave), and until when. */
+  const [toast, setToast] = useState<string | null>(null);
   const [house] = useState(() => (shared ? null : loadArcadeHouse()));
   const [posted, setPosted] = useState<Posted | null>(null);
   const [hud, setHud] = useState<Hud>({ stage: "", lives: 0, stats: [], build: null, market: null });
@@ -328,6 +334,10 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     gl.current?.reset();
     controls.clear();
     runCounter.current.clear();
+    if (id === "bulwark") {
+      const key = bestKey(rules as never);
+      bestBefore.current = { key, wave: bestWave(key), beaten: false };
+    }
     setEnding(null);
     setPaused(false);
     setChosen(null);
@@ -358,7 +368,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       }
       const seen = game.view(state);
       const heard = seen.events;
-      if (id === "bulwark") runCounter.current.see(seen.things, heard);
+      if (id === "bulwark") runCounter.current.see(seen.things, heard, Number(/Wave (\d+)/.exec(seen.stage ?? "")?.[1] ?? 0));
       screen.hear(heard, false, 0);
       screen.settle();
       gl.current?.hear(heard);
@@ -371,7 +381,16 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       for (let seat = 1; seat < seats; seat++) inputs.push(game.bot(state, seat, WINGMAN));
       game.step(state, rec.tick(inputs));
       const view = game.view(state);
-      if (id === "bulwark") runCounter.current.see(view.things, view.events);
+      if (id === "bulwark") {
+        const wave = Number(/Wave (\d+)/.exec(view.stage ?? "")?.[1] ?? 0);
+        runCounter.current.see(view.things, view.events, wave);
+        // A new best wave: kept as it's reached, and said once a run, over the field.
+        if (!watch && view.events.some((e) => e.kind === "wave") && reachWave(bestBefore.current.key, wave) && bestBefore.current.wave > 0 && !bestBefore.current.beaten) {
+          bestBefore.current.beaten = true;
+          setToast(`New best wave! ${wave}`);
+          notes([659, 784, 1046]);
+        }
+      }
       screen.hear(view.events, false, 0);
       screen.settle();
       gl.current?.hear(view.events);
@@ -383,7 +402,20 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         const isBest = !watch && saveArcadeBest(id, rules, seats, sum.score);
         const now = loadArcadeBest(id, rules, seats);
         setBest(now);
-        setEnding({ score: sum.score, best: now, isBest, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores });
+        // Tower of Ryan: how this run stands against the best wave, the feats it did, and what's next.
+        let towerNotes: string[] | undefined;
+        if (id === "bulwark" && !watch) {
+          const wave = Number(/Wave (\d+)/.exec(view.stage ?? "")?.[1] ?? 0);
+          const tally = runCounter.current.tally(wave, view.build?.built ?? []);
+          const feats = settleFeats(tally, rules as never);
+          towerNotes = [
+            bestLine(wave, bestBefore.current.wave),
+            ...feats.earned.map((f) => `New feat: ${f.label}. ${f.hint}`),
+            feats.next ? `Next feat: ${feats.next.feat.label} (${Math.round(feats.next.near * 100)}% there). ${feats.next.feat.hint}` : null,
+            `Feats: ${feats.done} of ${feats.of}.`,
+          ].filter((x): x is string => !!x);
+        }
+        setEnding({ score: sum.score, best: now, isBest, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores, ...(towerNotes ? { notes: towerNotes } : {}) });
         if (isBest && sum.score > 0) notes([523, 659, 784, 1046, 1318]);
         if (house && !watch) {
           setPosted({ state: "sending" });
@@ -475,7 +507,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (bankEl.current && market) bankEl.current.textContent = shortly(market.bank);
       if (me) {
         const building = build
-          ? `|${build.bank}|${build.lives}|${build.next ? `${build.next.wave}:${Math.ceil(build.next.inTicks / game.rate)}:${build.next.bonus}:${build.next.weather?.key ?? ""}` : ""}|${build.built.map((b) => `${b.id}:${b.level}:${b.upgrade}:${b.sell}`).join(",")}|${build.banks?.join(",") ?? ""}|${build.livesBy?.join(",") ?? ""}|${build.offer?.map((o) => o.key).join(",") ?? ""}|${build.weather?.key ?? ""}|${build.mutators?.length ?? 0}|${build.raid ?? ""}|${build.shop.map((i) => i.cost).join(",")}|${build.powers?.map((p) => `${p.cost}:${Math.ceil((p.wait[mySeat] ?? 0) / game.rate)}`).join(",") ?? ""}|${build.contract ? `${build.contract.key}:${build.contract.broken}:${Math.ceil((build.contract.inTicks ?? 0) / game.rate)}` : ""}`
+          ? `|${build.bank}|${build.lives}|${build.next ? `${build.next.wave}:${Math.ceil(build.next.inTicks / game.rate)}:${build.next.bonus}:${build.next.weather?.key ?? ""}` : ""}|${build.built.map((b) => `${b.id}:${b.level}:${b.upgrade}:${b.sell}`).join(",")}|${build.banks?.join(",") ?? ""}|${build.livesBy?.join(",") ?? ""}|${build.offer?.map((o) => o.key).join(",") ?? ""}|${build.weather?.key ?? ""}|${build.mutators?.length ?? 0}|${build.raid ?? ""}|${build.shop.map((i) => i.cost).join(",")}|${build.powers?.map((p) => `${p.cost}:${Math.ceil((p.wait[mySeat] ?? 0) / game.rate)}`).join(",") ?? ""}|${build.contract ? `${build.contract.key}:${build.contract.broken}:${Math.ceil((build.contract.inTicks ?? 0) / game.rate)}` : ""}|${build.streak ?? 0}`
           : "";
         // The bank is written straight to the page; the list is drawn again only when what it says changes.
         const selling = market ? `|${market.perSecond}|${market.perTap}|${market.items.map((i) => `${i.key}:${i.cost}:${i.owned ?? ""}:${i.can ? 1 : 0}:${i.label}`).join(",")}|${market.badges.map((b) => b.label).join(",")}` : "";
@@ -692,6 +724,12 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const secret = build?.secrets?.find((x) => x.seat === meSeat);
   const pickedItem = build && pick ? (build.shop.find((i) => i.key === pick) ?? build.powers?.find((p) => `power:${p.key}` === pick)) : undefined;
   const nameOf = (seat: number) => (table ?? stream)?.names[seat] ?? (seat === 0 ? "You" : `Computer ${seat}`);
+  // A word over the field fades after a couple of seconds.
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(timer);
+  }, [toast]);
   // The first thing in the shop is picked to begin with, so the first tap on the field builds.
   useEffect(() => {
     if (build && pick === null && !chosen) setPick(build.shop[0]?.key ?? null);
@@ -750,6 +788,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       stage: market ? null : ending.stage,
       time: ending.time,
       // Tower of Ryan's run, told: waves held, its best tower, what it brought down.
+      notes: ending.notes ?? [],
       tally: id === "bulwark" && build ? tallyLines(runCounter.current.tally(Number(/Wave (\d+)/.exec(ending.stage ?? "")?.[1] ?? 0), build.built)) : [],
       pairs:
         ending.scores.length > 1
@@ -799,6 +838,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         <div className={`arcade-stage ${market ? "short" : ""}`}>
           <canvas ref={glCanvas} className="arcade-gl" aria-hidden />
           <canvas ref={canvas} tabIndex={0} aria-label={`${game.name}: the field`} />
+          {toast && (
+            <div className="arcade-toast" role="status">
+              {toast}
+            </div>
+          )}
           {/* The pause and game-over sheets are a Solid island (solid/arcade/Sheets.tsx). */}
           <LiveSolidIsland mount={mountArcadeSheets} props={sheets} />
         </div>
@@ -926,6 +970,12 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
               })}
           </div>
         )}
+        {/* Wild's perfect streak: what's at stake on this wave. */}
+        {build?.streak && build.streak >= 2 && !ending ? (
+          <p className="arcade-tip arcade-streak-line">
+            <b>🔥 Perfect ×{build.streak}</b> Hold this wave with nothing through for +{4 * Math.min(10, build.streak + 1)} gold.
+          </p>
+        ) : null}
         {/* Wild's contract on this wave: a line of its own, so it never pushes the rail off a phone. */}
         {build?.contract && !ending && (
           <p className="arcade-tip arcade-contract-line" data-broken={build.contract.broken ? "" : undefined} title={build.contract.hint}>

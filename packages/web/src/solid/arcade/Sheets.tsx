@@ -25,6 +25,8 @@ export interface SheetsProps {
     pairs: { who: string; points: string }[];
     /** The run told in a few lines (Tower of Ryan's: waves held, best tower, what it brought down). */
     tally?: { label: string; value: string }[];
+    /** Lines about the run against the ones before it (Tower of Ryan's best wave and feats). */
+    notes?: string[];
   };
   /** The house this device posts its runs to, and how the post went. */
   house: null | { name: string; posted: null | { state: "sending" } | { state: "failed" } | { state: "done"; line: string; top: { key: string; who: string; points: string; me: boolean }[] } };
@@ -71,6 +73,7 @@ function Sheets(props: { now: () => SheetsProps }) {
               <Show when={ending().rival}>
                 <p class="arcade-rival">{ending().rival}</p>
               </Show>
+              <Index each={ending().notes ?? []}>{(line) => <p class={line().startsWith("New") ? "arcade-note new" : "arcade-note"}>{line()}</p>}</Index>
               <Show when={p().house?.posted && p().house}>
                 {(house) => (
                   <div class="arcade-house">

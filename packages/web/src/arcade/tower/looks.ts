@@ -239,6 +239,15 @@ export interface RunTally {
   meteors: number;
   biggestHit: number;
   best: { label: string; kills: number; rank: number; level: number } | null;
+  /** The first wave anything got through (0: nothing has). */
+  firstLeak: number;
+  /** The most a single meteor caught, the longest perfect streak, and the most of these standing at once. */
+  meteorMost: number;
+  streakBest: number;
+  wallsMost: number;
+  minesMost: number;
+  /** The highest stripes any tower reached. */
+  rankMost: number;
 }
 
 /** Counts a run's moments as they happen. Elites are counted by name going off the field without getting through. */
@@ -246,14 +255,14 @@ export class RunCounter {
   private t: RunTally = RunCounter.empty();
   private elitesOn = new Map<number, { x: number; y: number }>();
   static empty(): RunTally {
-    return { waves: 0, elites: 0, bosses: 0, contracts: 0, contractsOffered: 0, meteors: 0, biggestHit: 0, best: null };
+    return { waves: 0, elites: 0, bosses: 0, contracts: 0, contractsOffered: 0, meteors: 0, biggestHit: 0, best: null, firstLeak: 0, meteorMost: 0, streakBest: 0, wallsMost: 0, minesMost: 0, rankMost: 0 };
   }
   clear() {
     this.t = RunCounter.empty();
     this.elitesOn.clear();
   }
   /** One frame: what's on the field, and what happened. */
-  see(things: readonly { id: number; kind: string; mark?: string; x: number; y: number }[], events: readonly { kind: string; x: number; y: number; hurt?: number }[]) {
+  see(things: readonly { id: number; kind: string; mark?: string; x: number; y: number; rank?: number }[], events: readonly { kind: string; x: number; y: number; hurt?: number; amount?: number }[], wave = 0) {
     const now = new Map<number, { x: number; y: number }>();
     for (const t of things) if (t.mark === "elite") now.set(t.id, { x: t.x, y: t.y });
     const leaks = events.filter((e) => e.kind === "leak");
@@ -263,7 +272,19 @@ export class RunCounter {
       if (!leaks.some((l) => Math.abs(l.x - at.x) < 700 && Math.abs(l.y - at.y) < 700)) this.t.elites++;
     }
     this.elitesOn = now;
+    let walls = 0;
+    let mines = 0;
+    for (const t of things) {
+      if (t.kind === "tower:wall") walls++;
+      else if (t.kind === "tower:mine") mines++;
+      if ((t.rank ?? 0) > this.t.rankMost) this.t.rankMost = t.rank!;
+    }
+    this.t.wallsMost = Math.max(this.t.wallsMost, walls);
+    this.t.minesMost = Math.max(this.t.minesMost, mines);
     for (const e of events) {
+      if (e.kind === "leak" && (e.amount ?? 0) > 0 && !this.t.firstLeak) this.t.firstLeak = Math.max(1, wave);
+      if (e.kind === "meteor-hit") this.t.meteorMost = Math.max(this.t.meteorMost, e.amount ?? 0);
+      if (e.kind === "streak") this.t.streakBest = Math.max(this.t.streakBest, e.amount ?? 0);
       if (e.kind === "boss-down") this.t.bosses++;
       else if (e.kind === "contract") this.t.contractsOffered++;
       else if (e.kind === "contract-paid") this.t.contracts++;

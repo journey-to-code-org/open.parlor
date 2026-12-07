@@ -3,6 +3,36 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## Fun and coming back: a playtest, perfect streaks, best waves and feats (same branch)
+
+Asked for: "run through this game again to make sure its incredibly fun and addictive".
+
+**A playtest by simulation first:** bot games at three skills in every mode, measured for waves, run length, dead time, gold banked, what gets through and when.
+- **Pacing is good for "one more go":** waves of about 15 seconds, runs of 3 to 10 minutes, almost no dead time.
+- **Runs end at bosses, nearly always:** deaths bunch at waves 11–13, 21–23, 32–34. Bosses are most of what gets through in Wild, with flyers too in Standard.
+- **The waves between bosses had nothing at stake:** next to nothing got through them.
+
+**What changed:**
+- **Perfect streaks (Wild, games 0.1.53):** something to protect on every wave. Each wave held with nothing through pays more, one leak loses it. While a streak of two or more is on, a line over the rail says what this wave is worth ("🔥 Perfect ×5 · +24 gold"). It's said in words when it grows or is lost, with a rising arpeggio or a falling slide.
+- **Best wave, kept per rules on this device** (mode, toughness, lives, ascension; the daily run apart). Passing it mid-run says "New best wave!" over the field once, with a chime; a toast over the picture takes no room. The end card says how this run stood: "New best: wave 25 (was 23)", "So close: 2 waves short of your best (23)", or the best to beat.
+- **Feats:** eighteen goals longer than a run, kept on this device, among them:
+  - holding 10, 20, 30, 40 and 50 waves;
+  - a boss, and three in a run;
+  - the first ten waves with nothing through;
+  - a perfect streak of ten;
+  - a Legend tower;
+  - ten elites, three contracts;
+  - eight in one meteor, 5,000 in one hit;
+  - ten walls, three mines;
+  - a daily run's ten waves;
+  - thirty waves ascended.
+
+  The end card names any new ones, and the one this run came closest to, with how close ("Next feat: Old hand (65% there)"), and the count ("Feats: 7 of 18").
+- **Calls:**
+  - Best waves and feats are kept on the device only, and change nothing in play: every mode gets them without touching Classic's or Siege's rules, and recorded games still replay.
+  - A watched game earns nothing.
+  - Bosses are left as the walls they are: the run's big moments, and what the meteor is for.
+
 ## Tower of Ryan looks like a place, and a run shows its history (branch `feat/bulwark-looks`)
 
 Asked for: the visual list (the board as a place, towers, creeps, feedback, interface) "and a road headed south after getting to the gate", in one patch. The sums are in `tower/looks.ts` (tested); the flat drawing is in `tower/paint2d.ts`; the 3-D in `scene3d-gl.ts`.
