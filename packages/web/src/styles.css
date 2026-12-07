@@ -2861,6 +2861,13 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 /* Not in this game: shown, dimmed, so players know it exists. */
 .arcade-btn.item[data-locked] { opacity: 0.5; border-bottom-style: dashed; }
 .arcade-btn.item[data-locked] small { color: rgba(255, 255, 255, 0.7); }
+/* Tower of Ryan's shop, drawn: a picture of each thing over its name (smaller on a phone). */
+.arcade-btn.item .arcade-icon { display: block; margin: 0 auto 2px; }
+/* On a phone the picture stands in for the name (which the tip line under the shop still gives), so the shop takes no more room. */
+@media (max-width: 560px) {
+  .arcade-btn.item .arcade-icon { width: 22px; height: 22px; margin-bottom: 0; }
+  .arcade-btn.item:has(.arcade-icon) b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* Tower of Ryan's powers, by the send button: a meteor (aimed) and a blizzard. */
 .arcade-btn.arcade-power { border-bottom-width: 3px; }
 .arcade-btn.arcade-power small { color: var(--gold); font-variant-numeric: tabular-nums; }

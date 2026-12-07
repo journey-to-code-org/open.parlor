@@ -20,7 +20,9 @@ import { mountArcadeSheets, type SheetsProps } from "../solid/arcade/Sheets";
 import { LiveSolidIsland } from "../wifi/island";
 import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
-import { createArcadeScreen, type ArcadePointer } from "./screen";
+import { createArcadeScreen, toneOf, type ArcadePointer } from "./screen";
+import { ShopIcon } from "./tower/ShopIcon";
+import { RunCounter, tallyLines } from "./tower/looks";
 import { lookMotion } from "./bulwark-look";
 import { arcadeAudio, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { createTowerSfx, setTowerVolume, towerVolume } from "./tower/sfx";
@@ -171,6 +173,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [run, setRun] = useState(0);
   const [paused, setPaused] = useState(false);
   const [ending, setEnding] = useState<Ending | null>(null);
+  /** Tower of Ryan's run, counted as it goes, for the end card. */
+  const runCounter = useRef(new RunCounter());
   const [house] = useState(() => (shared ? null : loadArcadeHouse()));
   const [posted, setPosted] = useState<Posted | null>(null);
   const [hud, setHud] = useState<Hud>({ stage: "", lives: 0, stats: [], build: null, market: null });
@@ -323,6 +327,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     screen.resize();
     gl.current?.reset();
     controls.clear();
+    runCounter.current.clear();
     setEnding(null);
     setPaused(false);
     setChosen(null);
@@ -351,7 +356,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         sinceOrder++;
         game.step(state, held());
       }
-      const heard = game.view(state).events;
+      const seen = game.view(state);
+      const heard = seen.events;
+      if (id === "bulwark") runCounter.current.see(seen.things, heard);
       screen.hear(heard, false, 0);
       screen.settle();
       gl.current?.hear(heard);
@@ -364,6 +371,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       for (let seat = 1; seat < seats; seat++) inputs.push(game.bot(state, seat, WINGMAN));
       game.step(state, rec.tick(inputs));
       const view = game.view(state);
+      if (id === "bulwark") runCounter.current.see(view.things, view.events);
       screen.hear(view.events, false, 0);
       screen.settle();
       gl.current?.hear(view.events);
@@ -403,7 +411,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           frame++;
         }
       } else if ((table || !pausedRef.current) && !over) {
-        owed += dt;
+        // A big moment slows a game played here for a beat (never one played together, which keeps time).
+        owed += dt * (table ? 1 : (screen.pace?.() ?? 1));
         // Catch up a few ticks at most: after a long stall the game carries on from where it was.
         let steps = 0;
         while (owed >= stepMs && steps++ < 5 && !over) {
@@ -740,6 +749,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       market: !!market,
       stage: market ? null : ending.stage,
       time: ending.time,
+      // Tower of Ryan's run, told: waves held, its best tower, what it brought down.
+      tally: id === "bulwark" && build ? tallyLines(runCounter.current.tally(Number(/Wave (\d+)/.exec(ending.stage ?? "")?.[1] ?? 0), build.built)) : [],
       pairs:
         ending.scores.length > 1
           ? ending.scores.map((n, seat) => ({
@@ -880,6 +891,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
               build.shop.map((item, i) => (
                 // A thing not in this game stays in the shop, locked, so players know it's there to be had (tapping it says where).
                 <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} data-locked={item.locked ? "" : undefined} aria-pressed={pick === item.key} aria-disabled={item.locked ? true : undefined} disabled={!item.locked && item.cost > myBank} title={`${item.locked ? `${item.locked}. ` : ""}${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
+                  <ShopIcon kind={item.key} colour={toneOf(item.tone)} />
                   <b>{item.label}</b>
                   <small>{item.locked ? "🔒" : item.key === "ryan" ? "Send" : item.cost}</small>
                 </button>
@@ -906,6 +918,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                       setPick(aiming ? null : `power:${p.key}`);
                     }}
                   >
+                    <ShopIcon kind={p.key} colour={toneOf(p.tone)} />
                     <b>{aiming ? "Tap a hex" : p.label}</b>
                     <small>{wait > 0 ? `${wait}s` : p.cost}</small>
                   </button>

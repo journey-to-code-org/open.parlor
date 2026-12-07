@@ -12,6 +12,8 @@
 // which is all the table needs to know about it.
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import { buildableOf, labelOf, siegeGround, type RoadPlacing } from "./tower/ground";
+import { creepPose, daylight, hexOf, Wear } from "./tower/looks";
+import { paintWear, rainy } from "./tower/paint2d";
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -621,6 +623,8 @@ interface World {
   reset(): void;
   /** How hard the picture is shaking just now, in scene units. */
   shake(): number;
+  /** How far past the field's near edge to keep in the picture, in scene units (Tower of Ryan's road going on south). */
+  beyond?: number;
   /** The whole picture gone a colour for a moment (a flash of lightning, a blast): red, green, blue, and how much. */
   flash?(): readonly [number, number, number, number];
   /**
@@ -675,10 +679,20 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
     return { group: g, head };
   }
   // The plinth: a dark hex, rimmed in the builder's colour, a cyan light for each level on its front.
-  put(g, drum(0.255, 0.27, 0.1, slate, 6), 0, 0.05, 0);
-  // The rim shows round the edge only: the slate top sits a little higher, inside it.
+  // By its level, so its strength reads at a glance: timber, then stone, then stone with brass and a pennant.
+  const base = level <= 1 ? paint("#6b4a2c", 0.9) : paint("#6a707c", 0.85);
+  put(g, drum(0.255, 0.27, 0.1, base, 6), 0, 0.05, 0);
+  // The rim shows round the edge only: the top sits a little higher, inside it.
   put(g, drum(0.275, 0.275, 0.02, paint(seatColour(seat), 0.6), 6), 0, 0.1, 0);
-  put(g, drum(0.235, 0.24, 0.025, slate, 6), 0, 0.115, 0);
+  put(g, drum(0.235, 0.24, 0.025, level <= 1 ? paint("#7d5733", 0.9) : slate, 6), 0, 0.115, 0);
+  if (level <= 1) for (let i = 0; i < 6; i++) put(g, box(0.02, 0.012, 0.02, paint("#c9a26b", 0.6)), Math.cos((i * Math.PI) / 3) * 0.2, 0.13, Math.sin((i * Math.PI) / 3) * 0.2);
+  if (level >= 3) {
+    put(g, drum(0.262, 0.262, 0.018, gold, 6), 0, 0.128, 0);
+    const pole = put(g, drum(0.008, 0.008, 0.34, wood, 5), -0.2, 0.3, -0.12);
+    const pennant = new Mesh(new PlaneGeometry(0.12, 0.06), new MeshStandardMaterial({ color: seatColour(seat), side: DoubleSide, roughness: 0.8 }));
+    pennant.name = "pennant";
+    put(pole, pennant, 0.06, 0.13, 0);
+  }
   for (let i = 0; i < level; i++) put(g, box(0.045, 0.018, 0.012, cyan), 0.235, 0.06, (i - (level - 1) / 2) * 0.07).rotation.y = Math.PI / 2;
   const grow = 1 + (level - 1) * 0.12;
   /** Three legs splayed from a hub at height `h`. */
@@ -1136,7 +1150,8 @@ function dropCreep(c: Creep) {
 function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World {
   void loadBulwarkLook();
   scene.background = new Color("#22382b");
-  scene.add(new HemisphereLight(0xdcefff, 0x41553a, 1.25));
+  const hemi = new HemisphereLight(0xdcefff, 0x41553a, 1.25);
+  scene.add(hemi);
   const sun = new DirectionalLight(0xfff0d2, 2.4);
   sun.position.set(FW / 2 - 4, 9, FH / 2 - 2.5);
   sun.target.position.set(FW / 2, 0, FH / 2);
@@ -1186,6 +1201,36 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   scene.add(moles);
   const moleLast = new Map<number, [number, number]>();
   const fogged = new Fog("#c8d2dc", 11, 26);
+  // ---- The run's looks (tower/looks.ts) ----
+  /** The wear on the board, painted on a sheet over it when it changes. */
+  const wear = new Wear();
+  let wearSheet: { canvas: HTMLCanvasElement; texture: CanvasTexture; mesh: Mesh } | null = null;
+  let wearPainted = -1;
+  /** Rain: streaks falling over the field. */
+  const DROPS = 420;
+  const rainAt = new Float32Array(DROPS * 6);
+  const rainGeo = new BufferGeometry();
+  rainGeo.setAttribute("position", new BufferAttribute(rainAt, 3).setUsage(DynamicDrawUsage));
+  const rain = new LineSegments(rainGeo, new LineBasicMaterial({ color: "#c8dcff", transparent: true, opacity: 0.45, depthWrite: false }));
+  rain.frustumCulled = false;
+  rain.visible = false;
+  scene.add(rain);
+  for (let i = 0; i < DROPS; i++) {
+    const x = Math.random() * (FW + 2) - 1;
+    const y = Math.random() * 4;
+    const z = Math.random() * (FH + 2) - 1;
+    rainAt.set([x, y, z, x - 0.03, y + 0.22, z - 0.02], i * 6);
+  }
+  /** Towers that make a combo together: a glowing thread between each pair. */
+  const links = new Group();
+  scene.add(links);
+  let linksKey = "";
+  /** When each tower was first seen (ms): it rises out of the ground. */
+  const bornAt = new Map<number, number>();
+  /** Where each tower is looking while it has nothing to shoot. */
+  const idle = new Map<number, { shown: number; was: number; still: number }>();
+  /** A soft glow, for torches and eyes in the dark. */
+  const torchHalo = haloTexture();
 
   // Where the player is pointing: a frame round the square, and the reach of what stands or would stand there.
   const frameBars = new Group();
@@ -1421,6 +1466,72 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       };
       strip(-REACH_OUT + 200, 0);
       strip(FH / K, FH / K + 600);
+      // Past the gate the road goes on south, winding over the fields to a far town.
+      const gx = grid.exit >= 0 ? grid.centre(grid.exit)[0] : FW / K / 2;
+      const top = FH / K + 600;
+      const end = FH / K + 4200;
+      const sh = Math.round((end - top) * s);
+      const south = canvasTexture(tw, sh, (g, noise) => {
+        turf(g, tw, sh, noise, s / K);
+        // Fields: strips a little lighter and darker, hedged.
+        for (let k = 1; k < 6; k++) {
+          g.fillStyle = k % 2 ? "rgba(120,150,70,0.18)" : "rgba(30,60,30,0.15)";
+          g.fillRect(0, (k * sh) / 6, tw, sh / 6);
+          g.fillStyle = "#2f5a2c";
+          g.fillRect(0, (k * sh) / 6 - 3, tw, 6);
+        }
+        g.translate(0, -top * s);
+        const way: [number, number][] = [[gx, top - 400], [gx + 260, top + 500], [gx - 320, top + 1500], [gx + 180, top + 2500], [gx - 60, end + 200]];
+        paintRoads(g, [way.map(([x, y]) => [x * s, y * s] as [number, number])], px, bulwarkLook().roadBend, { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.45)", stone: "#5c5348", grass: "#2f6a33" }, () => ({ start: false, end: false }));
+      }, 79);
+      const southMesh = new Mesh(new PlaneGeometry(FW, (end - top) * K).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: south, roughness: 1 }));
+      southMesh.receiveShadow = true;
+      put(land, southMesh, FW / 2, -0.004, ((top + end) / 2) * K);
+      // Fences along it, and the far town: houses with red roofs and a spire, at the end of the road.
+      const post = paint("#7a5a3a", 0.9);
+      for (let z = top * K + 0.1; z < end * K - 0.4; z += 0.32)
+        for (const side of [-1, 1]) {
+          const near = Math.sin((z - top * K) * 0.9) * 0.25;
+          put(land, box(0.025, 0.09, 0.025, post), gx * K + near + side * 0.45, 0.045, z);
+          put(land, box(0.012, 0.012, 0.32, post), gx * K + near + side * 0.45, 0.07, z + 0.16);
+        }
+      const walls = paint("#d8c8a8", 0.85);
+      const roof = paint("#9b4a3a", 0.8);
+      for (let i = 0; i < 9; i++) {
+        const hx = gx * K + (i % 2 ? -1 : 1) * (0.7 + n() * 1.6);
+        const hz = end * K - 0.6 - n() * 1.2;
+        const w = 0.22 + n() * 0.12;
+        put(land, box(w, 0.18, w * 0.8, walls), hx, 0.09, hz);
+        const r = put(land, spike(w * 0.8, 0.16, roof, 4), hx, 0.26, hz);
+        r.rotation.y = Math.PI / 4;
+      }
+      put(land, drum(0.05, 0.06, 0.5, walls, 8), gx * K - 0.4, 0.25, end * K - 0.9);
+      put(land, spike(0.07, 0.22, roof, 8), gx * K - 0.4, 0.61, end * K - 0.9);
+    }
+    // Round the board: a fence down each side, and a ruined wall in the woods.
+    if (grid.hex) {
+      const post = paint("#7a5a3a", 0.9);
+      for (const x of [-0.3, FW + 0.3])
+        for (let z = 0.2; z < FH - 0.1; z += 0.42) {
+          put(land, box(0.03, 0.12, 0.03, post), x, 0.06, z);
+          put(land, box(0.014, 0.014, 0.42, post), x, 0.09, z + 0.21);
+          put(land, box(0.014, 0.014, 0.42, post), x, 0.05, z + 0.21);
+        }
+      const ruin = paint("#8f8a7e", 0.95);
+      for (let i = 0; i < 7; i++) {
+        const block = put(land, box(0.26, 0.08 + n() * 0.28, 0.14, ruin), -1.1 - (i % 2) * 0.05, 0, FH * 0.42 + i * 0.28);
+        block.position.y = (block.geometry as BoxGeometry).parameters.height / 2;
+        block.rotation.y = (n() - 0.5) * 0.3;
+      }
+      for (let i = 0; i < 5; i++) put(land, solid(new DodecahedronGeometry(0.06 + n() * 0.05, 0), ruin), -0.9 - n() * 0.5, 0.03, FH * 0.42 + n() * 2);
+      // The caves are in a hillside: green mounds over and behind them, rock showing through.
+      const hill = paint("#4f7a45", 0.95);
+      const rock = paint("#6f737c", 0.95);
+      for (let i = 0; i < 16; i++) {
+        const mound = solid(new DodecahedronGeometry(0.9 + n() * 0.9, 1), i % 4 ? hill : rock);
+        mound.scale.set(1.4, 0.45 + n() * 0.25, 1);
+        put(land, mound, -1 + (i / 15) * (FW + 2), 0, -1.9 - n() * 1.4);
+      }
     }
     for (const [sx, sy] of doors) {
       const mouthZ = Math.min(sy * K, 0) - 0.42;
@@ -1517,6 +1628,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   return {
     tilt: 0.6,
     headroom: 0.9,
+    beyond: 1.1,
     shake: () => shaking,
     reset() {
       for (const t of towers.values()) scrapModel(t.group);
@@ -1536,6 +1648,33 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     },
     hear(events) {
       shaking *= 0.86;
+      wear.hear(events);
+      for (const e of events) {
+        if (e.kind === "wave" && e.amount === 1) wear.clear();
+        if (e.kind !== "pop" && e.kind !== "sold") continue;
+        const x = e.x * K;
+        const z = e.y * K;
+        if (e.kind === "sold") {
+          // It comes down in stones, gold where it stood.
+          fx.burst(x, 0.3, z, 16, "#7c818b", 0.04, 30, 0.06, 0.006);
+          fx.ring(x, 0.04, z, 0.08, 0.04, 16, "#ffd166");
+          continue;
+        }
+        // What came apart: the creep last drawn nearest, in its own way.
+        let who: Creep | undefined;
+        let best = 0.5 * 0.5;
+        for (const c of creeps.values()) {
+          const d = (c.last[0] * K - x) ** 2 + (c.last[1] * K - z) ** 2;
+          if (d < best) (best = d), (who = c);
+        }
+        const kind = who?.kind;
+        if (kind === "brute" || who?.glow === "#c4c8d0") fx.burst(x, 0.2, z, 12, "#9aa0aa", 0.05, 40, 0.07, 0.006);
+        else if (kind === "splitter" || kind === "splitling") fx.burst(x, 0.15, z, 18, "#9b6bff", 0.05, 30, 0.05, 0.003);
+        else if (kind === "swarm") fx.burst(x, 0.12, z, 20, toneOf(e.tone), 0.07, 22, 0.03);
+        else if (kind === "flyer") fx.burst(x, 0.5, z, 14, toneOf(e.tone), 0.02, 80, 0.04, 0.0006);
+        else if (kind === "gremlin") fx.burst(x, 0.2, z, 14, "#ffd166", 0.05, 40, 0.04, 0.005);
+        else if (kind === "runner") fx.burst(x, 0.08, z, 10, "#b4a082", 0.03, 26, 0.06, 0.001);
+      }
       for (const h of [...holes.children]) {
         h.userData.life--;
         const left = Math.min(1, h.userData.life / 120);
@@ -1676,6 +1815,88 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     show({ view, frame, pointer, still }) {
       const build = view.build;
       if (!build) return;
+      // The hour: morning to night as the waves go by, a boss's sky darker.
+      const wave = Number(/Wave (\d+)/.exec(view.stage ?? "")?.[1] ?? 0);
+      const light = daylight(wave, /Boss/.test(view.stage ?? ""));
+      if (!(scene.background instanceof Color)) scene.background = new Color();
+      (scene.background as Color).set(hexOf(light.sky));
+      hemi.color.set(hexOf(light.skyLight));
+      hemi.groundColor.set(hexOf(light.groundLight));
+      hemi.intensity = light.fill;
+      sun.color.set(hexOf(light.sun));
+      sun.intensity = light.sunStrength;
+      sun.position.set(FW / 2 + light.sunSide * 6, 9 - Math.abs(light.sunSide) * 3, FH / 2 - 2.5);
+      fogged.color.set(hexOf(light.sky)).lerp(new Color("#c8d2dc"), 0.6);
+      // Rain on some waves: streaks falling, the light greyer.
+      const wet = rainy(wave);
+      rain.visible = wet;
+      if (wet) {
+        hemi.intensity *= 0.8;
+        sun.intensity *= 0.6;
+        if (!still) {
+          for (let i = 0; i < DROPS; i++) {
+            const o = i * 6;
+            let y = rainAt[o + 1]! - 0.12;
+            if (y < 0) y += 4;
+            rainAt[o + 1] = y;
+            rainAt[o + 4] = y + 0.22;
+          }
+          rainGeo.attributes.position!.needsUpdate = true;
+        }
+      }
+      // Wear: the road trodden darker, scorches and rubble, on a sheet over the board.
+      const wg = gridOf(build);
+      if (wg.hex) {
+        if (frame % 6 === 0) wear.walk(view.things.filter((x) => x.kind.startsWith("creep:") && x.kind !== "creep:flyer" && x.mark !== "under").map((x) => [x.id, wg.cellAt(x.x, x.y)] as [number, number]));
+        if (!wearSheet) {
+          const canvas = document.createElement("canvas");
+          canvas.width = 768;
+          canvas.height = Math.round((768 * FH) / FW);
+          const texture = new CanvasTexture(canvas);
+          texture.colorSpace = SRGBColorSpace;
+          const mesh = new Mesh(new PlaneGeometry(FW, FH).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+          mesh.renderOrder = 1;
+          mesh.position.set(FW / 2, 0.004, FH / 2);
+          scene.add(mesh);
+          wearSheet = { canvas, texture, mesh };
+        }
+        if (wear.version !== wearPainted && frame % 30 === 0) {
+          wearPainted = wear.version;
+          const g = wearSheet.canvas.getContext("2d")!;
+          g.setTransform(1, 0, 0, 1, 0, 0);
+          g.clearRect(0, 0, wearSheet.canvas.width, wearSheet.canvas.height);
+          g.scale(wearSheet.canvas.width / (FW / K), wearSheet.canvas.height / (FH / K));
+          const road = new Set<number>(siegeGround(build).laid);
+          for (const r of build.roads ?? [build.road]) for (const [x, y] of r) {
+            const c = wg.cellAt(x, y);
+            if (c >= 0) road.add(c);
+          }
+          paintWear(g, wear, wg, road);
+          wearSheet.texture.needsUpdate = true;
+        }
+      }
+      // Towers that make a combo together, joined by a glowing thread.
+      const combos = build.built.filter((b) => b.combo);
+      const lk = combos.map((b) => `${b.id}:${b.combo}`).join(",");
+      if (lk !== linksKey) {
+        linksKey = lk;
+        for (const l of [...links.children]) scrap(l);
+        for (let i = 0; i < combos.length; i++)
+          for (let j = i + 1; j < combos.length; j++) {
+            const a = combos[i]!;
+            const b = combos[j]!;
+            if (a.combo !== b.combo) continue;
+            const [ax, az] = wg.centre(a.row * build.cols + a.col);
+            const [bx, bz] = wg.centre(b.row * build.cols + b.col);
+            const len = Math.hypot(bx - ax, bz - az) * K;
+            if (len > build.cell * K * 1.3) continue;
+            const thread = new Mesh(new BoxGeometry(len, 0.012, 0.012), new MeshBasicMaterial({ color: "#9ff8ff", transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false }));
+            thread.position.set(((ax + bx) / 2) * K, 0.42, ((az + bz) / 2) * K);
+            thread.rotation.y = -Math.atan2(bz - az, bx - ax);
+            links.add(thread);
+          }
+      }
+      for (const l of links.children) ((l as Mesh).material as MeshBasicMaterial).opacity = still ? 0.8 : 0.55 + 0.35 * Math.sin(frame / 10);
       // The land is built once for a field; road laid since (and the sides of shared roads) only
       // paints the ground again, where it changed.
       const zones = (build as { zones?: number[] }).zones;
@@ -1752,6 +1973,57 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
             live.add(made.group);
           }
           tower.group.position.set(t.x * K, 0, t.y * K);
+          // Going up: it rises out of the ground over half a second.
+          if (!bornAt.has(t.id)) bornAt.set(t.id, frame < 5 ? -1 : performance.now());
+          const born = bornAt.get(t.id)!;
+          const rise = born < 0 || still ? 1 : Math.min(1, (performance.now() - born) / 500);
+          tower.group.scale.set(1, Math.max(0.05, rise), 1);
+          // A torch once it's getting dark (not on walls and spikes).
+          if (kind !== "wall" && kind !== "trap") {
+            let torch = tower.group.getObjectByName("torch");
+            if (light.dark > 0.15 && !torch) {
+              torch = new Group();
+              torch.name = "torch";
+              put(torch, box(0.016, 0.16, 0.016, paint("#3a2a1a", 0.9)), 0, 0.08, 0);
+              put(torch, ball(0.018, lit("#ffb347")), 0, 0.18, 0);
+              const halo = new Sprite(new SpriteMaterial({ map: torchHalo, color: "#ff9f43", transparent: true, opacity: 0.7, blending: AdditiveBlending, depthWrite: false }));
+              halo.name = "halo";
+              halo.scale.set(0.3, 0.3, 1);
+              put(torch, halo, 0, 0.19, 0);
+              put(tower.group, torch, 0.22, 0, 0.12);
+            }
+            if (torch) {
+              torch.visible = light.dark > 0.15;
+              const halo = torch.getObjectByName("halo") as Sprite | undefined;
+              if (halo) {
+                (halo.material as SpriteMaterial).opacity = Math.min(1, light.dark * 1.3) * (still ? 1 : 0.85 + 0.15 * Math.sin(frame / 4 + t.id));
+                halo.scale.setScalar(0.25 + light.dark * 0.35);
+              }
+            }
+          }
+          const pennant = tower.group.getObjectByName("pennant");
+          if (pennant && !still) pennant.rotation.y = Math.sin(frame / 9 + t.id) * 0.3;
+          // With nothing to shoot, it looks round at what's coming.
+          let aim = t.angle ?? 27000;
+          if (kind !== "wall" && kind !== "trap" && kind !== "mine" && kind !== "beacon" && kind !== "bait" && !still) {
+            const st = idle.get(t.id) ?? { shown: aim, was: aim, still: 0 };
+            if (aim !== st.was) Object.assign(st, { shown: aim, was: aim, still: 0 });
+            else if (++st.still > 40) {
+              let near: Creep | undefined;
+              let best = 3000 * 3000;
+              for (const c of creeps.values()) {
+                const d = (c.last[0] - t.x) ** 2 + (c.last[1] - t.y) ** 2;
+                if (d < best) (best = d), (near = c);
+              }
+              if (near) {
+                const want = ((Math.atan2(near.last[1] - t.y, near.last[0] - t.x) / Math.PI) * 18000 + 36000) % 36000;
+                const diff = ((want - st.shown + 54000) % 36000) - 18000;
+                st.shown = (st.shown + diff * 0.05 + 36000) % 36000;
+              }
+            }
+            idle.set(t.id, st);
+            aim = st.shown;
+          }
           if (kind === "wall") {
             // Its stones follow the road and its neighbours: laid again whenever that changes.
             const shape = wallOf(t);
@@ -1760,7 +2032,7 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
               tower.wall = key;
               wallInto(tower.head, shape, t.level ?? 1);
             }
-          } else tower.head.rotation.y = -(((t.angle ?? 27000) / 18000) * Math.PI);
+          } else tower.head.rotation.y = -((aim / 18000) * Math.PI);
           // Wild's combos: a ring of light round the plinth.
           let combo = tower.group.getObjectByName("combo");
           if (t.mark === "combo" && !combo) {
@@ -1802,12 +2074,31 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           c.group.rotation.y = -c.turn;
           const pace = kind === "runner" ? 2.4 : kind === "swarm" ? 3.2 : kind === "brute" || kind === "boss" ? 6 : 4;
           const step = still ? 0 : Math.sin(frame / pace + t.id);
+          // Its gait: squashing as it lands, leaning into it, a brute's stomp shaking the ground.
+          const pose = creepPose(kind, t.id, frame, !still && Number.isFinite(dx) && Math.hypot(dx, dy) > 0.5);
+          if (kind !== "flyer") {
+            const w = 1 / Math.sqrt(pose.squash);
+            c.body.scale.set(w, pose.squash, w);
+          }
+          if (pose.stomp && (kind === "brute" || kind === "boss")) shaking = Math.max(shaking, kind === "boss" ? 0.025 : 0.01);
+          // In the dark, its eyes.
+          let eyes = c.group.getObjectByName("eyes") as Sprite | undefined;
+          if (light.dark > 0.3 && !eyes && kind !== "flyer") {
+            eyes = new Sprite(new SpriteMaterial({ map: torchHalo, color: c.glow && c.glow !== "#3aa9d6" ? c.glow : "#ff4b3e", transparent: true, blending: AdditiveBlending, depthWrite: false }));
+            eyes.name = "eyes";
+            eyes.scale.set(0.7, 0.3, 1);
+            put(c.group, eyes, 0.3, 0.75, 0);
+          }
+          if (eyes) {
+            eyes.visible = light.dark > 0.3 && !c.under;
+            (eyes.material as SpriteMaterial).opacity = Math.min(1, (light.dark - 0.3) * 2);
+          }
           if (kind === "flyer") {
             c.body.position.y = 3.6 + step * 0.25;
             for (const w of c.wings) w.rotation.x = (w.userData.side as number) * step * 0.6;
           } else {
             c.body.position.y = Math.abs(step) * (kind === "brute" || kind === "boss" ? 0.08 : 0.22);
-            c.body.rotation.z = step * 0.06;
+            c.body.rotation.z = step * 0.06 - pose.lean;
             c.wings.forEach((foot, i) => (foot.position.x = (i ? -1 : 1) * step * 0.22));
           }
           // Underground (Wild's saboteur): a mound of earth on the move instead.
@@ -1870,7 +2161,13 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
           }
         }
       }
-      for (const [id, t] of towers) if (!seenTowers.has(id)) (scrapModel(t.group), towers.delete(id));
+      for (const [id, t] of towers)
+        if (!seenTowers.has(id)) {
+          scrapModel(t.group);
+          towers.delete(id);
+          bornAt.delete(id);
+          idle.delete(id);
+        }
       for (const [id, c] of creeps)
         if (!seenCreeps.has(id)) {
           dropCreep(c);
@@ -3605,7 +3902,8 @@ export function build(canvas: HTMLCanvasElement, game: ArcadeGameId, field: { wi
     const away = new Vector3(0, Math.cos(world.tilt), Math.sin(world.tilt));
     let far = FH * 2;
     let cz = FH / 2;
-    const corners: [number, number, number][] = [[0, 0, 0], [FW, 0, 0], [0, 0, FH], [FW, 0, FH], [0, world.headroom, 0], [FW, world.headroom, 0], [0, 0.25, FH], [FW, 0.25, FH]];
+    const near = FH + (world.beyond ?? 0);
+    const corners: [number, number, number][] = [[0, 0, 0], [FW, 0, 0], [0, 0, near], [FW, 0, near], [0, world.headroom, 0], [FW, world.headroom, 0], [0, 0.25, near], [FW, 0.25, near]];
     for (let i = 0; i < 30; i++) {
       aim.set(FW / 2, 0, cz);
       camera.position.copy(aim).addScaledVector(away, far);

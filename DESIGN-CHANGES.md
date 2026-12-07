@@ -3,6 +3,62 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## Tower of Ryan looks like a place, and a run shows its history (branch `feat/bulwark-looks`)
+
+Asked for: the visual list (the board as a place, towers, creeps, feedback, interface) "and a road headed south after getting to the gate", in one patch. The sums are in `tower/looks.ts` (tested); the flat drawing is in `tower/paint2d.ts`; the 3-D in `scene3d-gl.ts`.
+
+**The board as a place**
+- **Time of day**, mixed smoothly by wave:
+  - morning to wave 10, a golden afternoon to 20, dusk to 30, night after;
+  - a boss's wave darker and redder whatever the hour.
+  - Flat board: the hour's colour multiplied over it, and in the dark a blue-black layer with the torches' and lamps' light cut through it.
+  - 3-D: the sky, the sun's colour, strength and angle, and the light from sky and ground.
+  - Torches come out on towers as it gets dark, and creeps' eyes glow (in an elite's gift colour).
+- **Weather you can see.**
+  - Rain, a look only: it never changes play. It comes in short spells (waves 11–13, 24–26, 37–39 and so on, never a boss's), with streaks, puddles ringing on the road and greyer light. Call: the game's weathers are quake, fog, gold rush and Ryan's mum, none of them rain, so rain is decided by the wave, the same every time.
+  - Fog drifts in banks, a quake leaves dust hanging, a gold rush glitters.
+  - The wind leans the grass at the board's edge (harder in rain).
+  - 3-D keeps its fog for the fog weather and gets the rain; the dust, glitter and drifting banks are flat-board only for now.
+- **Wear.**
+  - The road is trodden darker in steps where most has walked, with ruts once it's well used.
+  - Shells and lightning leave scorch marks, meteors leave craters, and fallen towers leave rubble.
+  - It's kept to 140 marks (a mark landing on another only grows it) and painted again only when it changes, on a layer of its own in both views.
+- **Scenery.**
+  - 3-D: a fence down each side of the board, a ruined wall in the woods, and a green hillside the caves are dug into.
+  - Flat board: tufts, flowers and stones in the gaps at its edge. It has almost no margin, so most scenery is 3-D's.
+- **The road south.**
+  - 3-D: past the gate the road winds on over hedged fields, fenced, to a far town with red roofs and a spire. The camera now keeps a strip past the gate in view.
+  - Flat board: the field ends at the gate, so the gate's arch shows the road going away to hills and the town on the horizon.
+
+**Towers**
+- **Visible levels**: a timber plinth at level 1, dressed stone at 2, stone with a brass rim and the builder's pennant at 3, in both views.
+- **Going up**: a new tower rises out of timber scaffolding over half a second (in 3-D, out of the ground). **Selling** brings it down in stones with gold where it stood.
+- **Combo links**: a glowing thread, beaded with light, between each pair of towers making a combo.
+- **Idle life**: with nothing to shoot for a moment, a tower eases round towards the nearest creep. A tesla crackles to itself, and frost breathes out mist.
+
+**Creeps**
+- **Walk cycles**: each kind has its own gait (bob, squash and lean; a runner leans hard, a brute plods). A brute's or boss's stomp shakes the screen slightly.
+- **Deaths by kind**:
+  - brutes and armoured elites shed their plates;
+  - splitters burst into goo;
+  - swarms scatter;
+  - flyers and Ryan's mum leave feathers drifting down;
+  - gremlins spill coins;
+  - runners leave a puff of dust.
+  - Call: the game's `pop` event doesn't say what died, so the screens match it to the creep last drawn nearest the spot.
+- **Health bars** only once hurt (as before), now in an elite's gift colour.
+
+**Feedback**
+- **Big numbers on big hits only**: a meteor's total, and a sniper shot of 250 or more (games 0.1.53 says how much in `hurt`; older games show none).
+- **A beat of slow motion** on a boss going down or a meteor landing: the game runs at 30% for about a quarter of a second. Only for a game played here; a shared table keeps time.
+- **The gate cracks** a little more for each thing through (flat board). **The screen's edge pulses red** once lives are under about a third of the most seen.
+- **Wave intros**: when a wave starts, what it brings drops in across the top as medallions with counts, the nemesis by name (from games 0.1.53's `next.coming`).
+
+**Interface**
+- **Shop icons**: a small drawing of each thing (and the powers) on its button. On a phone the picture stands in for the name (still read out, and in the tip line), so the shop takes no more room.
+- **Coverage**: placing a tower shades the road hexes it would cover in its colour and says how many ("7 road hexes").
+- **End card**: the game-over sheet adds the run's lines. These are waves held, the best tower (stars for its stripes, and its kills), and, when they happened, bosses down, elites down, contracts kept, meteors called and the biggest hit.
+
 ## Powers, stripes, wild bosses and contracts on screen; leaving build mode (same branch)
 
 Asked for: "keep on iterating on more fun and challenging concepts", and "leave build mode if a user hasnt selected where to place an item after 12 seconds, or if they click outside of the canvas".

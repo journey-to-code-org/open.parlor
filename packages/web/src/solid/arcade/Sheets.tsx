@@ -23,6 +23,8 @@ export interface SheetsProps {
     time: string;
     /** Each seat's score, when there was more than one. */
     pairs: { who: string; points: string }[];
+    /** The run told in a few lines (Tower of Ryan's: waves held, best tower, what it brought down). */
+    tally?: { label: string; value: string }[];
   };
   /** The house this device posts its runs to, and how the post went. */
   house: null | { name: string; posted: null | { state: "sending" } | { state: "failed" } | { state: "done"; line: string; top: { key: string; who: string; points: string; me: boolean }[] } };
@@ -110,6 +112,14 @@ function Sheets(props: { now: () => SheetsProps }) {
                 </Show>
                 <dt>Time</dt>
                 <dd>{ending().time}</dd>
+                <Index each={ending().tally ?? []}>
+                  {(line) => (
+                    <div class="arcade-pair">
+                      <dt>{line().label}</dt>
+                      <dd>{line().value}</dd>
+                    </div>
+                  )}
+                </Index>
                 <Index each={ending().pairs}>
                   {(pair) => (
                     <div class="arcade-pair">
