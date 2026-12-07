@@ -27,7 +27,8 @@ Asked for: the visual list (the board as a place, towers, creeps, feedback, inte
   - 3-D: a fence down each side of the board, a ruined wall in the woods, and a green hillside the caves are dug into.
   - Flat board: tufts, flowers and stones in the gaps at its edge. It has almost no margin, so most scenery is 3-D's.
 - **The road south.**
-  - 3-D: past the gate the road winds on over hedged fields, fenced, to a far town with red roofs and a spire. The camera now keeps a strip past the gate in view.
+  - 3-D: past the gate the road winds on over the fields, fenced, to a far town with red roofs and a spire. The camera now keeps a strip past the gate in view.
+  - Fix (after a look at it): it didn't line up with the board's road. It is now the board's own last run carried straight on across the edge and under the gate, then easing into bends, on one strip of ground from the board's edge down, so there's no step and no seam. The fences follow the same line. The hedged field stripes are gone, since they showed as seams.
   - Flat board: the field ends at the gate, so the gate's arch shows the road going away to hills and the town on the horizon.
 
 **Towers**

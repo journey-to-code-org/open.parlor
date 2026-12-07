@@ -1465,48 +1465,65 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         put(land, mesh, FW / 2, -0.004, ((from + to) / 2) * K);
       };
       strip(-REACH_OUT + 200, 0);
-      strip(FH / K, FH / K + 600);
-      // Past the gate the road goes on south, winding over the fields to a far town.
-      const gx = grid.exit >= 0 ? grid.centre(grid.exit)[0] : FW / K / 2;
-      const top = FH / K + 600;
-      const end = FH / K + 4200;
-      const sh = Math.round((end - top) * s);
+      // Past the gate the road goes on south, winding over the fields to a far town. One strip of
+      // ground from the board's edge down, and the road on it the board's own road carried on: the
+      // same line as it crosses the edge (so the two meet without a step), then easing into gentle
+      // bends. The fences follow the very same line.
+      const F = FH / K;
+      const down = grid.roads.find((r) => r.length > 1 && r[r.length - 1]![1] >= F - build.cell) ?? grid.roads[0]!;
+      // Its last run, the one reachOut carries on off the board (so the board's paint and this agree).
+      const [ax, ay] = down[down.length - 2]!;
+      const [bx, by] = down[down.length - 1]!;
+      const slope = by !== ay ? (bx - ax) / (by - ay) : 0;
+      const turnAt = F + 300;
+      const lineX = (y: number) => bx + slope * (Math.min(y, turnAt) - by);
+      const southX = (y: number) => lineX(y) + (y > turnAt ? 380 * Math.sin((y - turnAt) / 760) * Math.min(1, (y - turnAt) / 900) : 0);
+      const end = F + 4200;
+      const way: [number, number][] = [[ax, ay]];
+      for (let y = Math.max(ay + 60, F - 300); y <= end + 200; y += 90) way.push([southX(y), y]);
+      const sh = Math.round((end - F) * s);
       const south = canvasTexture(tw, sh, (g, noise) => {
         turf(g, tw, sh, noise, s / K);
-        // Fields: strips a little lighter and darker, hedged.
-        for (let k = 1; k < 6; k++) {
-          g.fillStyle = k % 2 ? "rgba(120,150,70,0.18)" : "rgba(30,60,30,0.15)";
-          g.fillRect(0, (k * sh) / 6, tw, sh / 6);
-          g.fillStyle = "#2f5a2c";
-          g.fillRect(0, (k * sh) / 6 - 3, tw, 6);
-        }
-        g.translate(0, -top * s);
-        const way: [number, number][] = [[gx, top - 400], [gx + 260, top + 500], [gx - 320, top + 1500], [gx + 180, top + 2500], [gx - 60, end + 200]];
+        g.translate(0, -F * s);
         paintRoads(g, [way.map(([x, y]) => [x * s, y * s] as [number, number])], px, bulwarkLook().roadBend, { shoulder: "#4a4038", dirt: "#8f8576", crown: "#a89d8c", rut: "rgba(60,52,44,0.45)", stone: "#5c5348", grass: "#2f6a33" }, () => ({ start: false, end: false }));
       }, 79);
-      const southMesh = new Mesh(new PlaneGeometry(FW, (end - top) * K).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: south, roughness: 1 }));
+      const southMesh = new Mesh(new PlaneGeometry(FW, (end - F) * K).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: south, roughness: 1 }));
       southMesh.receiveShadow = true;
-      put(land, southMesh, FW / 2, -0.004, ((top + end) / 2) * K);
-      // Fences along it, and the far town: houses with red roofs and a spire, at the end of the road.
+      put(land, southMesh, FW / 2, -0.004, ((F + end) / 2) * K);
+      // Fences along it, either side, from just past the wall.
       const post = paint("#7a5a3a", 0.9);
-      for (let z = top * K + 0.1; z < end * K - 0.4; z += 0.32)
+      const apart = roadHalf(build.cell, bulwarkLook().roadBend) + 170;
+      for (let y = F + 700; y < end - 300; y += 320) {
+        const x = southX(y);
+        const dx = southX(y + 160) - southX(y - 160);
+        const len = Math.hypot(dx, 320);
+        // Across the road: square to the way it runs here.
+        const ox = (320 / len) * apart;
+        const oz = (-dx / len) * apart;
         for (const side of [-1, 1]) {
-          const near = Math.sin((z - top * K) * 0.9) * 0.25;
-          put(land, box(0.025, 0.09, 0.025, post), gx * K + near + side * 0.45, 0.045, z);
-          put(land, box(0.012, 0.012, 0.32, post), gx * K + near + side * 0.45, 0.07, z + 0.16);
+          const px2 = (x + side * ox) * K;
+          const pz2 = (y + side * oz) * K;
+          put(land, box(0.025, 0.09, 0.025, post), px2, 0.045, pz2);
+          const nx = (southX(y + 320) + side * ox) * K;
+          const nz = (y + 320 + side * oz) * K;
+          const rail = put(land, box(Math.hypot(nx - px2, nz - pz2), 0.012, 0.012, post), (px2 + nx) / 2, 0.07, (pz2 + nz) / 2);
+          rail.rotation.y = -Math.atan2(nz - pz2, nx - px2);
         }
+      }
+      // The far town, at the road's end: houses with red roofs, and a spire.
+      const tx = southX(end) * K;
       const walls = paint("#d8c8a8", 0.85);
       const roof = paint("#9b4a3a", 0.8);
       for (let i = 0; i < 9; i++) {
-        const hx = gx * K + (i % 2 ? -1 : 1) * (0.7 + n() * 1.6);
+        const hx = tx + (i % 2 ? -1 : 1) * (0.7 + n() * 1.6);
         const hz = end * K - 0.6 - n() * 1.2;
         const w = 0.22 + n() * 0.12;
         put(land, box(w, 0.18, w * 0.8, walls), hx, 0.09, hz);
         const r = put(land, spike(w * 0.8, 0.16, roof, 4), hx, 0.26, hz);
         r.rotation.y = Math.PI / 4;
       }
-      put(land, drum(0.05, 0.06, 0.5, walls, 8), gx * K - 0.4, 0.25, end * K - 0.9);
-      put(land, spike(0.07, 0.22, roof, 8), gx * K - 0.4, 0.61, end * K - 0.9);
+      put(land, drum(0.05, 0.06, 0.5, walls, 8), tx - 0.4, 0.25, end * K - 0.9);
+      put(land, spike(0.07, 0.22, roof, 8), tx - 0.4, 0.61, end * K - 0.9);
     }
     // Round the board: a fence down each side, and a ruined wall in the woods.
     if (grid.hex) {
