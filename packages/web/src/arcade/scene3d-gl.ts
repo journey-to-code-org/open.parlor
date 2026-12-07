@@ -1598,9 +1598,21 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       put(land, drum(0.21, 0.17, 0.07, wallDark, 10), x, 0.65, zWall);
       put(land, spike(0.2, 0.26, paint("#b5432f", 0.7), 10), x, 0.81, zWall);
     }
-    // The gate's arch and its portcullis.
+    // The gatehouse over the road: the wall carried across, the road running in under it through an
+    // arched doorway (dark going in, the portcullis down in front), and on out the far side.
+    put(land, box(cell * 1.24, wallHigh, 0.24, wallStone), gate, wallHigh / 2, zWall);
     put(land, box(cell * 1.2, 0.12, 0.26, wallDark), gate, 0.46, zWall);
-    for (let i = -2; i <= 2; i++) put(land, drum(0.012, 0.012, 0.4, paint("#2c3038", 0.4, 0.7), 5), gate + i * cell * 0.2, 0.2, zWall);
+    const arch = new Group();
+    const door = cell * 0.52;
+    const dark = lit("#120c08");
+    put(arch, box(door, 0.2, 0.02, dark), 0, 0.1, 0);
+    put(arch, new Mesh(new CircleGeometry(door / 2, 16, 0, Math.PI), dark), 0, 0.2, 0);
+    // Timber round the doorway.
+    const frame = paint("#8a5a2c", 0.8);
+    for (const side of [-1, 1]) put(arch, box(0.03, 0.2, 0.03, frame), side * (door / 2 + 0.015), 0.1, 0.005);
+    for (let i = -2; i <= 2; i++) put(arch, drum(0.008, 0.008, 0.2 + (Math.abs(i) < 2 ? door / 2 - 0.02 : 0.02), paint("#2c3038", 0.4, 0.7), 5), i * door * 0.18, (0.2 + (Math.abs(i) < 2 ? door / 2 - 0.02 : 0.02)) / 2, 0.012);
+    put(arch, box(door, 0.012, 0.012, paint("#2c3038", 0.4, 0.7)), 0, 0.12, 0.014);
+    put(land, arch, gate, 0, zWall + 0.125);
     // Ryan's colours over the gate.
     const banner = canvasTexture(256, 96, (g) => {
       g.fillStyle = "#8f2a22";
