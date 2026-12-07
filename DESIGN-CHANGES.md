@@ -3,6 +3,37 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## Powers, stripes, wild bosses and contracts on screen; leaving build mode (same branch)
+
+Asked for: "keep on iterating on more fun and challenging concepts", and "leave build mode if a user hasnt selected where to place an item after 12 seconds, or if they click outside of the canvas".
+
+- **Leaving build mode.** Something picked to place, or a meteor being aimed, is dropped after 12 seconds with nothing placed, and at once on a tap anywhere off the field.
+  - Calls: placing something starts the 12 seconds again, so building a row doesn't time out halfway.
+  - The shop and the power buttons don't count as "outside", since tapping them picks something else; anything else on the page does.
+  - Escape still drops it at once.
+- **Powers beside the send button**: each shows its price, or its seconds to wait. A meteor is aimed: tap it ("Tap a hex"), then the field; the next tap lands it and leaves aiming. A blizzard goes off at once. Keys: M and B.
+- **A meteor on its way** is drawn as a dashed ring closing on where it'll land, a shadow growing, and the rock coming in with a fiery tail. It lands with a boom, a shake and scorched ground that fades. On the 3-D field the ring and rock are drawn over the scene.
+- **A blizzard** whitens the field with blowing snow for its four seconds.
+- **Stripes**: gold chevrons on a veteran tower's plinth, one per stripe, and a bugle and a burst of rings when it earns one.
+- **A boss going wild**: a red shockwave, a shake and a roar.
+- **Contracts**: a gold badge with the terms, the bounty and (against the clock) the seconds left, struck through when broken. Each has its own sound when offered, paid or broken.
+
+## Structures you can find and use (branch `feat/bulwark-structures`, for games 0.1.52)
+
+Asked for: "i dont see how to use the wall and other structure types so that needs improved...keep making the game more fun and challenging". The game side (walls and spikes in Classic, mines, beacons, elites) is in open.games.
+
+- **First, the parlor never had them.** It was still on games 0.1.49, so Wild, walls, bait and Ryan were drawn by the screens but never sent by the game. Raised to 0.1.51 on its own branch (`chore/games-0.1.51`); this branch needs 0.1.52 for the new structures, and shows nothing wrong on an older one (every new field is read as optional).
+- **The shop wraps**: with up to a dozen things in it, one row squeezed them unreadable on a phone.
+- **Locked things stay in the shop**, dimmed with a dashed edge and a 🔒 for a price. Tapping one picks it, and the tip line says why it's locked and where to find it. Call: picking a locked thing shows no placing outlines, so it can't look buildable.
+- **A tip line under the shop**: what the thing picked does and where it goes, always on the page. Tooltips don't exist on touch screens, which was much of why walls were a mystery. Things that may go on the road say "goes on the road".
+- **Placing outlines follow the thing**: a wall lights the free ground and the road (dashed) even in Classic; spikes light only the road; towers as before.
+- **Drawn in both views:**
+  - spikes, an iron plate set in the road (no plinth, since it's walked over), which flash up when they stab;
+  - a gold mine, a timbered shaft in a mound with a cart of gold, fuller each level, and coins out of it when it pays;
+  - a beacon, a stone pillar with a lit lantern in its own colour, glowing over the hexes it lights.
+- **Elites**: a ring in the colour of their gift (dashed and turning for Swift), a bubble while a shield holds, and the gift's name over them; in 3-D they glow that colour and carry the name. Call: the name is the gift ("Shielded"), so a player learns what each does by seeing it, and the nemesis keeps its hats to itself.
+- **Sounds**: spikes snick, a mine chinks coins (only for whoever built it), a shield shatters.
+
 ## The road is its hexes (a fix)
 
 Reported: "I'm able to build on some road nodes." In Classic the game never lets a tower onto a road hex, so this was the drawing, not the rules. The road was painted as one wide smooth ribbon through the hex middles. On a slant and at a tight bend it swung across the corners of hexes beside it: in 30 maps, about two hexes a map that can be built on were a quarter to two fifths painted as road (the worst 42%), and some road hexes' own corners were left bare. From the board you couldn't tell which hexes were road.

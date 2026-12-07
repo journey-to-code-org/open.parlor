@@ -101,6 +101,16 @@ describe("Tower of Ryan's controls (bulwark)", () => {
     for (let t = 0; t < 10; t++) bulwark.step(state, [c.read()]);
     expect(bulwark.view(state).build!.built).toHaveLength(1);
   });
+
+  it("orders a power by name, which the game takes as such", async () => {
+    const { bulwarkControls } = await import("../src/arcade/controls");
+    const { bulwark } = await import("@journey-to-code/games");
+    const c = bulwarkControls();
+    c.order!("power", 2, 5, "meteor");
+    const sent = c.read();
+    expect(sent).toMatchObject({ n: 1, cmd: "power", col: 2, row: 5, power: "meteor" });
+    expect(bulwark.input(sent)).toMatchObject({ cmd: "power", power: "meteor" });
+  });
 });
 
 describe("Chip Stack's controls (chipstack)", () => {

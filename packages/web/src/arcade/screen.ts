@@ -3,7 +3,7 @@
 // like. It also keeps what is only for show and never part of the game: the stars going by, the
 // sparks and rings of an explosion, the words that float up from a pickup, the shake of a hit. Those
 // come from the view's events, one tick's worth at a time.
-import { buildableOf, labelOf, siegeGround } from "./tower/ground";
+import { buildableOf, labelOf, rankOf, siegeGround, type RoadPlacing } from "./tower/ground";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
 import { bulwarkLook, loadBulwarkLook, lookMotion } from "./bulwark-look";
@@ -31,6 +31,8 @@ const SHIP: Shape = [[0, -1.15], [0.28, -0.3], [0.95, 0.55], [0.4, 0.5], [0.22, 
 const DRONE: Shape = [[0, 1], [0.9, -0.1], [0.5, -0.8], [-0.5, -0.8], [-0.9, -0.1]];
 const DART: Shape = [[1.2, 0], [-0.7, 0.75], [-0.3, 0], [-0.7, -0.75]];
 const HEX: Shape = Array.from({ length: 6 }, (_, i) => [Math.cos((i * Math.PI) / 3), Math.sin((i * Math.PI) / 3)]);
+/** Wild's elites, by the name the game gives them: the colour of each gift. */
+export const ELITE_COLOURS: Record<string, string> = { Shielded: "#7df9ff", Armoured: "#c4c8d0", Swift: "#ffa94d", Regenerating: "#a6f08a" };
 const STAR: Shape = Array.from({ length: 16 }, (_, i) => {
   const r = i % 2 ? 0.55 : 1;
   return [Math.cos((i * Math.PI) / 8) * r, Math.sin((i * Math.PI) / 8) * r];
@@ -73,6 +75,8 @@ export interface ArcadePointer {
   tone?: string;
   /** Something is being placed (Tower of Ryan: a tower or Ryan picked, nothing chosen): show where it may go. */
   building?: boolean;
+  /** How what is being placed goes on the road: walls also, spikes only (see `roadPlacing`). */
+  onRoad?: RoadPlacing;
 }
 
 export interface ArcadeScreen {
@@ -594,6 +598,11 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
 
   // Glowing dots are drawn once and stamped: hundreds of bullets a frame have to be cheap.
   const stamps = new Map<string, HTMLCanvasElement>();
+  /** Tower of Ryan's meteors: scorched ground where they landed, fading. And until when the blizzard whitens the field (ms). */
+  let craters: { x: number; y: number; life: number }[] = [];
+  let frostUntil = 0;
+  /** Tower of Ryan's spikes, by where they are: when they last stabbed (ms), for them to flash up. */
+  const stabbedAt = new Map<string, number>();
   function stamp(colour: string, hollow: boolean) {
     const key = colour + (hollow ? "h" : "");
     let c = stamps.get(key);
@@ -769,6 +778,78 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     ctx.strokeText(labelOf(t)!, t.x, y);
     ctx.fillStyle = "#ff8a8a";
     ctx.fillText(labelOf(t)!, t.x, y);
+  }
+
+  /** A meteor on its way down: rings closing on where it lands, and the rock coming down with its shadow growing. */
+  function drawMeteor(t: ArcadeView["things"][number], frame: number) {
+    const left = t.level ?? 0;
+    const near = 1 - Math.min(1, left / 50);
+    ctx.save();
+    ctx.strokeStyle = "#ff9f43";
+    ctx.lineWidth = 22;
+    ctx.setLineDash([60, 40]);
+    ctx.lineDashOffset = frozen() ? 0 : frame * 8;
+    ctx.globalAlpha = 0.5 + 0.5 * near;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, t.r * (1 - near * 0.4), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = `rgba(0,0,0,${0.15 + 0.35 * near})`;
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y, 120 + 220 * near, 60 + 110 * near, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // The rock, falling in from up and to the right, with a tail of fire.
+    const rx = t.x + left * 50;
+    const ry = t.y - left * 90;
+    const tail = ctx.createLinearGradient(rx, ry, rx + 500, ry - 900);
+    tail.addColorStop(0, "rgba(255,200,90,0.9)");
+    tail.addColorStop(1, "rgba(255,120,40,0)");
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = 110;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx + 500, ry - 900);
+    ctx.stroke();
+    shape2(ctx, "#5b4636", "#1a120c", () => ctx.arc(rx, ry, 110, 0, Math.PI * 2), 14);
+    ctx.fillStyle = "#ffb86b";
+    ctx.beginPath();
+    ctx.arc(rx - 30, ry + 25, 36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Wild's elites: a ring in the colour of its gift, a bubble while its shield holds, and its gift's name small over it. */
+  function drawElite(t: ArcadeView["things"][number], frame: number) {
+    const name = labelOf(t) ?? "";
+    const colour = ELITE_COLOURS[name] ?? "#ffffff";
+    ctx.save();
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 20;
+    ctx.globalAlpha = 0.8;
+    ctx.setLineDash(name === "Swift" ? [50, 30] : []);
+    ctx.lineDashOffset = frozen() ? 0 : -frame * 6;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, t.r + 40, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (name === "Shielded" && (t.level ?? 0) > 0) {
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.r + 70, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.font = "800 80px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = "rgba(0,0,0,0.7)";
+    ctx.strokeText(name, t.x, t.y - t.r - 170);
+    ctx.fillStyle = colour;
+    ctx.fillText(name, t.x, t.y - t.r - 170);
+    ctx.restore();
   }
 
   /** The weather of the wave (Wild): fog over everything, or a gold rush glinting at the edges. */
@@ -1167,6 +1248,40 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             if (!quiet && !tower) notes([330, 330, 440], 120, 0.12);
             break;
           // Tower of Ryan's Siege: towers hit and knocked down, and road laid.
+          case "meteor-hit":
+            bang(e.x, e.y, 1.6);
+            burst(e.x, e.y, 40, "#ff9f43", 160, 34);
+            burst(e.x, e.y, 20, "#5b4636", 90, 40);
+            ring(e.x, e.y, 200, 1400, 26, "#ffb86b");
+            shake = Math.max(shake, 24);
+            flash = Math.max(flash, 0.35);
+            craters.push({ x: e.x, y: e.y, life: 600 });
+            break;
+          case "blizzard":
+            frostUntil = performance.now() + 4000;
+            flash = Math.max(flash, 0.3);
+            break;
+          case "promoted":
+            for (let k = 0; k < 3; k++) ring(e.x, e.y, 80, 420, 14 + k * 6, "#ffd166");
+            burst(e.x, e.y - 150, 16, "#ffd166", 110, 26);
+            break;
+          case "enraged":
+            ring(e.x, e.y, 120, 900, 30, "#ff3b4e");
+            shake = Math.max(shake, 18);
+            break;
+          case "contract-paid":
+            burst(e.x, e.y, 30, "#ffd166", 140, 30);
+            break;
+          case "spikes":
+            stabbedAt.set(`${e.x}|${e.y}`, performance.now());
+            if (rings.length < 60) burst(e.x, e.y, 4, "#f2f4f8", 70, 12);
+            break;
+          case "mined":
+            burst(e.x, e.y - 120, 8, "#ffd166", 90, 18);
+            break;
+          case "unshield":
+            ring(e.x, e.y, 60, 160, 16, "#7df9ff");
+            break;
           case "struck":
             if (e.to) burst(e.to[0], e.to[1], 5, "#ffd9a0", 60, 14);
             if (!quiet && !tower) blip(200, 0.08, "square", 0.03, -80);
@@ -1276,11 +1391,11 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         if (e.kind === "nope" && e.seat !== me) continue;
         if (e.text && words.length < 40 && e.kind !== "boom" && e.kind !== "hazard" && e.kind !== "boss-pose") {
           const big = e.kind === "perfect" || e.kind === "extend" || e.kind === "medal-lost" || ["quake", "fog", "rush", "mum", "offer", "mutator", "cleared", "out"].includes(e.kind);
-          const wild = ["quake", "fog", "rush", "mum", "offer", "mutator", "cleared", "nemesis", "nemesis-down", "raid", "out", "grumble", "upkeep"].includes(e.kind);
+          const wild = ["quake", "fog", "rush", "mum", "offer", "mutator", "cleared", "nemesis", "nemesis-down", "raid", "out", "grumble", "upkeep", "blizzard", "promoted", "enraged", "contract", "contract-paid", "contract-broken"].includes(e.kind);
           const colour =
-            e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "pouch" || e.kind === "mutator" || e.kind === "cleared" || e.kind === "grumble"
+            e.kind === "medal" || e.kind === "pop" || e.kind === "sold" || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "pouch" || e.kind === "mutator" || e.kind === "cleared" || e.kind === "grumble" || e.kind === "promoted" || e.kind === "contract" || e.kind === "contract-paid"
               ? "#ffd166"
-              : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" || e.kind === "tower-down" || e.kind === "steal" || e.kind === "raid" || e.kind === "out" || e.kind === "nemesis"
+              : e.kind === "medal-lost" || e.kind === "leak" || e.kind === "nope" || e.kind === "tower-down" || e.kind === "steal" || e.kind === "raid" || e.kind === "out" || e.kind === "nemesis" || e.kind === "enraged" || e.kind === "contract-broken"
                 ? "#ff8a8a"
                 : "#ffffff";
           const slow = big || wild || e.kind === "pay" || e.kind === "interest" || e.kind === "send" || e.kind === "nope" || e.kind === "frenzy" || e.kind === "lucky" || e.kind === "cashout";
@@ -1290,6 +1405,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     },
     settle() {
       holes = holes.filter((h) => --h.life > 0);
+      craters = craters.filter((c) => --c.life > 0);
       moleRuns = moleRuns.filter((r) => --r.life > 0);
       sparks = sparks.filter((p) => {
         p.x += p.vx;
@@ -1352,6 +1468,60 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         ctx.fillStyle = t.health > 500 ? "#5ee6a0" : t.health > 250 ? "#ffd166" : "#ff5a6e";
         ctx.fillRect(x - w / 2, y - 70, (w * t.health) / 1000, 32);
       }
+      // Tower of Ryan over the 3-D field: meteors on their way down (a ring on the ground closing on
+      // where it lands, the rock coming down to it), and the stripes veteran towers have earned.
+      for (const t of view.things) {
+        if (t.kind === "fx:meteor") {
+          const left = t.level ?? 0;
+          const near = 1 - Math.min(1, left / 50);
+          const r = t.r * (1 - near * 0.4);
+          ctx.strokeStyle = "#ff9f43";
+          ctx.lineWidth = 36;
+          ctx.globalAlpha = 0.55 + 0.45 * near;
+          ctx.beginPath();
+          for (let k = 0; k <= 32; k++) {
+            const [px, py] = project(t.x + Math.cos((k / 32) * Math.PI * 2) * r, t.y + Math.sin((k / 32) * Math.PI * 2) * r, 0);
+            if (k) ctx.lineTo(px, py);
+            else ctx.moveTo(px, py);
+          }
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          const [rx, ry] = project(t.x + left * 50, t.y, left * 120);
+          const [gx, gy] = project(t.x, t.y, 0);
+          ctx.strokeStyle = "rgba(255,170,70,0.6)";
+          ctx.lineWidth = 120;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx + (rx - gx) * 0.6, ry + (ry - gy) * 0.6);
+          ctx.stroke();
+          ctx.fillStyle = "#5b4636";
+          ctx.strokeStyle = "#ffb86b";
+          ctx.lineWidth = 24;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 150, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (t.kind.startsWith("tower:") && rankOf(t) > 0) {
+          const [x, y] = project(t.x + 170, t.y + 120, 60);
+          for (let k = 0; k < rankOf(t); k++)
+            for (const [w, c] of [[60, "#1a1a22"], [30, "#ffd166"]] as const) {
+              ctx.strokeStyle = c;
+              ctx.lineWidth = w;
+              ctx.lineJoin = "round";
+              ctx.beginPath();
+              ctx.moveTo(x - 70, y - 36 + k * 66);
+              ctx.lineTo(x, y + 18 + k * 66);
+              ctx.lineTo(x + 70, y - 36 + k * 66);
+              ctx.stroke();
+            }
+        }
+      }
+      // A blizzard, over the 3-D field too.
+      const snow = (frostUntil - performance.now()) / 4000;
+      if (snow > 0) {
+        ctx.fillStyle = `rgba(210,240,255,${0.2 * Math.min(1, snow * 3)})`;
+        ctx.fillRect(0, 0, FW, FH);
+      }
       sayWords((x, y) => project(x, y, 300));
       ctx.globalAlpha = 1;
       hud(view, frame);
@@ -1384,14 +1554,14 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         // Placing something: every hex it may go on, bright (and in Siege and Wild the road it may go
         // on, dashed), whatever stands near.
         if (pointer?.building && grid.hex) {
-          const { free, road } = buildableOf(build, grid);
+          const { free, road } = buildableOf(build, grid, pointer.onRoad);
           outlineBuildable(ctx, free, grid, 1, "bright");
           if (road.length) outlineBuildable(ctx, road, grid, 1, "dashed");
         }
         // Whose tower is whose: its hex rimmed in the builder's colour (a wall draws its own, fainter
         // rim, so a line of walls reads as one wall).
         for (const b of build.built) {
-          if (b.key === "wall") continue;
+          if (b.key === "wall" || b.key === "trap") continue;
           tracePath(ctx, grid.corners(b.row * build.cols + b.col, 22));
           ctx.strokeStyle = toneOf(TONES_BY_SEAT[b.seat % TONES_BY_SEAT.length]);
           ctx.globalAlpha = 0.85;
@@ -1437,6 +1607,16 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         // the pits they went down and came up by, fading.
         for (const run of moleRuns) paintMoleRun(ctx, run.pts, Math.min(1, run.life / 120));
         for (const h of holes) paintPit(ctx, h.x, h.y, Math.min(1, h.life / 120), h.seed);
+        // Where meteors landed: scorched ground, fading.
+        for (const c of craters) {
+          const glow = ctx.createRadialGradient(c.x, c.y, 40, c.x, c.y, 620);
+          const a = Math.min(1, c.life / 200);
+          glow.addColorStop(0, `rgba(20,14,10,${0.75 * a})`);
+          glow.addColorStop(0.45, `rgba(60,36,20,${0.45 * a})`);
+          glow.addColorStop(1, "rgba(60,36,20,0)");
+          ctx.fillStyle = glow;
+          ctx.fillRect(c.x - 620, c.y - 620, 1240, 1240);
+        }
         if (pointer?.cell) {
           const [col, row] = pointer.cell;
           const cell = row * build.cols + col;
@@ -1810,6 +1990,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.arc(t.x, t.y, r * 1.25, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * t.health) / 1000);
             ctx.stroke();
           }
+        } else if (t.kind === "fx:meteor") {
+          drawMeteor(t, frame);
         } else if (t.kind === "hero:ryan") {
           drawRyan(t, frame);
         } else if (t.kind.startsWith("tower:")) {
@@ -1829,8 +2011,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           };
           // A dark hex plinth with a light at its foot, the same under every tower.
           const plinth = Array.from({ length: 6 }, (_, k) => [t.x + Math.cos(((60 * k - 90) * Math.PI) / 180) * 230, t.y + Math.sin(((60 * k - 90) * Math.PI) / 180) * 230] as const);
-          if (kind === "wall") {
-            // A wall stands on the ground, not a plinth, so walls side by side run together: only a
+          if (kind === "wall" || kind === "trap") {
+            // A wall (and spikes, set in the road) stands on the ground, not a plinth, so walls side by side run together: only a
             // thin rim in its builder's colour says whose it is.
             ctx.strokeStyle = toneOf(TONES_BY_SEAT[(t.seat ?? 0) % TONES_BY_SEAT.length]);
             ctx.globalAlpha = 0.45;
@@ -1859,6 +2041,23 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.stroke();
             ctx.setLineDash([]);
             ctx.globalAlpha = 1;
+          }
+          // Wild's stripes: a gold chevron on its plinth's corner for each.
+          for (let k = 0; k < rankOf(t); k++) {
+            const cx = t.x + 170;
+            const cy = t.y + 70 + k * 42;
+            ctx.strokeStyle = "#1a1a22";
+            ctx.lineWidth = 34;
+            ctx.lineJoin = "round";
+            for (const [w, c] of [[34, "#1a1a22"], [18, "#ffd166"]] as const) {
+              ctx.strokeStyle = c;
+              ctx.lineWidth = w;
+              ctx.beginPath();
+              ctx.moveTo(cx - 45, cy - 20);
+              ctx.lineTo(cx, cy + 12);
+              ctx.lineTo(cx + 45, cy - 20);
+              ctx.stroke();
+            }
           }
           ctx.save();
           ctx.translate(t.x, t.y);
@@ -1935,6 +2134,66 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               }
               ctx.restore();
             }
+          } else if (kind === "trap") {
+            // Spikes: an iron plate set in the road, rows of spikes up through it (more each level),
+            // that stab up when something walks over (the "spikes" event lights them, see `stabbed`).
+            const at = stabbedAt.get(`${t.x}|${t.y}`);
+            const up = at === undefined ? 0 : Math.max(0, 12 - (performance.now() - at) / 25);
+            shape("#3d4049", () => ctx.roundRect(-170, -150, 340, 300, 30), 10);
+            const rows = 2 + level;
+            const lift = up > 0 ? 1 : 0.55;
+            for (let r = 0; r < rows; r++)
+              for (let k = 0; k < 4; k++) {
+                const sx = -120 + k * 80 + (r % 2) * 40 - 20;
+                const sy = -110 + (r * 220) / Math.max(1, rows - 1);
+                shape(up > 0 ? "#f2f4f8" : "#b8bec9", () => {
+                  ctx.moveTo(sx - 22, sy + 22);
+                  ctx.lineTo(sx, sy - 44 * lift);
+                  ctx.lineTo(sx + 22, sy + 22);
+                  ctx.closePath();
+                }, 6);
+              }
+            if (up > 0) {
+              ctx.strokeStyle = "#ff5d5d";
+              ctx.globalAlpha = up / 12;
+              ctx.lineWidth = 20;
+              ctx.strokeRect(-170, -150, 340, 300);
+              ctx.globalAlpha = 1;
+            }
+          } else if (kind === "mine") {
+            // A gold mine: a timbered shaft into a mound, a cart of gold out front (fuller each level).
+            shape("#6b4f33", () => ctx.ellipse(0, 20, 200, 150, 0, Math.PI, 0), 12);
+            shape("#1a1410", () => ctx.ellipse(0, 20, 90, 100, 0, Math.PI, 0), 8);
+            ctx.strokeStyle = "#a9773f";
+            ctx.lineWidth = 26;
+            ctx.beginPath();
+            ctx.moveTo(-95, 30);
+            ctx.lineTo(-95, -80);
+            ctx.lineTo(95, -80);
+            ctx.lineTo(95, 30);
+            ctx.stroke();
+            shape("#5b5f68", () => ctx.roundRect(-120, 60, 240, 110, 18), 10);
+            for (let k = 0; k < 2 + level * 2; k++) shape("#ffd166", () => ctx.arc(-80 + (k % 5) * 40, 70 - Math.floor(k / 5) * 34, 30, 0, Math.PI * 2), 6);
+            for (const wx of [-80, 80]) shape("#2a2d33", () => ctx.arc(wx, 175, 26, 0, Math.PI * 2), 6);
+          } else if (kind === "beacon") {
+            // A beacon: a stone pillar with a lantern on top, its light falling on the hexes round it.
+            ctx.globalAlpha = 0.18 + 0.06 * Math.sin(frame / 20 + t.id);
+            ctx.fillStyle = "#7df9ff";
+            ctx.beginPath();
+            ctx.arc(0, 0, 480, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            shape("#7c818b", () => ctx.roundRect(-70, -60, 140, 220, 14), 10);
+            shape("#c4c8d0", () => ctx.roundRect(-95, -90, 190, 50, 10), 8);
+            ctx.drawImage(stamp(colour, false), -200, -340, 400, 400);
+            shape(colour, () => {
+              ctx.moveTo(0, -260);
+              ctx.lineTo(60, -150);
+              ctx.lineTo(0, -95);
+              ctx.lineTo(-60, -150);
+              ctx.closePath();
+            }, 8);
+            for (let k = 0; k < level; k++) solid(STAR, -50 + k * 50, 100, 22, "#ffffff", frame / 40 + k);
           } else if (kind === "frost") {
             // A crystal spire: a tall shard, more round it each level, and a cold glow.
             ctx.drawImage(stamp(colour, false), -230, -230, 460, 460);
@@ -2293,7 +2552,8 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.fillStyle = "#3a0d12";
             ctx.fillRect(t.x - r * 0.3, t.y - r * 0.45 + bob / 3, r * 0.6, r * 0.14);
           }
-          if (labelOf(t)) drawNemesis(t, frame);
+          if (t.mark === "elite") drawElite(t, frame);
+          else if (labelOf(t)) drawNemesis(t, frame);
           if (t.health !== undefined && t.health < 1000 && kind !== "boss" && t.mark !== "under") {
             const w = Math.max(160, t.r * 1.8);
             ctx.fillStyle = "rgba(0,0,0,0.55)";
@@ -2371,6 +2631,18 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
         }
       }
       weatherOver(view, frame);
+      // A blizzard: the field whitened, and snow blowing across it, for as long as it lasts.
+      const snow = (frostUntil - performance.now()) / 4000;
+      if (snow > 0) {
+        ctx.fillStyle = `rgba(210,240,255,${0.22 * Math.min(1, snow * 3)})`;
+        ctx.fillRect(0, 0, FW, FH);
+        ctx.fillStyle = "rgba(255,255,255,0.8)";
+        for (let k = 0; k < 120; k++) {
+          const x = (k * 977 + (frozen() ? 0 : frame * (40 + (k % 5) * 9))) % FW;
+          const y = (k * 2311 + (frozen() ? 0 : frame * 14)) % FH;
+          ctx.fillRect(x, y, 18 + (k % 3) * 8, 18 + (k % 3) * 8);
+        }
+      }
       sayWords();
       ctx.globalAlpha = 1;
 

@@ -19,7 +19,11 @@ export type Cue =
   | "pop" | "bossDown" | "nope" | "ui"
   // Wild
   | "burrow" | "heal" | "steal" | "split" | "slam" | "grumble" | "quake" | "fog" | "rush" | "mum"
-  | "mutator" | "offer" | "nemesis" | "nemesisDown" | "raid" | "out" | "cleared";
+  | "mutator" | "offer" | "nemesis" | "nemesisDown" | "raid" | "out" | "cleared"
+  // Structures and elites (games 0.1.52)
+  | "spikes" | "mined" | "unshield"
+  // Powers, stripes, wild bosses and contracts (games 0.1.52)
+  | "meteor" | "meteorHit" | "blizzard" | "promoted" | "enraged" | "contract" | "contractPaid" | "contractBroken";
 
 export interface CueHow {
   /** Left to right, -1 to 1. */
@@ -73,6 +77,17 @@ export const CUE_LIMITS: Record<Cue, { cooldown: number; voices: number }> = {
   raid: { cooldown: 0.5, voices: 1 },
   out: { cooldown: 1, voices: 1 },
   cleared: { cooldown: 2, voices: 1 },
+  spikes: { cooldown: 0.09, voices: 2 },
+  mined: { cooldown: 0.08, voices: 2 },
+  unshield: { cooldown: 0.1, voices: 2 },
+  meteor: { cooldown: 0.2, voices: 2 },
+  meteorHit: { cooldown: 0.15, voices: 2 },
+  blizzard: { cooldown: 1, voices: 1 },
+  promoted: { cooldown: 0.3, voices: 1 },
+  enraged: { cooldown: 1, voices: 1 },
+  contract: { cooldown: 1, voices: 1 },
+  contractPaid: { cooldown: 1, voices: 1 },
+  contractBroken: { cooldown: 1, voices: 1 },
 };
 /** The most sounds at once, all cues together. */
 export const MAX_VOICES = 24;
@@ -413,6 +428,66 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
         tone("square", 620, 760, 0.04, 0.004, 0.05, t0 + 0.06);
         tone("square", 760, 560, 0.04, 0.004, 0.06, t0 + 0.12);
         break;
+      case "spikes":
+        // Iron punching up: a short metallic snick and a scrape.
+        tone("square", 2400, 1600, 0.05, 0.001, 0.04);
+        hiss("highpass", 4000, 2500, 2, 0.12, 0.001, 0.07);
+        break;
+      case "mined":
+        // A pick on rock, then coins dropping into the cart.
+        hiss("bandpass", 2200, 1800, 4, 0.12, 0.001, 0.05);
+        tone("sine", 1568, 1568, 0.07, 0.002, 0.1, t0 + 0.08);
+        tone("sine", 2093, 2093, 0.06, 0.002, 0.12, t0 + 0.14);
+        break;
+      case "meteor":
+        // Something coming down: a long falling whistle.
+        tone("sine", 2200, 380, 0.08, 0.05, 0.85);
+        hiss("bandpass", 3000, 600, 3, 0.05, 0.1, 0.8);
+        break;
+      case "meteorHit":
+        // The landing: a deep boom with rubble after it.
+        tone("sine", 70, 28, 0.6, 0.002, 0.7);
+        hiss("lowpass", 1800, 120, 0.8, 0.5, 0.002, 0.6);
+        hiss("bandpass", 900, 400, 2, 0.15, 0.08, 0.4, t0 + 0.12);
+        break;
+      case "blizzard":
+        // Wind getting up, and a cold shimmer.
+        hiss("bandpass", 500, 1400, 4, 0.18, 0.4, 1.4);
+        tone("sine", 1760, 1980, 0.04, 0.2, 1.0);
+        tone("sine", 2637, 2349, 0.03, 0.3, 1.0, t0 + 0.1);
+        break;
+      case "promoted":
+        // A short bugle: up a fourth, up a third.
+        tone("triangle", 523, 523, 0.1, 0.01, 0.12);
+        tone("triangle", 698, 698, 0.1, 0.01, 0.12, t0 + 0.12);
+        tone("triangle", 880, 880, 0.12, 0.01, 0.3, t0 + 0.24);
+        break;
+      case "enraged":
+        // A roar: a growl that climbs, with grit.
+        tone("sawtooth", 70, 140, 0.25, 0.05, 0.9);
+        hiss("lowpass", 600, 1400, 1, 0.25, 0.05, 0.8);
+        break;
+      case "contract":
+        // A quill on paper, and a seal.
+        hiss("highpass", 3000, 5000, 2, 0.06, 0.01, 0.25);
+        tone("sine", 330, 300, 0.12, 0.002, 0.15, t0 + 0.25);
+        break;
+      case "contractPaid":
+        // A till: two bells and coins.
+        tone("sine", 1319, 1319, 0.1, 0.002, 0.25);
+        tone("sine", 1760, 1760, 0.1, 0.002, 0.4, t0 + 0.1);
+        hiss("bandpass", 6000, 6000, 6, 0.06, 0.002, 0.2, t0 + 0.15);
+        break;
+      case "contractBroken":
+        // Paper tearing, and a low note down.
+        hiss("bandpass", 2500, 900, 1.5, 0.12, 0.01, 0.35);
+        tone("triangle", 330, 220, 0.08, 0.02, 0.4, t0 + 0.1);
+        break;
+      case "unshield":
+        // Glass going: a bright shatter falling away.
+        hiss("highpass", 6000, 3000, 1, 0.18, 0.001, 0.25);
+        tone("triangle", 2600, 900, 0.07, 0.001, 0.2);
+        break;
       case "split":
         // A wet pop, twice.
         tone("sine", 500, 180, 0.14, 0.002, 0.08);
@@ -544,6 +619,17 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
           case "steal": play("steal", how); break;
           case "pouch": play("interest", how); break;
           case "splitter": play("split", how); break;
+          case "spikes": play("spikes", how); break;
+          case "mined": if (e.seat === undefined || e.seat === me) play("mined", how); break;
+          case "unshield": play("unshield", how); break;
+          case "meteor": play("meteor", how); break;
+          case "meteor-hit": play("meteorHit", how); break;
+          case "blizzard": play("blizzard", how); break;
+          case "promoted": play("promoted", how); break;
+          case "enraged": play("enraged", how); break;
+          case "contract": play("contract", how); break;
+          case "contract-paid": play("contractPaid", how); break;
+          case "contract-broken": play("contractBroken", how); break;
           case "slam": play("slam", how); break;
           case "grumble": play("grumble", how); break;
           case "quake": play("quake", how); break;

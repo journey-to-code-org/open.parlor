@@ -25,7 +25,7 @@ import { lookMotion } from "./bulwark-look";
 import { arcadeAudio, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { createTowerSfx, setTowerVolume, towerVolume } from "./tower/sfx";
 import { clearAscension } from "./tower/climb";
-import { wildBuild, type WildBuild } from "./tower/ground";
+import { aimedPower, buildableOf, roadPlacing, wildBuild, type WildBuild } from "./tower/ground";
 import { roomNamed } from "../room/names";
 
 import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./storm/music";
@@ -102,6 +102,9 @@ interface Props {
 }
 
 /** What the corners show. The score is written straight to the page, as it changes most ticks. */
+/** How long something picked to place stays picked with nothing placed. */
+const BUILD_IDLE_MS = 12_000;
+
 interface Hud {
   stage: string;
   lives: number;
@@ -173,6 +176,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [hud, setHud] = useState<Hud>({ stage: "", lives: 0, stats: [], build: null, market: null });
   // Building: what is picked in the shop, and which square is picked out on the field.
   const [pick, setPick] = useState<string | null>(null);
+  /** One more each time something is placed, so the time to place the next starts again. */
+  const [placed, setPlaced] = useState(0);
   /** Tower of Ryan's sounds for the buttons round the field: made as they play, like its others. */
   const uiSound = useMemo(() => (id === "bulwark" ? createTowerSfx(arcadeAudio) : null), [id]);
   const [volume, setVolume] = useState(towerVolume);
@@ -421,11 +426,19 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         const { pick: picked, chosen: at, hover } = pointing.current;
         const standing = at && build.built.find((b) => b.col === at[0] && b.row === at[1]);
         const item = picked ? build.shop.find((i) => i.key === picked) : undefined;
-        if (standing) pointer = { cell: [standing.col, standing.row], range: standing.range, tone: "white" };
+        if (aimedPower(picked)) {
+          if (hover) pointer = { cell: hover, range: 2, tone: "orange", open: true };
+        } else if (standing) pointer = { cell: [standing.col, standing.row], range: standing.range, tone: "white" };
         // Ryan (Tower of Ryan's Wild) goes anywhere; a tower only where nothing is.
-        else if (item && hover) pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!build.closed.includes(hover[1] * build.cols + hover[0]) && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])), building: item.key !== "ryan" };
+        else if (item && hover) {
+          // Where it may go: walls also on the road, spikes only there (whatever the mode); nothing locked.
+          const onRoad = roadPlacing(item);
+          const cell = hover[1] * build.cols + hover[0];
+          const fits = onRoad === "never" ? !build.closed.includes(cell) : onRoad === "also" || buildableOf(build as ArcadeBuild, gridOf(build as ArcadeBuild), "only").road.includes(cell);
+          pointer = { cell: hover, range: item.range, tone: item.tone, open: item.key === "ryan" || (!item.locked && fits && !build.built.some((b) => b.col === hover[0] && b.row === hover[1])), building: item.key !== "ryan" && !item.locked, onRoad };
+        }
         // Something picked to build and nothing chosen: the screens show where it may go, hover or not.
-        else if (item && item.key !== "ryan") pointer = { building: true };
+        else if (item && item.key !== "ryan" && !item.locked) pointer = { building: true, onRoad: roadPlacing(item) };
       }
       // In three dimensions where the scene is up and wanted: its canvas has the field and what is
       // on it, and this one only what is written over it. Everywhere else it is drawn flat as ever.
@@ -453,7 +466,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (bankEl.current && market) bankEl.current.textContent = shortly(market.bank);
       if (me) {
         const building = build
-          ? `|${build.bank}|${build.lives}|${build.next ? `${build.next.wave}:${Math.ceil(build.next.inTicks / game.rate)}:${build.next.bonus}:${build.next.weather?.key ?? ""}` : ""}|${build.built.map((b) => `${b.id}:${b.level}:${b.upgrade}:${b.sell}`).join(",")}|${build.banks?.join(",") ?? ""}|${build.livesBy?.join(",") ?? ""}|${build.offer?.map((o) => o.key).join(",") ?? ""}|${build.weather?.key ?? ""}|${build.mutators?.length ?? 0}|${build.raid ?? ""}|${build.shop.map((i) => i.cost).join(",")}`
+          ? `|${build.bank}|${build.lives}|${build.next ? `${build.next.wave}:${Math.ceil(build.next.inTicks / game.rate)}:${build.next.bonus}:${build.next.weather?.key ?? ""}` : ""}|${build.built.map((b) => `${b.id}:${b.level}:${b.upgrade}:${b.sell}`).join(",")}|${build.banks?.join(",") ?? ""}|${build.livesBy?.join(",") ?? ""}|${build.offer?.map((o) => o.key).join(",") ?? ""}|${build.weather?.key ?? ""}|${build.mutators?.length ?? 0}|${build.raid ?? ""}|${build.shop.map((i) => i.cost).join(",")}|${build.powers?.map((p) => `${p.cost}:${Math.ceil((p.wait[mySeat] ?? 0) / game.rate)}`).join(",") ?? ""}|${build.contract ? `${build.contract.key}:${build.contract.broken}:${Math.ceil((build.contract.inTicks ?? 0) / game.rate)}` : ""}`
           : "";
         // The bank is written straight to the page; the list is drawn again only when what it says changes.
         const selling = market ? `|${market.perSecond}|${market.perTap}|${market.items.map((i) => `${i.key}:${i.cost}:${i.owned ?? ""}:${i.can ? 1 : 0}:${i.label}`).join(",")}|${market.badges.map((b) => b.label).join(",")}` : "";
@@ -508,6 +521,12 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           return setChosen(null);
         }
         if (key === " ") return controls.order?.("send");
+        // M: a meteor, aimed with the next tap; B: a blizzard, now.
+        if (key === "m" && build.powers?.some((p) => p.key === "meteor")) {
+          setChosen(null);
+          return setPick("power:meteor");
+        }
+        if (key === "b" && build.powers?.some((p) => p.key === "freeze")) return controls.order?.("power", 0, 0, "freeze");
       }
       if (down && !e.repeat && !over && !shared && (key === "p" || key === "escape")) return setPaused((p) => !p);
       controls.key(key, down);
@@ -551,11 +570,20 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (build && cell && !over && (table || !pausedRef.current)) {
         const { pick: picked } = pointing.current;
         pointing.current.hover = cell;
-        if (build.built.some((b) => b.col === cell[0] && b.row === cell[1])) setChosen(cell);
+        const power = aimedPower(picked);
+        if (power) {
+          // A meteor goes where the tap is, tower or not; then back to looking.
+          controls.order?.("power", cell[0], cell[1], power);
+          setPick(null);
+        } else if (build.built.some((b) => b.col === cell[0] && b.row === cell[1])) setChosen(cell);
         else {
           setChosen(null);
           // The game says why not, if not: the road, something there already, not enough gold.
-          if (picked) controls.order?.("build", cell[0], cell[1], picked);
+          if (picked) {
+            controls.order?.("build", cell[0], cell[1], picked);
+            // Still placing: the twelve seconds to place the next start again.
+            setPlaced((n) => n + 1);
+          }
         }
         return;
       }
@@ -653,11 +681,30 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const myBank = build ? (build.banks?.[meSeat] ?? build.bank) : 0;
   const myLives = build ? (build.livesBy?.[meSeat] ?? build.lives) : 0;
   const secret = build?.secrets?.find((x) => x.seat === meSeat);
+  const pickedItem = build && pick ? (build.shop.find((i) => i.key === pick) ?? build.powers?.find((p) => `power:${p.key}` === pick)) : undefined;
   const nameOf = (seat: number) => (table ?? stream)?.names[seat] ?? (seat === 0 ? "You" : `Computer ${seat}`);
   // The first thing in the shop is picked to begin with, so the first tap on the field builds.
   useEffect(() => {
     if (build && pick === null && !chosen) setPick(build.shop[0]?.key ?? null);
   }, [build === null]);
+  // Placing something (or aiming a meteor) ends by itself if nothing is placed for twelve seconds,
+  // and at once on a tap anywhere off the field (the shop and the powers pick things of their own).
+  useEffect(() => {
+    if (!pick || chosen) return;
+    const timer = setTimeout(() => setPick(null), BUILD_IDLE_MS);
+    return () => clearTimeout(timer);
+  }, [pick, chosen, placed]);
+  useEffect(() => {
+    if (!pick) return;
+    const away = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target || canvas.current?.contains(target) || glCanvas.current?.contains(target)) return;
+      if (target.closest?.(".arcade-shop, .arcade-power")) return;
+      setPick(null);
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [pick]);
 
   // Paused, the storm's music waits too. Tower of Ryan makes its own click (tower/sfx.ts).
   useEffect(() => {
@@ -831,13 +878,21 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
               </>
             ) : (
               build.shop.map((item, i) => (
-                <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} aria-pressed={pick === item.key} disabled={item.cost > myBank} title={`${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
+                // A thing not in this game stays in the shop, locked, so players know it's there to be had (tapping it says where).
+                <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} data-locked={item.locked ? "" : undefined} aria-pressed={pick === item.key} aria-disabled={item.locked ? true : undefined} disabled={!item.locked && item.cost > myBank} title={`${item.locked ? `${item.locked}. ` : ""}${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
                   <b>{item.label}</b>
-                  <small>{item.key === "ryan" ? "Send" : item.cost}</small>
+                  <small>{item.locked ? "🔒" : item.key === "ryan" ? "Send" : item.cost}</small>
                 </button>
               ))
             )}
           </div>
+        )}
+        {/* What the thing picked does, and where it goes: on the page, not only in a tooltip, so it reads on a phone too. */}
+        {build && !standing && !ending && pickedItem && (
+          <p className="arcade-tip" data-tone={pickedItem.tone}>
+            <b>{pickedItem.label}{"road" in pickedItem && pickedItem.road ? " · goes on the road" : ""}</b> {"locked" in pickedItem && pickedItem.locked ? `🔒 ${pickedItem.locked}. ` : ""}
+            {pickedItem.hint}
+          </p>
         )}
         <div className="arcade-rail low">
           {build ? (
@@ -882,6 +937,40 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                       <small>{build.raid}</small>
                     </button>
                   )}
+              {/* Powers: a meteor is aimed with the next tap on the field (M); a blizzard goes off at once (B). */}
+              {!ending &&
+                build.powers?.map((p) => {
+                  const wait = Math.ceil((p.wait[meSeat] ?? 0) / game.rate);
+                  const aiming = pick === `power:${p.key}`;
+                  return (
+                    <button
+                      key={p.key}
+                      type="button"
+                      className="arcade-btn arcade-power"
+                      data-tone={p.tone}
+                      aria-pressed={aiming}
+                      disabled={wait > 0 || p.cost > myBank}
+                      title={`${p.hint} (${p.key === "meteor" ? "M" : "B"})`}
+                      onClick={() => {
+                        uiSound?.play("ui");
+                        if (!p.aimed) return controls.order?.("power", 0, 0, p.key);
+                        setChosen(null);
+                        setPick(aiming ? null : `power:${p.key}`);
+                      }}
+                    >
+                      <b>{aiming ? "Tap a hex" : p.label}</b>
+                      <small>{wait > 0 ? `${wait}s` : p.cost}</small>
+                    </button>
+                  );
+                })}
+              {/* Wild's contract on this wave: its terms, the bounty, and whether it still holds. */}
+              {build.contract && (
+                <span className="arcade-badge arcade-contract" data-tone={build.contract.broken ? "grey" : "gold"} data-broken={build.contract.broken ? "" : undefined} title={build.contract.hint}>
+                  {build.contract.broken ? "✗ " : "📜 "}
+                  {build.contract.label} · {build.contract.reward}
+                  {build.contract.inTicks !== undefined && !build.contract.broken ? ` · ${Math.ceil(build.contract.inTicks / game.rate)}s` : ""}
+                </span>
+              )}
               {build.weather && (
                 <span className="arcade-badge" data-tone={build.weather.tone} title={build.weather.hint}>
                   {build.weather.label}

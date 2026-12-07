@@ -171,6 +171,21 @@ describe("Tower of Ryan: where something may be built", () => {
       expect(free.every((c) => !road.has(c))).toBe(true);
       expect(free.length + road.size).toBe(build.cols * build.rows);
       expect(onRoad.length).toBe(id === "siege" ? road.size : 0);
+      // A wall may go on the road in either mode; spikes only on the road.
+      const walls = buildableOf(build, grid, "also");
+      expect(walls.road.length).toBe(road.size);
+      expect(walls.free).toEqual(free);
+      const spikes = buildableOf(build, grid, "only");
+      expect(spikes.free).toEqual([]);
+      expect(spikes.road.length).toBe(road.size);
     }
+  });
+
+  it("says how each thing in the shop goes on the road", async () => {
+    const { roadPlacing } = await import("../src/arcade/tower/ground");
+    expect(roadPlacing(undefined)).toBe("never");
+    expect(roadPlacing({ key: "dart", label: "Dart", cost: 1, hint: "", range: 2, tone: "green" })).toBe("never");
+    expect(roadPlacing({ key: "wall", label: "Wall", cost: 1, hint: "", range: 0, tone: "grey", road: true })).toBe("also");
+    expect(roadPlacing({ key: "trap", label: "Spikes", cost: 1, hint: "", range: 0, tone: "red", road: true })).toBe("only");
   });
 });
