@@ -1,7 +1,7 @@
 // The setup screen for an arcade game: the rules, whether computer players join you, how the
 // controls work, your best score, then Play. An arcade game is played against the game itself, so
 // there is no table to open and nobody to name.
-import { arcadeGame, points, type ArcadeGameId, type TableGame } from "@journey-to-code/games";
+import { arcadeGame, points, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
 import { KitRulesFields, KitRulesSheet } from "../kit/KitRules";
@@ -13,13 +13,25 @@ import { loadArcadeBest, loadArcadeCrew, loadArcadeHouse, loadArcadeRules, loadA
 import { boardOf, fetchRuns, type HouseRun } from "./scores";
 import { HOUSE_MODE, loadStormMode, stormMode } from "./storm/mode";
 import { ascensionCleared, ascensionOpen, dailyRules, today } from "./tower/climb";
+import { bestKey, featsDone, FEATS } from "./tower/feats";
+import { dailyStreak, loadBestRun } from "./tower/runs";
+import { setTowerAids, towerAids } from "./tower/aids";
+
+/** Tower of Ryan's named fields (games 0.1.53): picked here, laid the same whatever the seed. */
+const TOWER_MAPS: [string, string][] = [
+  ["", "A new field every game"],
+  ["valley", "Long Valley: two long winding roads"],
+  ["caves", "Three Caves: three long ways in"],
+  ["shortcut", "The Short Cut: one road nearly straight (hard)"],
+  ["tangle", "The Tangle: roads splitting everywhere"],
+];
 
 interface Props {
   game: ArcadeGameId;
   onHome: () => void;
   /** `rival` is a housemate's run to take on: the same seed, and their score to beat. */
   /** `watch`: the computer flies it and nobody plays. */
-  onPlay: (rules: ArcadeRules, seats: number, autofire: boolean, rival?: { name: string; score: number; seed: number }, watch?: boolean) => void;
+  onPlay: (rules: ArcadeRules, seats: number, autofire: boolean, rival?: { name: string; score: number; seed: number }, watch?: boolean, replay?: { seed: number; log: ArcadeLog<unknown> }) => void;
   /** Open a table on the server for this many people (and computer players), to play the same game together. */
   /** `where`: "link" for people sent the link, "lobby" for anyone looking for this game, or a house's slug for a table at that house. */
   onTogether?: (rules: ArcadeRules, seats: number, where: string) => Promise<void>;
@@ -72,6 +84,8 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
     if (JSON.stringify(now) !== JSON.stringify(rules)) setRules(now);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [houseMode, id]);
+  // Tower of Ryan: shape cues over the creeps for players who can't tell the colours apart (kept on this device).
+  const [aids, setAids] = useState(towerAids);
   // Tower of Ryan: the day's run is one more set of rules, everybody's field the same today.
   const day = today();
   const presets: ArcadeRules[] = useMemo(() => {
@@ -124,6 +138,44 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
             </button>
           )}
           {id === "bulwark" && rules.id === "daily" && <p className="arcade-best-line">The same field and waves for everyone who plays today. Post it to a house to see who held out longest.</p>}
+          {id === "bulwark" && (() => {
+            const streak = dailyStreak(day);
+            return (
+              <p className="arcade-best-line">
+                {streak.streak > 0 ? (
+                  <>
+                    Daily streak: <strong>{streak.streak} day{streak.streak === 1 ? "" : "s"}</strong>
+                    {streak.today > 0 ? <> · today's best: wave <strong>{streak.today}</strong></> : " · play today's run to keep it going"}
+                  </>
+                ) : (
+                  "Play today's run every day for a daily streak."
+                )}
+                {" · "}Feats: <strong>{featsDone().length} of {FEATS.length}</strong>
+              </p>
+            );
+          })()}
+          {id === "bulwark" && (
+            <Choice
+              label="Colour cues"
+              value={aids ? 1 : 0}
+              options={[["0", "Colours only"], ["1", "Letters and symbols too"]]}
+              onChange={(v) => {
+                setTowerAids(v === "1");
+                setAids(v === "1");
+              }}
+            />
+          )}
+          {id === "bulwark" && rules.id !== "daily" && (rules as { mode?: string }).mode !== "original" && (
+            <SelectField
+              label="Field"
+              value={(rules as { map?: string }).map ?? ""}
+              options={TOWER_MAPS.map(([value, label]) => ({ value, label }))}
+              onValueChange={(e: CustomEvent<string>) => {
+                const { map: _gone, ...rest } = rules as ArcadeRules & { map?: string };
+                setRules((e.detail ? { ...rest, map: e.detail } : rest) as ArcadeRules);
+              }}
+            />
+          )}
           {crews.length > 1 && <Choice label={versus ? "Play" : "Crew"} value={crew} options={crews} onChange={(v) => setCrew(Number(v))} />}
           {versus && <p className="arcade-best-line">{crew > 1 ? "Lay the screen flat between you: blue has the near end, red the far end, a finger each." : "You have the near end. The house has the far end."}</p>}
           <p className="arcade-best-line" hidden={versus}>
@@ -180,6 +232,16 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
           >
             Play
           </button>
+          {id === "bulwark" &&
+            (() => {
+              // The best run kept here under these rules, watched again exactly as it was played.
+              const kept = loadBestRun(bestKey(rules as never));
+              return kept ? (
+                <button type="button" className="secondary arcade-watch" title="Your best run with these rules, played back exactly as you played it." onClick={() => onPlay(kept.rules as ArcadeRules, kept.seats, autofire, undefined, true, { seed: kept.seed, log: kept.log })}>
+                  Watch your best run (wave {kept.wave})
+                </button>
+              ) : null;
+            })()}
           {WATCHABLE.includes(id) && (
             <button type="button" className="secondary arcade-watch" disabled={errors.length > 0} title="The computer flies it as well as it can, with these rules. Nothing is kept or posted." onClick={() => start(undefined, true)}>
               Watch the computer play

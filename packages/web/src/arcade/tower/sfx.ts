@@ -14,7 +14,7 @@ import type { ArcadeEvent } from "@journey-to-code/games";
 
 export type Cue =
   | "build" | "upgrade" | "sell" | "send" | "wave" | "interest" | "over"
-  | "dart" | "mortar" | "splash" | "frost" | "tesla" | "sniper"
+  | "dart" | "mortar" | "splash" | "frost" | "tesla" | "sniper" | "ballista"
   | "struck" | "towerDown" | "roadworks" | "laid" | "leak"
   | "pop" | "bossDown" | "nope" | "ui"
   // Wild
@@ -53,6 +53,7 @@ export const CUE_LIMITS: Record<Cue, { cooldown: number; voices: number }> = {
   frost: { cooldown: 0.2, voices: 2 },
   tesla: { cooldown: 0.05, voices: 4 },
   sniper: { cooldown: 0.12, voices: 2 },
+  ballista: { cooldown: 0.1, voices: 2 },
   struck: { cooldown: 0.08, voices: 3 },
   towerDown: { cooldown: 0.15, voices: 2 },
   roadworks: { cooldown: 0.3, voices: 1 },
@@ -353,6 +354,11 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
         hiss("highpass", 2500, 5000, 0.8, 0.1 / Math.sqrt(jump), 0.001, 0.07);
         break;
       }
+      case "ballista":
+        // A heavy twang: the bowstring, and the thud of the stock.
+        tone("triangle", 330, 180, 0.12, 0.002, 0.18);
+        tone("sine", 90, 60, 0.12, 0.002, 0.1);
+        break;
       case "sniper":
         // A crack and a long low tail.
         hiss("highpass", 2200, 1200, 0.7, 0.3, 0.001, 0.05);
@@ -609,6 +615,7 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
           case "over": play("over", how); break;
           case "shot": play("dart", how); break;
           case "snipe": play("sniper", how); break;
+          case "bolt": play("ballista", how); break;
           case "zap": play("tesla", how); break;
           case "frost": play("frost", how); break;
           case "shell": {

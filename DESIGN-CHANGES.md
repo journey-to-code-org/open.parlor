@@ -3,6 +3,38 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## The follow-up list: everything but shipping (same branch, with games 0.1.53)
+
+Asked for: "implement each of these besides shipping it".
+
+- **The 3-D gaps.**
+  - The gate's face cracks a little more for each thing through, up to a dozen jagged cracks.
+  - Fog comes in banks drifting across, an earthquake raises dust, and a gold rush glitters, as on the flat board.
+- **A guided first run** (`tower/coach.ts`).
+  - Six tips, one at a time, each when it's wanted and gone once done: build a tower, build a few more, send a wave early, walls and spikes go on the road, upgrade a tower, and (the wave before a boss) keep gold for a meteor.
+  - They're seen once per device and can be skipped. Not when watching, nor at a shared table.
+- **The boss warned of.** A red line over the rail for the whole wave before a boss ("Boss next: wave 20. Keep gold back for a meteor…"), and a toast as that wave starts.
+- **The ballista** (games 0.1.53), drawn in both views: a timber frame and a great bow on a turntable, with a bolt laid. A heavy twang when it fires, a pale bolt's line to what it hits, and its own shop icon.
+- **Daily streak.** The setup page counts days in a row the daily run has been played (alive till the end of the day after) and shows today's best, beside the feats so far.
+- **Share this run.** The end card has a button that paints the run as a 1080×1350 picture (wave, score, best tower and the rest) and hands it to the device's share sheet, or downloads it where there isn't one.
+- **Watch your best run.**
+  - The best run under each set of rules is kept whole on this device: seed, rules and every command given (a run's log is small, since only changes are kept).
+  - The setup page offers "Watch your best run (wave N)", which plays it back exactly as it was played. Nothing is kept or posted from watching.
+  - Call: the best by wave (score breaking a tie), the same as the best wave that's kept.
+- **Named fields** (games 0.1.53): a "Field" choice on setup (a new field every game, Long Valley, Three Caves, The Short Cut, The Tangle). Not for the daily run or the Original.
+- **Music that follows the run** (`tower/music.ts`), made as it plays, quiet under the game's sounds and at its volume:
+  - bright plucks in the morning, warmer in the afternoon;
+  - a minor pad at dusk, sparse bells at night;
+  - a boss's wave a low pulse and a darker scale;
+  - a streak of five brings hi-hats in, and ten picks up the tempo;
+  - a heartbeat under it once lives are low.
+- **Colour cues.** A setup choice (kept on the device) for players who can't tell the colours apart. Every creep gets a letter over it, and an elite its gift's symbol (R◈ a shielded runner), in both views.
+- **Phone performance** (`tower/quality.ts`). Frames are watched as they come. After a couple of seconds of slow ones, the costliest extras go a step at a time:
+  - first the lamps' glow at night, the grass, the 3-D shadows and wear painted less often;
+  - then rain, fog banks and flying bits.
+
+  They come back after ten seconds of quick frames. A long gap (paused, hidden) doesn't count.
+
 ## Fun and coming back: a playtest, perfect streaks, best waves and feats (same branch)
 
 Asked for: "run through this game again to make sure its incredibly fun and addictive".

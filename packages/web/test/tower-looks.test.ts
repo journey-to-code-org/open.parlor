@@ -125,3 +125,69 @@ describe("Tower of Ryan's feats and best waves", () => {
     expect(bestLine(5, 0)).toMatch(/First run/);
   });
 });
+
+describe("Tower of Ryan's guided first run", () => {
+  it("gives one tip at a time, each once it's due, gone once done, and none once skipped", async () => {
+    const { coachNow } = await import("../src/arcade/tower/coach");
+    const sees = { wave: 1, built: [] as { key: string; level: number }[], bossNext: false, powers: true, roadKinds: true };
+    const done = new Set<string>();
+    expect(coachNow(sees, done).tip?.id).toBe("build");
+    sees.built.push({ key: "dart", level: 1 });
+    const next = coachNow(sees, done);
+    expect(next.finished).toEqual(["build"]);
+    expect(next.tip?.id).toBe("more");
+    sees.built.push({ key: "dart", level: 1 }, { key: "frost", level: 1 });
+    sees.wave = 3;
+    // Built enough and past the second wave: on to walls and spikes.
+    expect(coachNow(sees, done).tip?.id).toBe("road");
+    // A boss next, everything else done: the boss tip.
+    const all = new Set(["build", "more", "send", "road", "upgrade"]);
+    expect(coachNow({ ...sees, wave: 9, bossNext: true }, all).tip?.id).toBe("boss");
+    expect(coachNow({ ...sees, wave: 9, bossNext: false }, all).tip).toBeNull();
+    expect(coachNow(sees, "skip").tip).toBeNull();
+  });
+});
+
+describe("Tower of Ryan's kept runs and daily streak", () => {
+  it("counts days in a row up to today (or yesterday), and today's best", async () => {
+    const { dailyStreak, dayBefore } = await import("../src/arcade/tower/runs");
+    expect(dayBefore("2026-03-01")).toBe("2026-02-28");
+    expect(dayBefore("2026-01-01")).toBe("2025-12-31");
+    expect(dailyStreak("2026-12-06", { "2026-12-04": 9, "2026-12-05": 12, "2026-12-06": 15 })).toEqual({ streak: 3, today: 15, alive: true });
+    expect(dailyStreak("2026-12-06", { "2026-12-04": 9, "2026-12-05": 12 })).toMatchObject({ streak: 2, today: 0 });
+    expect(dailyStreak("2026-12-06", { "2026-12-03": 9 })).toMatchObject({ streak: 0 });
+  });
+
+  it("keeps a run only if it went further (or as far for more)", async () => {
+    const { keepIfBest, loadBestRun } = await import("../src/arcade/tower/runs");
+    const run = (wave: number, score: number) => ({ rules: {}, seats: 1, seed: 1, log: { changes: [], ticks: 10 }, wave, score, at: 0 });
+    expect(keepIfBest("k", run(10, 500))).toBe(true);
+    expect(keepIfBest("k", run(9, 900))).toBe(false);
+    expect(keepIfBest("k", run(10, 400))).toBe(false);
+    expect(keepIfBest("k", run(10, 600))).toBe(true);
+    expect(loadBestRun("k")?.score).toBe(600);
+  });
+});
+
+describe("Tower of Ryan's quality and cues", () => {
+  it("lets extras go when frames come slowly, and takes them back when they're quick again", async () => {
+    const { FrameWatch } = await import("../src/arcade/tower/quality");
+    const w = new FrameWatch();
+    let now = 0;
+    for (let i = 0; i < 100; i++) w.frame((now += 40));
+    expect(w.level).toBe(1);
+    for (let i = 0; i < 100; i++) w.frame((now += 40));
+    expect(w.level).toBe(0);
+    // A long gap (paused) is not slowness.
+    w.frame((now += 5000));
+    for (let i = 0; i < 700; i++) w.frame((now += 16));
+    expect(w.level).toBe(1);
+  });
+
+  it("marks each creep by a letter and an elite by its gift", async () => {
+    const { cueOf } = await import("../src/arcade/tower/aids");
+    expect(cueOf("grunt")).toBe("G");
+    expect(cueOf("runner", "Shielded")).toBe("R◈");
+    expect(cueOf("boss")).toBe("★");
+  });
+});

@@ -34,6 +34,8 @@ export interface SheetsProps {
   /** The play-again button's words; none at a shared table. */
   again: string;
   onCarryOn: () => void;
+  /** Send the run on as a picture (Tower of Ryan), where there is one to send. */
+  onShare?: () => void;
   onLeave: () => void;
   onAgain: () => void;
 }
@@ -141,6 +143,11 @@ function Sheets(props: { now: () => SheetsProps }) {
                 <button type="button" class={p().shared ? "primary" : "secondary"} onClick={() => p().onLeave()}>
                   {p().shared ? "Leave the table" : "Change the rules"}
                 </button>
+                <Show when={p().onShare}>
+                  <button type="button" class="secondary" onClick={() => p().onShare?.()}>
+                    Share this run
+                  </button>
+                </Show>
               </div>
             </div>
           </section>

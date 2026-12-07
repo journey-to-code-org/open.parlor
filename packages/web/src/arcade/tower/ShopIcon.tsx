@@ -56,6 +56,16 @@ const ICONS: Record<string, (c: string) => ReactElement> = {
       <rect x="4" y="-16" width="16" height="8" rx="2" fill="#20242c" />
     </>
   ),
+  ballista: (c) => (
+    <>
+      {plinth}
+      <circle r="16" fill={c} stroke={INK} strokeWidth="5" />
+      <path d="M8,-30 A34,34 0 0 1 8,30" fill="none" stroke="#5a3b1c" strokeWidth="7" />
+      <polyline points="8,-30 -12,0 8,30" fill="none" stroke="#e8e2d0" strokeWidth="2" />
+      <line x1="-14" y1="0" x2="38" y2="0" stroke="#cfd3da" strokeWidth="5" />
+      <polygon points="44,0 34,-6 34,6" fill="#cfd3da" />
+    </>
+  ),
   wall: () => (
     <>
       <rect x="-40" y="-18" width="80" height="36" rx="4" fill="#8f8a7e" stroke={INK} strokeWidth="5" />

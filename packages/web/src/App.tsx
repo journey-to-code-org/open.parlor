@@ -14,7 +14,7 @@ import { PalaceSetup } from "./palace/PalaceSetup";
 import { Setup } from "./Setup";
 // The front page is a Vue island: loaded only when it's shown, so table links don't fetch Vue.
 const Home = lazy(() => import("./home/Home").then((m) => ({ default: m.Home })));
-import { isArcadeGame, isIdleGame, isKitGame, type ArcadeGameId, type KitGameId } from "@journey-to-code/games";
+import { isArcadeGame, isIdleGame, isKitGame, type ArcadeGameId, type ArcadeLog, type KitGameId } from "@journey-to-code/games";
 import type { SoloGameId } from "./GamePicker";
 import { ArcadeSetup } from "./arcade/ArcadeSetup";
 import { isLiveArcade } from "./arcade/live";
@@ -61,7 +61,7 @@ type Screen =
   | { kind: "peekaboo" }
   /** Forehead, the video-call guessing game: a call started here, or joined from its link (`?forehead=join#code`). */
   | { kind: "forehead" }
-  | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number }; watch?: boolean }
+  | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number }; watch?: boolean; replay?: { seed: number; log: ArcadeLog<unknown> } }
   | { kind: "golf"; id: string }
   | { kind: "lane"; id: string }
   | { kind: "room"; id: string; house: string | null }
@@ -323,7 +323,7 @@ export function App() {
   // Road to the Shootout is a game compiled to WebAssembly, shown in a frame of its own.
   if (game === "pinkslips") return <Shootout key={game} onHome={home} />;
   if (isArcadeGame(game)) {
-    return <ArcadeSetup key={game} game={game} onHome={home} onPlay={(rules, seats, autofire, rival, watch) => setScreen({ kind: "arcade", game, rules, seats, autofire, seed: rival ? rival.seed : Math.floor(Math.random() * 2 ** 31), rival, ...(watch ? { watch: true } : {}) })} onTogether={isLiveArcade(game) && !embedded ? (rules, seats, where) => openTogether(game, rules, seats, where) : undefined} />;
+    return <ArcadeSetup key={game} game={game} onHome={home} onPlay={(rules, seats, autofire, rival, watch, replay) => setScreen({ kind: "arcade", game, rules, seats, autofire, seed: replay ? replay.seed : rival ? rival.seed : Math.floor(Math.random() * 2 ** 31), rival, ...(watch || replay ? { watch: true } : {}), ...(replay ? { replay } : {}) })} onTogether={isLiveArcade(game) && !embedded ? (rules, seats, where) => openTogether(game, rules, seats, where) : undefined} />;
   }
   if (isKitGame(game)) {
     return (

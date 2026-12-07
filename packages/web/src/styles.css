@@ -2865,6 +2865,11 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 .arcade-toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); padding: 10px 18px; border-radius: 10px; background: rgba(14, 21, 48, 0.88); color: #ffd166; font-weight: 900; font-size: 1.3rem; letter-spacing: 0.02em; pointer-events: none; box-shadow: 0 0 24px rgba(255, 209, 102, 0.45); animation: arcade-toast 2.6s ease-out both; }
 @keyframes arcade-toast { 0% { opacity: 0; transform: translate(-50%, 12px) scale(0.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 20% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .arcade-toast { animation: none; } }
+.arcade-tip.arcade-coach { background: #0f2a3a; color: #d6f3ff; }
+.arcade-tip.arcade-coach b { color: #7df9ff; }
+.arcade-link { background: none; border: 0; padding: 0 2px; color: #9ab; text-decoration: underline; font: inherit; cursor: pointer; }
+.arcade-tip.arcade-boss-line { background: #3a0f16; color: #ffd0d6; }
+.arcade-tip.arcade-boss-line b { color: #ff6b7a; }
 .arcade-tip.arcade-streak-line { background: #2a1606; color: #ffd8a8; }
 .arcade-tip.arcade-streak-line b { color: #ff9f43; }
 /* The end card's lines about bests and feats: the new ones gold. */

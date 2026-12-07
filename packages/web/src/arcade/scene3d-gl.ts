@@ -14,6 +14,7 @@ import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import { buildableOf, labelOf, siegeGround, type RoadPlacing } from "./tower/ground";
 import { creepPose, daylight, hexOf, Wear } from "./tower/looks";
 import { paintWear, rainy } from "./tower/paint2d";
+import { FrameWatch } from "./tower/quality";
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -635,7 +636,7 @@ interface World {
 // ====================================================================================================
 // Tower of Ryan
 // ====================================================================================================
-const TOWER_TOP: Record<string, number> = { dart: 0.5, mortar: 0.36, frost: 0.56, tesla: 0.62, sniper: 0.78 };
+const TOWER_TOP: Record<string, number> = { dart: 0.5, mortar: 0.36, frost: 0.56, tesla: 0.62, sniper: 0.78, ballista: 0.32 };
 
 function towerModel(kind: string, colour: string, level: number, seat: number | undefined) {
   // After the tower sheet: each its own silhouette and colour on a dark hex plinth with a cyan
@@ -769,6 +770,17 @@ function towerModel(kind: string, colour: string, level: number, seat: number | 
     const scope = put(head, drum(0.022, 0.022, 0.12, dark, 10), 0.03, 0.07, 0);
     scope.rotation.z = Math.PI / 2;
     put(head, ball(0.018, lit("#64f0ff")), 0.095, 0.07, 0);
+  } else if (kind === "ballista") {
+    // A great crossbow on a turntable: a timber stock, a bow across it (wider each level), a bolt laid.
+    put(g, drum(0.12, 0.14, 0.08, wood, 12), 0, 0.17, 0);
+    head.position.y = 0.26;
+    put(head, box(0.3, 0.04, 0.06, wood), 0.06, 0, 0);
+    const bow = solid(new TorusGeometry(0.15 + level * 0.015, 0.014, 6, 16, Math.PI * 0.75), paint("#5a3b1c", 0.7));
+    bow.rotation.set(Math.PI / 2, 0, -Math.PI * 0.375);
+    put(head, bow, 0.06, 0.02, 0);
+    const bolt = put(head, drum(0.01, 0.01, 0.34, paint("#cfd3da", 0.3, 0.7), 6), 0.1, 0.04, 0);
+    bolt.rotation.z = Math.PI / 2;
+    put(head, spike(0.022, 0.05, paint("#cfd3da", 0.3, 0.7), 6), 0.29, 0.04, 0).rotation.z = -Math.PI / 2;
   } else if (kind === "mine") {
     // A gold mine: a timbered shaft into a mound, and a cart of gold in front (fuller each level).
     const earth = paint("#6b4f33", 0.9);
@@ -1229,6 +1241,23 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
   const idle = new Map<number, { shown: number; was: number; still: number }>();
   /** A soft glow, for torches and eyes in the dark. */
   const torchHalo = haloTexture();
+  /** How much to draw, by how well the device keeps up: shadows go first, then rain and fog banks. */
+  const frames = new FrameWatch();
+  /** The gate: where it is, and the cracks in its face, one more for each thing through. */
+  let gateAt = { x: FW / 2, z: FH + 0.28 };
+  const cracks = new Group();
+  scene.add(cracks);
+  let cracked = 0;
+  /** Fog coming in banks, drifting across (the fog weather). */
+  const banks = new Group();
+  scene.add(banks);
+  for (let i = 0; i < 7; i++) {
+    const bank = new Sprite(new SpriteMaterial({ map: torchHalo, color: "#e1e8f0", transparent: true, opacity: 0, depthWrite: false }));
+    bank.scale.set(4.5, 1.6, 1);
+    bank.position.set(Math.random() * FW, 0.35 + (i % 3) * 0.15, (i / 7) * FH + 0.3);
+    bank.userData.speed = 0.004 + (i % 3) * 0.002;
+    banks.add(bank);
+  }
 
   // Where the player is pointing: a frame round the square, and the reach of what stands or would stand there.
   const frameBars = new Group();
@@ -1585,6 +1614,9 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
     const wallStone = paint("#a7a294", 0.9);
     const wallDark = paint("#857f71", 0.9);
     const zWall = FH + 0.28;
+    gateAt = { x: build.road[build.road.length - 1]![0] * K, z: zWall };
+    for (const c of [...cracks.children]) scrap(c);
+    cracked = 0;
     const gate = ex * K;
     const wallHigh = 0.34;
     for (const [from, to] of [[-0.6, gate - cell * 0.62], [gate + cell * 0.62, FW + 0.6]] as const) {
@@ -1663,7 +1695,30 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       shaking *= 0.86;
       wear.hear(events);
       for (const e of events) {
-        if (e.kind === "wave" && e.amount === 1) wear.clear();
+        if (e.kind === "wave" && e.amount === 1) {
+          wear.clear();
+          for (const c of [...cracks.children]) scrap(c);
+          cracked = 0;
+        }
+        if (e.kind === "leak" && (e.amount ?? 0) > 0 && cracked < 12) {
+          // The gate's face cracks a little more: a jagged line of dark down the stone.
+          const n = rng(97 + cracked * 13);
+          const side = cracked % 2 ? 1 : -1;
+          let cx = gateAt.x + side * (0.12 + n() * 0.5);
+          let cy = 0.32;
+          const crack = new Group();
+          for (let k = 0; k < 4; k++) {
+            const nx = cx + (n() - 0.5) * 0.08;
+            const ny = cy - 0.05 - n() * 0.04;
+            const seg = new Mesh(new BoxGeometry(Math.hypot(nx - cx, ny - cy), 0.008, 0.004), new MeshBasicMaterial({ color: "#14100c" }));
+            seg.position.set((cx + nx) / 2, (cy + ny) / 2, gateAt.z + 0.123);
+            seg.rotation.z = Math.atan2(ny - cy, nx - cx);
+            crack.add(seg);
+            [cx, cy] = [nx, ny];
+          }
+          cracks.add(crack);
+          cracked++;
+        }
         if (e.kind !== "pop" && e.kind !== "sold") continue;
         const x = e.x * K;
         const z = e.y * K;
@@ -1720,6 +1775,9 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         switch (e.kind) {
           case "shot":
             fx.beam(from.set(x, muzzle(e.x, e.y), z), to.set(tx, 0.16, tz), colour, "line", 5, 0.02);
+            break;
+          case "bolt":
+            fx.beam(from.set(x, muzzle(e.x, e.y), z), to.set(tx, e.to ? 0.3 : 0.16, tz), "#e8e2d0", "line", 7, 0.025);
             break;
           case "snipe":
             fx.beam(from.set(x, muzzle(e.x, e.y), z), to.set(tx, 0.16, tz), colour, "line", 12, 0.03);
@@ -1840,8 +1898,10 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
       sun.intensity = light.sunStrength;
       sun.position.set(FW / 2 + light.sunSide * 6, 9 - Math.abs(light.sunSide) * 3, FH / 2 - 2.5);
       fogged.color.set(hexOf(light.sky)).lerp(new Color("#c8d2dc"), 0.6);
-      // Rain on some waves: streaks falling, the light greyer.
-      const wet = rainy(wave);
+      const quality = frames.frame(performance.now());
+      if (sun.castShadow !== quality > 1) sun.castShadow = quality > 1;
+      // Rain on some waves: streaks falling, the light greyer (the streaks only while the device keeps up).
+      const wet = rainy(wave) && quality > 0;
       rain.visible = wet;
       if (wet) {
         hemi.intensity *= 0.8;
@@ -2232,8 +2292,23 @@ function bulwarkWorld(scene: Scene, fx: Effects, FW: number, FH: number): World 
         }
       }
       // Wild's fog: the far side of the field goes grey.
-      const fog = (build as { weather?: { key: string } }).weather?.key === "fog";
+      const weatherKey = (build as { weather?: { key: string } }).weather?.key;
+      const fog = weatherKey === "fog";
       if (fog !== (scene.fog === fogged)) scene.fog = fog ? fogged : null;
+      // Fog comes in banks drifting across; an earthquake leaves dust hanging; a gold rush glitters.
+      for (const bank of banks.children as Sprite[]) {
+        const m = bank.material as SpriteMaterial;
+        m.opacity += ((fog ? 0.55 : 0) - m.opacity) * 0.05;
+        bank.visible = m.opacity > 0.01 && quality > 0;
+        if (bank.visible && !still) {
+          bank.position.x += bank.userData.speed as number;
+          if (bank.position.x > FW + 2.5) bank.position.x = -2.5;
+        }
+      }
+      if (!still && frame % 8 === 0) {
+        if (weatherKey === "quake") fx.burst(Math.random() * FW, 0.05, Math.random() * FH, 6, "#9a7a58", 0.02, 50, 0.05, 0.0004);
+        else if (weatherKey === "rush") fx.burst(Math.random() * FW, 0.3 + Math.random() * 0.4, Math.random() * FH, 3, "#ffd166", 0.01, 40, 0.025, 0.0002);
+      }
       land.traverse((o) => {
         if (o.name === "cave-glow") ((o as Mesh).material as MeshBasicMaterial).opacity = still ? 0.35 : 0.3 + Math.sin(frame / 14 + o.id) * 0.12;
       });

@@ -5,6 +5,9 @@
 // come from the view's events, one tick's worth at a time.
 import { buildableOf, labelOf, rankOf, siegeGround, type RoadPlacing } from "./tower/ground";
 import { creepPose, daylight, Wear } from "./tower/looks";
+import { createTowerMusic } from "./tower/music";
+import { FrameWatch, type Quality } from "./tower/quality";
+import { cueOf, paintCue, towerAids } from "./tower/aids";
 import { deathBits, edgeScenery, paintBits, paintComboLinks, paintDanger, paintDaylight, paintEyes, paintGateCracks, paintGrass, paintIdle, paintIntro, paintPlinth, paintScaffold, paintTorch, paintWear, paintWeather, rainy, sellBits, stepBits, type Bit } from "./tower/paint2d";
 import { gridOf, outlineOf, tracePath } from "./tower/hexgrid";
 import type { ArcadeEvent, ArcadeView } from "@journey-to-code/games";
@@ -177,6 +180,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
   const voice = (role: SoundRole, own: StormSound): StormSound => stormLook().sounds[role] ?? own;
   /** Tower of Ryan's sounds, every one made as it plays (tower/sfx.ts). */
   const towerSfx = tower ? createTowerSfx(arcadeAudio) : null;
+  /** Tower of Ryan's music, following the run; and how much it draws, by how well the device keeps up. */
+  const towerMusic = tower ? createTowerMusic(arcadeAudio) : null;
+  const frames = new FrameWatch();
+  let quality: Quality = 2;
   /** Where on the screen something is, for which ear hears it: -0.6 at the left edge to 0.6 at the right. */
   const side = (x: number) => Math.max(-0.6, Math.min(0.6, ((x / FW) * 2 - 1) * 0.6));
 
@@ -705,17 +712,19 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     const still = frozen();
     const wave = waveOf(view);
     const boss = /Boss/.test(view.stage ?? "");
+    quality = frames.frame(performance.now());
     if (!over3d) {
-      paintBits(ctx, bits);
+      if (quality > 0) paintBits(ctx, bits);
       const grid = gridOf(build);
-      paintWeather(ctx, (build as { weather?: { key: string } }).weather?.key, rainy(wave), FW, FH, frame, still, puddles);
+      paintWeather(ctx, (build as { weather?: { key: string } }).weather?.key, quality > 0 && rainy(wave), FW, FH, frame, still, puddles);
       const lamps: [number, number][] = build.built.filter((b) => b.key !== "wall" && b.key !== "trap").map((b) => grid.centre(b.row * build.cols + b.col));
       if (grid.exit >= 0) {
         const [gx, gy] = grid.centre(grid.exit);
         lamps.push([gx - 310, gy + grid.radius * 0.6 + 140], [gx + 310, gy + grid.radius * 0.6 + 140]);
       }
       for (const e of grid.entries) lamps.push(grid.centre(e));
-      paintDaylight(ctx, daylight(wave, boss), FW, FH, lamps, frame, still);
+      // The hour's colour always; the lamps' glow in the dark only while the device keeps up.
+      paintDaylight(ctx, daylight(wave, boss), FW, FH, quality > 1 ? lamps : [], frame, still);
     } else if (project) {
       // Bits flying, over the 3-D field.
       for (const b of bits) {
@@ -730,6 +739,17 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     livesMax = Math.max(livesMax, build.lives);
     const low = livesMax > 0 && build.lives > 0 ? Math.max(0, 1 - build.lives / Math.max(1, livesMax * 0.35)) : 0;
     paintDanger(ctx, FW, FH, low, frame, still);
+    // The music, following the run.
+    const light = daylight(wave, boss);
+    towerMusic?.follow({ hour: light.name, boss: boss || view.things.some((t) => t.kind === "creep:boss"), streak: (build as { streak?: number }).streak ?? 0, danger: low, playing: !view.over && wave > 0 });
+    // Shape cues over the creeps, for players who can't tell the colours apart.
+    if (towerAids())
+      for (const t of view.things) {
+        if (!t.kind.startsWith("creep:") || t.mark === "under") continue;
+        const gift = t.mark === "elite" ? labelOf(t) : undefined;
+        const [x, y] = over3d && project ? project(t.x, t.y, t.r * 3.2) : [t.x, t.y - t.r - 190];
+        paintCue(ctx, x, y, cueOf(t.kind.slice(6), gift), 110);
+      }
     comingSeen = (build.next as { coming?: typeof comingSeen } | null)?.coming ?? comingSeen;
     // A new wave: what it brings, for a couple of seconds across the top.
     if (intro) {
@@ -1148,6 +1168,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
     },
     reset() {
       newestBullet = -1;
+      towerMusic?.stop();
       wear.clear();
       bits = [];
       gateCracks = 0;
@@ -1186,7 +1207,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
               const d = (c.x - e.x) ** 2 + (c.y - e.y) ** 2;
               if (d < best) (best = d), (who = c);
             }
-            if (who && bits.length < 400 && !frozen()) bits.push(...deathBits(who.kind, e.x, e.y, who.r, toneOf(who.tone), who.label));
+            if (who && bits.length < (quality > 1 ? 400 : 120) && !frozen()) bits.push(...deathBits(who.kind, e.x, e.y, who.r, toneOf(who.tone), who.label));
             if (e.kind === "boss-down") slowUntil = performance.now() + 260;
           } else if ((e.kind === "snipe" || e.kind === "meteor-hit") && ((e as { hurt?: number }).hurt ?? 0) > 0) {
             // A big hit, in big numbers (games 0.1.53 says how big): a meteor's whatever it did, a sniper's when it really hurt.
@@ -1412,6 +1433,9 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             beam(e, "line", 5);
             // Darts fire all the time: short, quiet, never more than about sixteen a second.
             if (!quiet && !tower) blip(880, 0.025, "square", 0.006, -300);
+            break;
+          case "bolt":
+            beam(e, "line", 9);
             break;
           case "snipe":
             beam(e, "line", 12);
@@ -1767,7 +1791,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
           const roadCells = towerRoad(build, grid);
           if (frame % 6 === 0) wear.walk(view.things.filter((x) => x.kind.startsWith("creep:") && x.kind !== "creep:flyer" && x.mark !== "under").map((x) => [x.id, grid.cellAt(x.x, x.y)] as [number, number]));
           const key = `${canvas.width}x${canvas.height}`;
-          if (key !== wearKey || (wear.version !== wearPainted && frame % 20 === 0)) {
+          if (key !== wearKey || (wear.version !== wearPainted && frame % (quality > 1 ? 20 : 120) === 0)) {
             if (key !== wearKey || !wearLayer) {
               wearLayer = document.createElement("canvas");
               wearLayer.width = canvas.width;
@@ -1814,7 +1838,7 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             ctx.arc(x, y, 16, 0, Math.PI * 2);
             ctx.fill();
           }
-          paintGrass(ctx, edge.tufts, frame, frozen(), rainy(waveOf(view)) ? 1.6 : 0.8);
+          if (quality > 1) paintGrass(ctx, edge.tufts, frame, frozen(), rainy(waveOf(view)) ? 1.6 : 0.8);
           // Towers that make a combo together, joined by a glowing thread.
           const combos = build.built.filter((b) => b.combo);
           const pairs: [[number, number], [number, number]][] = [];
@@ -2575,6 +2599,10 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             } else if (kind === "sniper") {
               shape("#5a4a24", () => ctx.arc(0, 0, 120, 0, Math.PI * 2));
               shape(colour, () => ctx.arc(0, 0, 80, 0, Math.PI * 2));
+            } else if (kind === "ballista") {
+              // A timber frame on a turntable, a great bow across it (wider each level).
+              shape("#7a5a3a", () => ctx.arc(0, 0, 130, 0, Math.PI * 2));
+              shape(colour, () => ctx.arc(0, 0, 70, 0, Math.PI * 2));
             } else {
               // Dart: a turret on three legs.
               ctx.strokeStyle = "#2f5e2a";
@@ -2590,10 +2618,32 @@ export function createArcadeScreen(canvas: HTMLCanvasElement, field: { width: nu
             }
             // The barrel (two on a darts' second level and up), turned the way it last fired.
             ctx.rotate(turn);
-            const long = kind === "sniper" ? 260 + level * 30 : kind === "mortar" ? 150 : 180;
+            if (kind === "ballista") {
+              // The bow, drawn back, and the bolt on its stock.
+              ctx.strokeStyle = "#5a3b1c";
+              ctx.lineWidth = 26;
+              ctx.beginPath();
+              ctx.arc(70, 0, 150 + level * 15, -1.1, 1.1);
+              ctx.stroke();
+              ctx.strokeStyle = "#e8e2d0";
+              ctx.lineWidth = 6;
+              const span = 150 + level * 15;
+              ctx.beginPath();
+              ctx.moveTo(70 + Math.cos(-1.1) * span, Math.sin(-1.1) * span);
+              ctx.lineTo(-20, 0);
+              ctx.lineTo(70 + Math.cos(1.1) * span, Math.sin(1.1) * span);
+              ctx.stroke();
+            }
+            const long = kind === "sniper" ? 260 + level * 30 : kind === "mortar" ? 150 : kind === "ballista" ? 240 : 180;
             const wide = kind === "mortar" ? 66 : kind === "sniper" ? 20 : 26;
             const barrels = kind === "dart" && level > 1 ? [-34, 34] : [0];
-            for (const off of barrels) shape(kind === "mortar" ? "#7a4a22" : "#44474f", () => ctx.roundRect(0, off - wide, long, wide * 2, 12), 10);
+            for (const off of barrels) shape(kind === "mortar" ? "#7a4a22" : kind === "ballista" ? "#8a6a44" : "#44474f", () => ctx.roundRect(0, off - wide, long, wide * 2, 12), 10);
+            if (kind === "ballista") shape("#cfd3da", () => {
+              ctx.moveTo(long + 50, 0);
+              ctx.lineTo(long, -26);
+              ctx.lineTo(long, 26);
+              ctx.closePath();
+            }, 6);
             if (kind === "sniper") shape("#20242c", () => ctx.roundRect(30, -70, 110, 36, 10), 8); // the scope
             if (kind === "dart" && level === 3) for (let k = 0; k < 3; k++) shape("#9be37c", () => ctx.rect(-80, -60 + k * 40, 50, 26), 6);
           }
