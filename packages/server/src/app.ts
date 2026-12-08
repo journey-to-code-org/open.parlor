@@ -5,6 +5,7 @@ import { createSyncServer, memoryLog, type Log } from "@zubra/sync/server";
 import { createRooms, type RoomDoc } from "@journey-to-code/rooms/server";
 import { createStandings } from "./standings.js";
 import { createRematch } from "./rematch.js";
+import { createAndroid, type AndroidOptions } from "./android.js";
 import { createCatalogue } from "./catalogue.js";
 import { createTunables } from "./tunables.js";
 import { createPromote, type PromoteOptions } from "./promote.js";
@@ -39,7 +40,7 @@ import { createFlights, isFlight, type Flights, type FlightState, type Flyer } f
 import { secondAllowed, secondCookie, secondPath, secondSearch } from "./second.js";
 
 export function createCardRoom(
-  options: { log?: Log; botDelay?: number; talk?: boolean; push?: PushOptions; ai?: AiOptions; lobby?: LobbyOptions; /** Turns moderation on (see moderation.ts). */ adminToken?: string; /** Signing in to the admin app with GitHub (see github-login.ts). */ github?: GithubLoginOptions; /** Opening pull requests for tuned numbers (see promote.ts). */ promote?: PromoteOptions; bugs?: BugOptions; /** Copies of the database (see backup.ts), for the admin app to report and hand out. */ backups?: Backups; /** Road to the Shootout's published pack (see packs.ts), for the admin app to set. */ packs?: Packs; /** Worker threads for the computer players' thinking (see bots.ts). Without it they think on the main thread. */ bots?: BotOptions; /** The games flown live (see flight.ts): one a caller made, for tests that play them by hand. Without it they play by the clock. */ flights?: Flights; /** The clock, for tests. */ spectate?: { now?: () => number }; /** How long a television waits for a change, for tests. */ tv?: { longPoll?: number }; /** Peekaboo's video calls (see calls.ts): the ICE servers, and the wait, for tests. */ calls?: CallOptions; /** Forehead, the video-call guessing game (see foreheads.ts): the wait and the clock, for tests. Its ICE servers are the calls'. */ foreheads?: ForeheadOptions } = {},
+  options: { /** The Android app this parlor vouches for (see android.ts). */ android?: AndroidOptions; log?: Log; botDelay?: number; talk?: boolean; push?: PushOptions; ai?: AiOptions; lobby?: LobbyOptions; /** Turns moderation on (see moderation.ts). */ adminToken?: string; /** Signing in to the admin app with GitHub (see github-login.ts). */ github?: GithubLoginOptions; /** Opening pull requests for tuned numbers (see promote.ts). */ promote?: PromoteOptions; bugs?: BugOptions; /** Copies of the database (see backup.ts), for the admin app to report and hand out. */ backups?: Backups; /** Road to the Shootout's published pack (see packs.ts), for the admin app to set. */ packs?: Packs; /** Worker threads for the computer players' thinking (see bots.ts). Without it they think on the main thread. */ bots?: BotOptions; /** The games flown live (see flight.ts): one a caller made, for tests that play them by hand. Without it they play by the clock. */ flights?: Flights; /** The clock, for tests. */ spectate?: { now?: () => number }; /** How long a television waits for a change, for tests. */ tv?: { longPoll?: number }; /** Peekaboo's video calls (see calls.ts): the ICE servers, and the wait, for tests. */ calls?: CallOptions; /** Forehead, the video-call guessing game (see foreheads.ts): the wait and the clock, for tests. Its ICE servers are the calls'. */ foreheads?: ForeheadOptions } = {},
 ) {
   const talking = options.talk ?? true;
   const flights = options.flights ?? createFlights({ every: 16 });
@@ -182,6 +183,8 @@ export function createCardRoom(
   const standings = createStandings(rooms.sync, { blockedWords: options.lobby?.blockedNames, notify: (player, notice) => push.notify(player, notice) });
   // "Play again with the same people" (rematch.ts).
   const rematch = createRematch(rooms.sync, { holders: (id) => rooms.holders(id) });
+  // The Android app's link to this site (android.ts).
+  const android = createAndroid(options.android);
   const tunables = createTunables(rooms.sync);
   const promote = createPromote(rooms.sync, options.promote);
   const assistant = createAssistant(ai, tunables, promote);
@@ -245,7 +248,7 @@ export function createCardRoom(
   }
   /** The routes that aren't the rooms kit's own. */
   const ours = async (request: Request) =>
-    (await refusal(request)) ?? (await github.fetch(request)) ?? (await moderation.fetch(request)) ?? (await pushRoutes(request)) ?? (await bugs.fetch(request)) ?? (await news.fetch(request)) ?? (await designs.fetch(request)) ?? (await courses.fetch(request)) ?? (await catalogue.fetch(request)) ?? (await tunables.fetch(request)) ?? (await pages.fetch(request)) ?? (await spectate.fetch(request)) ?? (await tv.fetch(request)) ?? (await challenges.fetch(request)) ?? (await devices.fetch(request)) ?? (await calls.fetch(request)) ?? (await foreheads.fetch(request)) ?? (await surprises.fetch(request)) ?? (await standings.fetch(request)) ?? (await rematch.fetch(request)) ?? (await lobby.fetch(request)) ?? (await tables.fetch(request)) ?? (await houses.fetch(request));
+    (await refusal(request)) ?? (await github.fetch(request)) ?? (await moderation.fetch(request)) ?? (await pushRoutes(request)) ?? (await bugs.fetch(request)) ?? (await news.fetch(request)) ?? (await designs.fetch(request)) ?? (await courses.fetch(request)) ?? (await catalogue.fetch(request)) ?? (await tunables.fetch(request)) ?? (await pages.fetch(request)) ?? (await spectate.fetch(request)) ?? (await tv.fetch(request)) ?? (await challenges.fetch(request)) ?? (await devices.fetch(request)) ?? (await calls.fetch(request)) ?? (await foreheads.fetch(request)) ?? (await surprises.fetch(request)) ?? (await standings.fetch(request)) ?? (await rematch.fetch(request)) ?? android.fetch(request) ?? (await lobby.fetch(request)) ?? (await tables.fetch(request)) ?? (await houses.fetch(request));
 
   return {
     rooms,
@@ -318,7 +321,7 @@ export function createCardRoom(
         req.headers.cookie = as.cookie;
         return this.handle(req, res);
       }
-      if (TABLE_CHAT.test(url.pathname) || under(url.pathname, ["/houses", "/challenges", "/lobby", "/push", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/spectate", "/tv", "/bugs", "/news", "/me", "/calls", "/foreheads", "/surprises", "/leaders", "/rematch", ...PAGE_MOUNTS])) {
+      if (TABLE_CHAT.test(url.pathname) || under(url.pathname, ["/houses", "/challenges", "/lobby", "/push", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/spectate", "/tv", "/bugs", "/news", "/me", "/calls", "/foreheads", "/surprises", "/leaders", "/rematch", "/.well-known/assetlinks.json", ...PAGE_MOUNTS])) {
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {

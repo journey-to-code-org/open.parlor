@@ -1,5 +1,6 @@
 {
   "name": "open.parlor",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "type": "module",
   "workspaces": [
