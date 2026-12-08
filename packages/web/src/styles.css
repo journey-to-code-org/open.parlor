@@ -4046,3 +4046,17 @@ button.word-tile:active:not(:disabled) { transform: translateY(2px); }
 .race-target { font-size: 1.3rem; }
 .leaders-when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
 .leaders-when small { opacity: 0.8; }
+/* Your own row, while it's off the screen (LeadersPage.tsx, MeBar). */
+.leaders-me-bar { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; padding: 10px 14px; border-radius: 14px; background: var(--felt-dark); border: 2px solid var(--gold); box-shadow: var(--elev-2); }
+.leaders-rename input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid #d9d2c3; }
+.arcade-name { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 10px 0; }
+.arcade-name input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid #d9d2c3; margin-top: 4px; }
+/* Tower of Ryan: the keys (?), shown over the field's foot. */
+.arcade-keys { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: rgb(0 0 0 / 0.45); font-size: 0.92rem; }
+.arcade-keys ul { margin: 4px 0 0; padding-left: 18px; columns: 2 220px; }
+.arcade-keys kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border-radius: 4px; border: 1px solid rgb(255 255 255 / 0.4); text-align: center; font: inherit; font-size: 0.85em; }
+.arcade-btn.speed[aria-pressed="true"] { outline: 2px solid var(--gold); }
+/* The next game with the same people, at a table's end (Rematch.tsx). */
+.rematch { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; width: min(560px, calc(100% - 24px)); padding: 10px 14px; border-radius: 16px; background: var(--felt-dark); border: 2px solid var(--gold); box-shadow: var(--elev-3); color: var(--cream); }
+.rematch small { opacity: 0.8; }
+.leaders-unreached { padding: 12px 14px; border-radius: 12px; background: rgb(255 255 255 / 0.06); }

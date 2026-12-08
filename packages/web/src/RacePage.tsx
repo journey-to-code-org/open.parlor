@@ -3,13 +3,19 @@
 import { useEffect, useState } from "react";
 import { arcadeGame, isArcadeGame, points } from "@journey-to-code/games";
 import { fetchRace, type RaceRun } from "./leaders";
+import { useOnline } from "./offline";
 
 export function RacePage({ game, id, onRace, onSetup, onHome }: { game: string; id: string; onRace: (run: RaceRun) => void; onSetup: (game: string) => void; onHome: () => void }) {
   const [run, setRun] = useState<RaceRun | null>(null);
   const [missing, setMissing] = useState(false);
+  const online = useOnline();
   useEffect(() => {
+    // Offline, nothing's asked: it's asked again once the device is back online.
+    if (!online || run) return;
+    setMissing(false);
     void fetchRace(game, id).then((got) => (got ? setRun(got) : setMissing(true)));
-  }, [game, id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, id, online]);
   const about = isArcadeGame(game) ? arcadeGame(game) : null;
   return (
     <main className="leaders race">
@@ -18,10 +24,11 @@ export function RacePage({ game, id, onRace, onSetup, onHome }: { game: string; 
           <span aria-hidden="true">{about?.emoji ?? "🏁"}</span> {run ? `Beat ${run.name} at ${about?.name ?? game}` : (about?.name ?? "A race")}
         </h1>
       </header>
-      {!run && !missing && <p className="leaders-quiet">Fetching the run…</p>}
+      {!run && !online && <p className="leaders-quiet">You're offline: the run to race needs the internet. It'll come by itself once you're online.</p>}
+      {!run && !missing && online && <p className="leaders-quiet">Fetching the run…</p>}
       {missing && (
         <>
-          <p>That run isn't on the leaderboard any more: someone's knocked it off. There's still a game to play.</p>
+          <p>That run can't be found: it may have been knocked off the leaderboard, or the server didn't answer. There's still a game to play.</p>
           <p>
             {about && (
               <button type="button" className="primary" onClick={() => onSetup(game)}>

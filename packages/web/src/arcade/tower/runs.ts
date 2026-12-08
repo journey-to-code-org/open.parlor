@@ -80,3 +80,33 @@ export function dailyStreak(today: string, days = dailyDays()): { streak: number
   }
   return { streak, today: days[today] ?? 0, alive: streak > 0 };
 }
+
+// A run left part-way (the tab closed, the phone died): kept as it goes, to pick up again.
+const RESUME_KEY = "arcade.towerResume";
+
+/** A run in progress: what it's played under, and every command so far, to play it up to where it was. */
+export interface Unfinished {
+  rules: unknown;
+  seats: number;
+  seed: number;
+  log: ArcadeLog<unknown>;
+  wave: number;
+  /** When it was last kept (ms since 1970). */
+  at: number;
+}
+
+/** The run left part-way, if there is one (and it's less than a week old). */
+export function loadUnfinished(now = Date.now()): Unfinished | null {
+  const run = read<Unfinished | null>(RESUME_KEY, null);
+  return run && typeof run.seed === "number" && run.log && Array.isArray(run.log.changes) && now - run.at < 7 * 86_400_000 ? run : null;
+}
+/** Keep the run as it stands; a copy of its log, so later commands don't change what's kept. */
+export const keepUnfinished = (run: Unfinished) => write(RESUME_KEY, { ...run, log: { changes: run.log.changes.slice(), ticks: run.log.ticks } });
+/** The run is over (or given up): nothing to pick up. */
+export function dropUnfinished() {
+  try {
+    localStorage.removeItem(RESUME_KEY);
+  } catch {
+    /* no storage */
+  }
+}

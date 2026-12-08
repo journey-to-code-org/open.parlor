@@ -14,7 +14,7 @@ import { boardOf, fetchRuns, OFF_THE_BOARD, type HouseRun } from "./scores";
 import { HOUSE_MODE, loadStormMode, stormMode } from "./storm/mode";
 import { ascensionCleared, ascensionOpen, dailyRules, today } from "./tower/climb";
 import { bestKey, featsDone, FEATS } from "./tower/feats";
-import { dailyStreak, loadBestRun } from "./tower/runs";
+import { dailyStreak, dropUnfinished, loadBestRun, loadUnfinished } from "./tower/runs";
 import { setTowerAids, towerAids } from "./tower/aids";
 
 /** Tower of Ryan's named fields (games 0.1.53): picked here, laid the same whatever the seed. */
@@ -31,7 +31,7 @@ interface Props {
   onHome: () => void;
   /** `rival` is a housemate's run to take on: the same seed, and their score to beat. */
   /** `watch`: the computer flies it and nobody plays. */
-  onPlay: (rules: ArcadeRules, seats: number, autofire: boolean, rival?: { name: string; score: number; seed: number }, watch?: boolean, replay?: { seed: number; log: ArcadeLog<unknown> }) => void;
+  onPlay: (rules: ArcadeRules, seats: number, autofire: boolean, rival?: { name: string; score: number; seed: number }, watch?: boolean, replay?: { seed: number; log: ArcadeLog<unknown> }, resume?: { seed: number; log: ArcadeLog<unknown> }) => void;
   /** Open a table on the server for this many people (and computer players), to play the same game together. */
   /** `where`: "link" for people sent the link, "lobby" for anyone looking for this game, or a house's slug for a table at that house. */
   onTogether?: (rules: ArcadeRules, seats: number, where: string) => Promise<void>;
@@ -233,6 +233,28 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
           >
             Play
           </button>
+          {id === "bulwark" &&
+            (() => {
+              // A run left part-way (the page closed mid-run): carried on from where it was.
+              const left = loadUnfinished();
+              return left ? (
+                <span className="arcade-resume">
+                  <button type="button" className="primary arcade-watch" title="Your last run, left part-way: played up to where you were, then it's yours again." onClick={() => onPlay(left.rules as ArcadeRules, left.seats, autofire, undefined, false, undefined, { seed: left.seed, log: left.log })}>
+                    Continue your run (wave {left.wave})
+                  </button>{" "}
+                  <button
+                    type="button"
+                    className="tool-link"
+                    onClick={(e) => {
+                      dropUnfinished();
+                      (e.currentTarget.parentElement as HTMLElement).hidden = true;
+                    }}
+                  >
+                    Let it go
+                  </button>
+                </span>
+              ) : null;
+            })()}
           {id === "bulwark" &&
             (() => {
               // The best run kept here under these rules, watched again exactly as it was played.

@@ -19,6 +19,8 @@ import type { SoloGameId } from "./GamePicker";
 import { ArcadeSetup } from "./arcade/ArcadeSetup";
 import { isLiveArcade } from "./arcade/live";
 import { lazyScreen } from "./offline/lazy";
+import { fetchRace, fetchRunLog } from "./leaders";
+import { unpack } from "./arcade/scores";
 import { KitSetup } from "./kit/KitSetup";
 import { onCourse } from "./golf/CoursePicker";
 import { onLane } from "./golf/LanePicker";
@@ -28,7 +30,7 @@ import { WifiHost } from "./wifi/WifiHost";
 import { WifiJoin } from "./wifi/WifiJoin";
 import { MoveDevice } from "./MoveDevice";
 import { TournamentPage } from "./TournamentPage";
-import { loadAutofire, loadGame, loadLastGame, loadName, loadSameRules, loadTableSettings, rememberHouse, rememberPlayed, saveGame, type ArcadeRules, type GameId } from "./storage";
+import { loadArcadeCrew, loadArcadeRules, loadAutofire, loadKitRules, loadKitSeats, loadGame, loadLastGame, loadName, loadSameRules, loadTableSettings, rememberHouse, rememberPlayed, saveGame, type ArcadeRules, type GameId } from "./storage";
 
 // The tables: each is fetched when a game of its kind is first opened, so a device need only keep
 // the kinds its owner wants for playing offline (offline/packs.ts).
@@ -65,7 +67,7 @@ type Screen =
   | { kind: "peekaboo" }
   /** Forehead, the video-call guessing game: a call started here, or joined from its link (`?forehead=join#code`). */
   | { kind: "forehead" }
-  | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number }; watch?: boolean; replay?: { seed: number; log: ArcadeLog<unknown> } }
+  | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number }; watch?: boolean; replay?: { seed: number; log: ArcadeLog<unknown> }; resume?: { log: ArcadeLog<unknown> } }
   | { kind: "golf"; id: string }
   | { kind: "lane"; id: string }
   | { kind: "room"; id: string; house: string | null }
@@ -127,6 +129,27 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(fromUrl);
   const embedded = new URLSearchParams(location.search).get("embed") === "1";
   const [game, setGame] = useState<GameId | SoloGameId>(() => gameInUrl() ?? loadGame());
+  /** A run on the leaderboard played again, to watch: its rules, crew, seed and every move. */
+  const watchRun = async (g: string, id: string) => {
+    const [run, logz] = await Promise.all([fetchRace(g, id), fetchRunLog(g, id)]);
+    const log = logz ? await unpack(logz) : null;
+    if (!run || !log || !isArcadeGame(run.game)) return false;
+    setGame(run.game);
+    go({ game: run.game });
+    setScreen({ kind: "arcade", game: run.game, rules: run.rules, seats: run.seats, autofire: loadAutofire(), seed: run.seed, rival: { name: run.name, score: run.score }, watch: true, replay: { seed: run.seed, log } });
+    return true;
+  };
+  /** The game played last, again at once with the rules it was played with (from the front page): its setup page is where leaving goes. */
+  const quickPlay = (g: GameId | SoloGameId) => {
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    if (!isArcadeGame(g) && !isKitGame(g)) return pickGame(g);
+    rememberPlayed(g);
+    setGame(g);
+    go({ game: g });
+    scrollTo(0, 0);
+    if (isArcadeGame(g)) return setScreen({ kind: "arcade", game: g, rules: loadArcadeRules(g), seats: loadArcadeCrew(g), autofire: loadAutofire(), seed });
+    setScreen({ kind: "local-kit", game: g, name: loadName() || "You", rules: loadKitRules(g), seats: loadKitSeats(g), seed });
+  };
   const openLeaders = (game?: string) => {
     go({ leaders: game ?? "1" });
     setScreen(game ? { kind: "leaders", game } : { kind: "leaders" });
@@ -269,6 +292,7 @@ export function App() {
             scrollTo(0, 0);
           }}
           onLeaders={() => openLeaders()}
+          onAgain={quickPlay}
           onWifi={() => {
             go({ wifi: "join" });
             setScreen({ kind: "wifi-join" });
@@ -292,6 +316,7 @@ export function App() {
             setScreen({ kind: "race", game: g, id });
             scrollTo(0, 0);
           }}
+          onWatch={watchRun}
         />
       </Suspense>
     );
@@ -347,7 +372,7 @@ export function App() {
       />
     );
   if (screen.kind === "room") {
-    return <RoomTable key={screen.id} id={screen.id} onLeave={screen.house ? () => openHouse(screen.house!) : home} />;
+    return <RoomTable key={screen.id} id={screen.id} onLeave={screen.house ? () => openHouse(screen.house!) : home} onOpenTable={(next) => openTable(next, screen.house ?? null)} />;
   }
   if (screen.kind === "race")
     return (
@@ -382,7 +407,7 @@ export function App() {
   // Road to the Shootout is a game compiled to WebAssembly, shown in a frame of its own.
   if (game === "pinkslips") return <Shootout key={game} onHome={home} />;
   if (isArcadeGame(game)) {
-    return <ArcadeSetup key={game} game={game} onHome={home} onPlay={(rules, seats, autofire, rival, watch, replay) => setScreen({ kind: "arcade", game, rules, seats, autofire, seed: replay ? replay.seed : rival ? rival.seed : Math.floor(Math.random() * 2 ** 31), rival, ...(watch || replay ? { watch: true } : {}), ...(replay ? { replay } : {}) })} onTogether={isLiveArcade(game) && !embedded ? (rules, seats, where) => openTogether(game, rules, seats, where) : undefined} />;
+    return <ArcadeSetup key={game} game={game} onHome={home} onPlay={(rules, seats, autofire, rival, watch, replay, resume) => setScreen({ kind: "arcade", game, rules, seats, autofire, seed: resume ? resume.seed : replay ? replay.seed : rival ? rival.seed : Math.floor(Math.random() * 2 ** 31), rival, ...(watch || replay ? { watch: true } : {}), ...(replay ? { replay } : {}), ...(resume ? { resume: { log: resume.log } } : {}) })} onTogether={isLiveArcade(game) && !embedded ? (rules, seats, where) => openTogether(game, rules, seats, where) : undefined} />;
   }
   if (isKitGame(game)) {
     return (

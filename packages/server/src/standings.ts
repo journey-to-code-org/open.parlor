@@ -13,9 +13,10 @@
 //
 // A person is the browser's player (its cookie), named by the name they played under. Anyone can
 // take themselves off it (POST /leaders/hide), and back on.
+import * as Games from "@journey-to-code/games";
 import { ARCADE_GAMES, arcadeGame, isArcadeGame, type ArcadeGameId } from "@journey-to-code/games";
 import { newPlayerId, playerCookie, playerOf } from "@journey-to-code/rooms/server";
-import { checkRun } from "./scores.js";
+import { checkRun, packLog } from "./scores.js";
 import { nameOk } from "./names.js";
 
 interface Sync {
@@ -57,6 +58,30 @@ export interface KeptRun {
 export const weekOf = (ms: number) => Math.floor((ms / 86_400_000 + 3) / 7);
 /** When a week ends (ms): the next Monday 00:00 UTC. */
 export const weekEnds = (week: number) => ((week + 1) * 7 - 3) * 86_400_000;
+
+/**
+ * What a board is called: the rules' name, then what's been changed from that preset ("Standard ·
+ * Map: Caves, Lives 5"), then the crew. Two boards with the same preset name tell apart.
+ */
+export function boardLabel(game: ArcadeGameId, rules: Record<string, unknown>, seats: number): string {
+  const g = arcadeGame(game);
+  const name = typeof rules.name === "string" && rules.name ? rules.name : "Custom rules";
+  const preset = g?.presets.find((p) => (p as { id?: unknown }).id === rules.id && p.name === rules.name) ?? g?.presets.find((p) => p.name === rules.name);
+  const changed = preset && g
+    ? g.fields
+        .filter((f) => f.key !== "name" && f.key !== "id" && JSON.stringify(rules[f.key]) !== JSON.stringify((preset as Record<string, unknown>)[f.key]))
+        .map((f) => {
+          const v = rules[f.key];
+          if (f.kind === "toggle") return `${f.label}: ${v ? "on" : "off"}`;
+          if (f.kind === "choice") return `${f.label}: ${f.options.find(([o]) => o === v)?.[1] ?? String(v)}`;
+          return `${f.label} ${String(v)}`;
+        })
+    : [];
+  // Tower of Ryan's named fields aren't among its rule fields: they're chosen on the setup page.
+  const maps = (Games as unknown as { BULWARK_MAPS?: Record<string, { label: string }> }).BULWARK_MAPS;
+  if (typeof rules.map === "string" && rules.map && !g?.fields.some((f) => f.key === "map")) changed.unshift(maps?.[rules.map]?.label ?? rules.map);
+  return [name, ...(changed.length > 3 ? [...changed.slice(0, 3), `${changed.length - 3} more`] : changed), ...(seats > 1 ? [`${seats} seats`] : [])].join(" · ");
+}
 
 /** A kept run's id, for a link to race it. */
 export const runIdOf = (r: KeptRun) => r.id ?? `${r.at.toString(36)}${(r.seed >>> 0).toString(36)}`;
@@ -168,8 +193,7 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
         .map(([board, list]) => {
           const ranked = list.sort((a, b) => b.score - a.score || a.at - b.at);
           ranked.forEach((r, place) => bestPlace.set(r.player, Math.min(bestPlace.get(r.player) ?? TOP, place)));
-          const rules = ranked[0]!.rules as { name?: string };
-          return { board, label: `${rules.name ?? "Rules"}${ranked[0]!.seats > 1 ? ` · ${ranked[0]!.seats} seats` : ""}`, rules: ranked[0]!.rules, seats: ranked[0]!.seats, runs: ranked.map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, id: runIdOf({ player, rules: _r, board: _b, ...r }), place, me: player === me })), size: list.length };
+          return { board, label: boardLabel(g.id, ranked[0]!.rules, ranked[0]!.seats), rules: ranked[0]!.rules, seats: ranked[0]!.seats, runs: ranked.map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, id: runIdOf({ player, rules: _r, board: _b, ...r }), place, me: player === me })), size: list.length };
         })
         .sort((a, b) => b.size - a.size)
         .map(({ size: _s, ...b }) => b);
@@ -244,6 +268,17 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       }
     return { places, hidden: all.hidden };
   }
+
+  /** A kept run's moves, to watch it (`standings/log/<game>/<id>`), packed. */
+  const logOf = async (game: string, id: string) => {
+    const doc = (await sync.documents()).get("standings", `log/${game}/${id}`);
+    return doc && !doc.deleted && typeof doc.logz === "string" ? doc.logz : null;
+  };
+  /** Let go of the moves of runs no longer kept anywhere. */
+  const forget = async (game: string, gone: KeptRun[], still: KeptRun[][]) => {
+    const kept = new Set(still.flat().map(runIdOf));
+    for (const r of gone) if (r.id && !kept.has(r.id)) await sync.write("standings", `log/${game}/${r.id}`, { logz: "", deleted: true });
+  };
 
   /** A kept run, to race: the same game, rules, crew and seed, and the score to beat. */
   async function runToRace(game: string, id: string) {
@@ -321,6 +356,11 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       if (url.pathname === "/leaders" && request.method === "GET") return json(await standings(me, week));
       if (url.pathname === "/leaders/me" && request.method === "GET") return json(await mine(me));
       const race = /^\/leaders\/run\/([A-Za-z0-9_-]{1,40})\/([a-z0-9]{1,32})$/.exec(url.pathname);
+      const watch = /^\/leaders\/run\/([A-Za-z0-9_-]{1,40})\/([a-z0-9]{1,32})\/log$/.exec(url.pathname);
+      if (watch && request.method === "GET") {
+        const logz = await logOf(watch[1]!, watch[2]!);
+        return logz ? json({ logz }) : json({ error: "That run's moves weren't kept." }, 404);
+      }
       if (race && request.method === "GET") {
         const run = await runToRace(race[1]!, race[2]!);
         return run ? json(run) : json({ error: "That run isn't on the leaderboard any more." }, 404);
@@ -330,6 +370,26 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       if (one && request.method === "GET") return json((await gameBoard(me, one[1]!, week)) ?? { game: one[1], kind: "empty", hidden: false, points: { win: POINTS.win, beat: POINTS.beat, arcadeTop: TOP }, week: { id: weekOf(now()), ends: weekEnds(weekOf(now())), only: week !== undefined } });
       if (request.method !== "POST" || !me) return json({ error: "Not found" }, 404);
       const input = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      // A new name, on everything already on the leaderboard as well as what comes.
+      if (url.pathname === "/leaders/name") {
+        const name = named(input.name);
+        if (!name) return json({ error: "That name can't go on the leaderboard." }, 400);
+        await inTurn(async () => {
+          const all = await people();
+          if (all[me]) {
+            all[me]!.name = name;
+            await sync.write("standings", "people", { people: all, deleted: false });
+          }
+          for (const g of ARCADE_GAMES) {
+            const doc = (await sync.documents()).get("standings", `arcade-week/${g.id}`);
+            const runs = await runsOf(g.id);
+            if (runs.some((r) => r.player === me)) await sync.write("standings", `arcade/${g.id}`, { runs: runs.map((r) => (r.player === me ? { ...r, name } : r)), deleted: false });
+            const week = (doc?.runs as KeptRun[] | undefined) ?? [];
+            if (week.some((r) => r.player === me)) await sync.write("standings", `arcade-week/${g.id}`, { week: doc!.week, runs: week.map((r) => (r.player === me ? { ...r, name } : r)), deleted: false });
+          }
+        });
+        return json({ name });
+      }
       if (url.pathname === "/leaders/hide") {
         const hide = input.hidden === true;
         await inTurn(async () => {
@@ -354,13 +414,22 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
           const week = weekOf(now());
           const weekRuns = await weekRunsOf(game, week);
           const weekMine = weekRuns.find((r) => r.player === me && r.board === board);
-          if (!weekMine || weekMine.score < checked.score) await sync.write("standings", `arcade-week/${game}`, { week, runs: [...weekRuns.filter((r) => r !== weekMine), run].sort((a, b) => b.score - a.score).slice(0, RUNS), deleted: false });
           const runs = await runsOf(game);
           const mine = runs.find((r) => r.player === me && r.board === board);
-          if (mine && mine.score >= checked.score) return { kept: false, best: mine.score, id: runIdOf(mine) };
+          const weekBest = !weekMine || weekMine.score < checked.score;
+          const best = !mine || mine.score < checked.score;
+          // Its moves are kept with it, to be watched.
+          if (weekBest || best) await sync.write("standings", `log/${game}/${run.id}`, { logz: packLog(checked.log), deleted: false });
+          const weekNext = weekBest ? [...weekRuns.filter((r) => r !== weekMine), run].sort((a, b) => b.score - a.score).slice(0, RUNS) : weekRuns;
+          if (weekBest) await sync.write("standings", `arcade-week/${game}`, { week, runs: weekNext, deleted: false });
+          if (!best) {
+            await forget(game, weekRuns.filter((r) => !weekNext.includes(r)), [weekNext, runs]);
+            return { kept: false, best: mine!.score, id: runIdOf(mine!) };
+          }
           // Keep the best of every board, most recent first among the rest.
           const next = [...runs.filter((r) => r !== mine), run].sort((a, b) => b.score - a.score).slice(0, RUNS);
           await sync.write("standings", `arcade/${game}`, { runs: next, deleted: false });
+          await forget(game, [...runs, ...weekRuns].filter((r) => !next.includes(r) && !weekNext.includes(r)), [next, weekNext]);
           return { kept: true, best: checked.score, id: run.id! };
         });
         const place = (await runsOf(game)).filter((r) => r.board === board).sort((a, b) => b.score - a.score || a.at - b.at).findIndex((r) => r.player === me);

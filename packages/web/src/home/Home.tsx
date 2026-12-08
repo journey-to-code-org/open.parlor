@@ -304,11 +304,11 @@ const SEATS: Record<string, { seats: [number, number]; teams: boolean }> = {
 /** An open table as the front page shows it: one line. */
 const brief = (t: OpenTable) => ({ id: t.id, game: t.game, who: whoIsThere(t), free: t.free });
 
-export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders }: { last: GameId | null; onPick: (game: GameId | SoloGameId) => void; onOpenHouse: (slug: string) => void; onLobby: () => void; /** Join a table someone is hosting on this wifi. */ onWifi: () => void; /** Be the same player on another device. */ onMove: () => void; /** The parlor's leaderboard. */ onLeaders: () => void }) {
+export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders, onAgain }: { last: GameId | null; onPick: (game: GameId | SoloGameId) => void; onOpenHouse: (slug: string) => void; onLobby: () => void; /** Join a table someone is hosting on this wifi. */ onWifi: () => void; /** Be the same player on another device. */ onMove: () => void; /** The parlor's leaderboard. */ onLeaders: () => void; /** A game again at once, with the rules it was played with last (no setup page). */ onAgain: (game: GameId | SoloGameId) => void }) {
   const el = useRef<HTMLDivElement>(null);
   const [catalogue, setCatalogue] = useState(0);
-  const handlers = useRef({ onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders });
-  handlers.current = { onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders };
+  const handlers = useRef({ onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders, onAgain });
+  handlers.current = { onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders, onAgain };
 
   useEffect(() => {
     // The games the parlor's host offers, in their order (every game, where there's no server).
@@ -330,6 +330,9 @@ export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove, onLea
       onWifi: () => handlers.current.onWifi(),
       onMove: () => handlers.current.onMove(),
       onLeaders: () => handlers.current.onLeaders(),
+      onAgain: (id: string) => handlers.current.onAgain(id as GameId | SoloGameId),
+      // Started straight from the front page: an arcade game or a card game of the kit, practised.
+      quick: [...ARCADE_GAMES.map((g) => g.id), ...KIT_GAMES.map((g) => g.id)] as string[],
       // The parlor's leaderboard, where the server keeps one (standings.ts).
       canLeaders: false,
       // "Ask for a game" in the footer, where the parlor takes requests.

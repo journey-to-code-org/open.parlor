@@ -524,3 +524,33 @@ Asked for: "keep going with ideas like this to improve the likelihood of someone
 - The server tests for race links and `/leaders/me` were added but not run here; the same paths were run under bun with the rooms module stubbed, and passed. `test/leaders.test.ts` (web) ran and passed.
 - No page was looked at in a browser.
 - **This week's board.** Every board, overall and each game's, has "All time" and "This week". The week runs Monday 00:00 UTC to Sunday, the same everywhere; on Monday everyone's back to zero, so there's always a board a newcomer can top. Tables count into both; an arcade run is kept on this week's board when it's your best this week, even if it's not your best ever (`standings/arcade-week/<game>`, let go when the week turns). The front page says "A new week on the leaderboard" the first time a device comes back in a new week, to anyone who's on the leaderboard. Runs on this week's board can be raced too. The week is counted in UTC, not the player's own time, so that it's one board for everyone: in New York it turns over on Sunday at 7pm.
+
+## Quality of life: the leaderboard, Tower of Ryan, the parlor
+
+Asked for: every item of a list of fourteen. What was built, and the calls made.
+
+**The leaderboard**
+1. *Jump to me.* While your own row is off the screen, a bar along the bottom says your place, with "Jump to me".
+2. *A name before your first run.* A run finished with no name set waits on the end card: "Add a name to put this run on the parlor's leaderboard", then it's sent. Only where the parlor has a leaderboard.
+3. *Rename yourself everywhere.* "Change my name" at the foot of the leaderboard renames you on everything already on it (tables, all-time and this week's runs), as well as what comes, and saves it as your name here (`POST /leaders/name`).
+4. *Remember the last view.* The tab, all time or this week, and the rules picked for each arcade game, are remembered on the device (`parlor.leaders.view`).
+5. *Watch the top run.* Every arcade run on the leaderboard has "Watch": it's played again move for move, with its name on the end card. Runs' moves are now kept with them (`standings/log/<game>/<id>`, packed) and let go when a run drops off every board. Runs kept before this have no moves, and say they can't be watched.
+6. *Clearer rule names.* A board is called by its preset, then what's been changed from it ("Standard · Three Caves · Lives 3 · 2 seats"); Tower of Ryan's named fields count, since they're chosen on the setup page and not among its rules' fields.
+
+**Tower of Ryan**
+7. *Faster.* "▶ 1× / ⏩ 2×" in the rail, and F: twice as fast, alone only (never at a table, never when watching). It goes back to normal by itself while a boss or a nemesis is on the field, and the button says so.
+8. *Undo.* "↶ Undo · Arrow · +50" in the rail, and Z: the last thing built, back for all it cost (open.games 0.1.53's `undo`: no wave started since, nothing hit, whole). The button is there only while it would work.
+9. *Pick up where you left off.* A run is kept on the device every five seconds, when the page is hidden, and when it's left; once it's over it's let go. The setup page offers "Continue your run (wave N)" (or "Let it go"); it's played up to where it was before the first frame, then it's yours. Calls: one run is kept, the latest, so starting a new one past wave 1 replaces it; it's kept a week; the end card's tally counts only what came after picking it up; a long run takes a moment to play up to.
+10. *Keys.* The keys were there (1–8, U, S, Space, M, B, R, P/Esc); now also Z and F, and "?" (or the ⌨ button, where there's a mouse) shows the list.
+11. *Range before placing.* A mouse already showed it on hover. On a touchscreen the first tap on a hex now shows the tower there and its reach; a second tap on the same hex builds it, another hex moves it. Walls and spikes (no reach) still go down with one tap.
+
+**Around the parlor**
+12. *Play again with the same people.* At a family table's end, "🔁 Play again with the same people" opens a new table with the same game, rules, seats and settings; everyone still on the old table is told ("Ann started the next game with everyone. Join them") and joins with a tap. Only someone who sat at the table can start it; the first one started is everyone's (`/rematch/<table>` on the server, rematch.ts). The new table isn't added to a house's list of tables.
+13. *Fewer taps to start.* "▶ Play again" beside the game played last on the front page: an arcade game or a card game of the kit starts at once with the rules (and players) it was played with last; leaving goes to its setup page. Spades, Palace and the rest go to their setup page as before.
+14. *Offline and loading.* The leaderboard says when you're offline, and comes back by itself once you're online; when the server doesn't answer, it says so with "Try again". A race link offline says the same, and waits. "Watch" says it's fetching the moves.
+
+### Not verified
+
+- Nothing was looked at in a browser, including the touch double-tap and the rematch bar's place over each game's end sheet.
+- The server's new paths (rematch, names, kept moves, board names) were run under bun with the rooms module stubbed, and passed; its vitest tests couldn't run here.
+- RoomTable.tsx and the Solid end card couldn't be type-checked here (no types for the rooms kit or Solid); the rest of the web changes were.

@@ -45,7 +45,7 @@ export default defineConfig({
   // it up front rather than reloading the page when it first turns up.
   optimizeDeps: { include: ["@mediapipe/tasks-vision"] },
   // `npm run dev -w @open-parlor/server` serves the rooms and the sync log on 8787.
-  server: { proxy: Object.fromEntries(["/rooms", "/_zb", "/houses", "/challenges", "/lobby", "/push", "/bugs", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/spectate", "/tv", "/me", "/second", "/news", "/calls", "/foreheads", "/surprises", "/leaders"].map((p) => [p, "http://localhost:8787"] as [string, string | { target: string; ws: boolean }]).concat([["/live", { target: "http://localhost:8787", ws: true }]])) },
+  server: { proxy: Object.fromEntries(["/rooms", "/_zb", "/houses", "/challenges", "/lobby", "/push", "/bugs", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/spectate", "/tv", "/me", "/second", "/news", "/calls", "/foreheads", "/surprises", "/leaders", "/rematch"].map((p) => [p, "http://localhost:8787"] as [string, string | { target: string; ws: boolean }]).concat([["/live", { target: "http://localhost:8787", ws: true }]])) },
   resolve: {
     alias: {
       "@open-parlor/ui": local("../ui/src"),

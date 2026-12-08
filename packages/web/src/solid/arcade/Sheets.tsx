@@ -38,6 +38,8 @@ export interface SheetsProps {
   onShare?: () => void;
   /** Send a friend a link to race this very run (its place on the parlor's leaderboard), once it's there. */
   onChallenge?: () => void;
+  /** No name to put this run on the parlor's leaderboard under: ask for one, then send it. */
+  onName?: (name: string) => void;
   /** What happened to the last challenge sent: "Link copied", say. */
   challenged?: string;
   onLeave: () => void;
@@ -80,6 +82,9 @@ function Sheets(props: { now: () => SheetsProps }) {
                 <p class="arcade-rival">{ending().rival}</p>
               </Show>
               <Index each={ending().notes ?? []}>{(line) => <p class={line().startsWith("New") ? "arcade-note new" : "arcade-note"}>{line()}</p>}</Index>
+              <Show when={p().onName}>
+                <NameForm onName={(name) => p().onName?.(name)} />
+              </Show>
               <Show when={p().house?.posted && p().house}>
                 {(house) => (
                   <div class="arcade-house">
@@ -163,6 +168,28 @@ function Sheets(props: { now: () => SheetsProps }) {
         )}
       </Show>
     </>
+  );
+}
+
+/** "Add a name to get on the leaderboard": the run waits for it, then goes. */
+function NameForm(props: { onName: (name: string) => void }) {
+  const [name, setName] = createSignal("");
+  return (
+    <form
+      class="arcade-name"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name().trim()) props.onName(name().trim());
+      }}
+    >
+      <label>
+        Add a name to put this run on the parlor's leaderboard{" "}
+        <input value={name()} maxLength={24} placeholder="Your name" onInput={(e) => setName(e.currentTarget.value)} />
+      </label>
+      <button type="submit" class="primary small" disabled={!name().trim()}>
+        Put me on it
+      </button>
+    </form>
   );
 }
 

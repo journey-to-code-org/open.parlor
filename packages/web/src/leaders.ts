@@ -46,6 +46,57 @@ export async function fetchStandings(): Promise<Standing[] | null> {
   }
 }
 
+let here_: Promise<boolean> | null = null;
+/** Whether this parlor's server keeps a leaderboard (asked once a visit). */
+export const leadersHere = () =>
+  (here_ ??= fetch("leaders/me", { credentials: "same-origin" })
+    .then((r) => r.ok && (r.headers.get("content-type") ?? "").includes("json"))
+    .catch(() => false));
+
+/** Show me under a new name: on everything already on the leaderboard, as well as what comes. */
+export async function renameOnLeaders(name: string): Promise<boolean> {
+  try {
+    const r = await fetch("leaders/name", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** A run's moves, kept on the leaderboard, to watch it. */
+export async function fetchRunLog(game: string, id: string): Promise<string | null> {
+  try {
+    const r = await fetch(`leaders/run/${encodeURIComponent(game)}/${encodeURIComponent(id)}/log`, { credentials: "same-origin" });
+    return r.ok ? (((await r.json()) as { logz?: string }).logz ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Which board was looked at last, to open on it again. */
+export interface LeadersView {
+  tab: "overall" | "tables" | "arcade";
+  weekly: boolean;
+  /** The rules chosen for each arcade game. */
+  boards: Record<string, string>;
+}
+const VIEW_KEY = "parlor.leaders.view";
+export function loadView(): LeadersView {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "{}") as Partial<LeadersView>;
+    return { tab: v.tab === "tables" || v.tab === "arcade" ? v.tab : "overall", weekly: v.weekly === true, boards: v.boards && typeof v.boards === "object" ? v.boards : {} };
+  } catch {
+    return { tab: "overall", weekly: false, boards: {} };
+  }
+}
+export function saveView(change: Partial<LeadersView>) {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ ...loadView(), ...change }));
+  } catch {
+    /* no storage */
+  }
+}
+
 export async function fetchRace(game: string, id: string): Promise<RaceRun | null> {
   try {
     const r = await fetch(`leaders/run/${encodeURIComponent(game)}/${encodeURIComponent(id)}`, { credentials: "same-origin" });

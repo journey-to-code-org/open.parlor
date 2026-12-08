@@ -30,6 +30,17 @@ export async function fetchRuns(slug: string, game: ArcadeGameId): Promise<House
   }
 }
 
+/** A packed log (gzip, then base64) opened out again: a run kept on the leaderboard, to watch. */
+export async function unpack(logz: string): Promise<ArcadeLog<unknown> | null> {
+  try {
+    if (typeof DecompressionStream === "undefined") return null;
+    const bytes = Uint8Array.from(atob(logz), (c) => c.charCodeAt(0));
+    return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()) as ArcadeLog<unknown>;
+  } catch {
+    return null;
+  }
+}
+
 /** A log packed for sending (gzip, then base64), or null where the browser can't. A long run is megabytes written out, and the house only reads so much. */
 async function pack(log: ArcadeLog<unknown>): Promise<string | null> {
   try {

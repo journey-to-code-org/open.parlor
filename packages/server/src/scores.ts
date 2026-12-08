@@ -2,7 +2,7 @@
 // rules, the seed, and every change of the controls) and the server plays it again itself: only the
 // score that run really earns is kept. Each member's best is kept for each set of rules and crew,
 // with its seed, so anybody in the house can take on the very same run.
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { arcadeGame, isArcadeGame, replay, type ArcadeGameId, type ArcadeLog } from "@journey-to-code/games";
 
 interface Sync {
@@ -49,7 +49,10 @@ function logFrom(input: Record<string, unknown>): ArcadeLog<unknown> | undefined
 }
 
 /** A run checked by playing it again here: what it really earned, or why it can't be taken. */
-export type CheckedRun = { ok: true; game: ArcadeGameId; rules: Record<string, unknown>; seats: number; seed: number; score: number; stage: string; ticks: number } | { ok: false; error: string };
+export type CheckedRun = { ok: true; game: ArcadeGameId; rules: Record<string, unknown>; seats: number; seed: number; score: number; stage: string; ticks: number; log: ArcadeLog<unknown> } | { ok: false; error: string };
+
+/** A log packed to keep: gzip, then base64 (what `logz` is when sent). */
+export const packLog = (log: ArcadeLog<unknown>) => gzipSync(Buffer.from(JSON.stringify(log), "utf8")).toString("base64");
 
 /**
  * A finished run as sent (`{ game, rules, seats, seed, log | logz, score }`), played again here: kept
@@ -80,7 +83,7 @@ export function checkRun(input: Record<string, unknown>): CheckedRun {
   const summary = game.summary(state as never);
   if (!view.over) return { ok: false, error: "That run is not over." };
   if (summary.score !== input.score) return { ok: false, error: "That run does not earn that score." };
-  return { ok: true, game: input.game, rules, seats: seats as number, seed: seed as number, score: summary.score, stage: view.stage, ticks: summary.ticks };
+  return { ok: true, game: input.game, rules, seats: seats as number, seed: seed as number, score: summary.score, stage: view.stage, ticks: summary.ticks, log: log! };
 }
 
 export function createScores(sync: Sync) {

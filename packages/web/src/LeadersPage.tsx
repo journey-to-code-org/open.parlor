@@ -2,12 +2,14 @@
 // Overall, in parlor points; then each table game by wins; then each arcade game by its best runs,
 // board by board. Every game also has a board of its own, longer (`game`). Anyone can take
 // themselves off it.
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { points as scorePoints } from "@journey-to-code/games";
 import { ARCADE_LIST, GAME_LIST } from "./GamePicker";
 import { OFF_THE_BOARD } from "./arcade/scores";
 import { loadName } from "./storage";
-import { boardUrl, ordinal, sendOn } from "./leaders";
+import { boardUrl, loadView, ordinal, renameOnLeaders, saveView, sendOn } from "./leaders";
+import { saveName } from "./storage";
+import { useOnline } from "./offline";
 
 interface Overall {
   place: number;
@@ -108,7 +110,14 @@ function TableRows({ rows, full }: { rows: TableRow[]; full?: boolean }) {
   );
 }
 
-function Runs({ runs, onRace }: { runs: Run[]; /** Race one of these runs: the same game, to beat it. */ onRace?: (id: string) => void }) {
+/** What can be done with a run on a board: race it, or watch it. App's, given to the page. */
+const RunActs = createContext<{ race: (game: string, id: string) => void; watch: (game: string, id: string) => Promise<boolean> } | null>(null);
+
+function Runs({ runs, game }: { runs: Run[]; game: string }) {
+  const acts = useContext(RunActs);
+  // A run whose moves couldn't be fetched (or opened, in an older browser).
+  const [unwatchable, setUnwatchable] = useState<string | null>(null);
+  const [fetching, setFetching] = useState<string | null>(null);
   return (
     <ol className="leaders-list">
       {runs.map((r) => (
@@ -119,12 +128,36 @@ function Runs({ runs, onRace }: { runs: Run[]; /** Race one of these runs: the s
           <small>
             {r.stage}
             {r.at ? ` · ${new Date(r.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}
-            {onRace && !r.me && (
+            {acts && (
               <>
                 {" · "}
-                <button type="button" className="tool-link" onClick={() => onRace(r.id)}>
-                  Race this run
-                </button>
+                {unwatchable === r.id ? (
+                  "can't be watched just now"
+                ) : fetching === r.id ? (
+                  "fetching its moves…"
+                ) : (
+                  <button
+                    type="button"
+                    className="tool-link"
+                    onClick={() => {
+                      setFetching(r.id);
+                      void acts.watch(game, r.id).then((ok) => {
+                        setFetching(null);
+                        if (!ok) setUnwatchable(r.id);
+                      });
+                    }}
+                  >
+                    Watch
+                  </button>
+                )}
+                {!r.me && (
+                  <>
+                    {" · "}
+                    <button type="button" className="tool-link" onClick={() => acts.race(game, r.id)}>
+                      Race this run
+                    </button>
+                  </>
+                )}
               </>
             )}
           </small>
@@ -134,15 +167,49 @@ function Runs({ runs, onRace }: { runs: Run[]; /** Race one of these runs: the s
   );
 }
 
+/**
+ * While your own row is off the screen, a bar along the bottom says where you are and takes you
+ * there. `deps`: what changes the rows (a new board, a new tab).
+ */
+function MeBar({ deps }: { deps: unknown[] }) {
+  const [row, setRow] = useState<HTMLElement | null>(null);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const mine = document.querySelector<HTMLElement>("main.leaders li.mine");
+    setRow(mine);
+    if (!mine || typeof IntersectionObserver === "undefined") return setAway(false);
+    const watch = new IntersectionObserver(([e]) => setAway(!e!.isIntersecting));
+    watch.observe(mine);
+    return () => watch.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  if (!row || !away) return null;
+  return (
+    <div className="leaders-me-bar" role="status">
+      <span>
+        You're {row.querySelector(".leaders-place")?.textContent ?? ""} on this board
+      </span>
+      <button type="button" className="primary small" onClick={() => row.scrollIntoView({ behavior: "smooth", block: "center" })}>
+        Jump to me
+      </button>
+    </div>
+  );
+}
+
 /** A choice of an arcade game's boards (one per set of rules and crew), and the one chosen. */
 function useBoards(boards: Board[], key: string) {
-  const [chosen, setChosen] = useState<Record<string, string>>({});
+  // The rules looked at last for this game, remembered (leaders.ts).
+  const [chosen, setChosen] = useState<Record<string, string>>(() => loadView().boards);
   const board = boards.find((b) => b.board === chosen[key]) ?? boards[0]!;
   const picker =
     boards.length > 1 ? (
       <label className="leaders-board">
         Rules{" "}
-        <select value={board.board} onChange={(e) => setChosen({ ...chosen, [key]: e.target.value })}>
+        <select value={board.board} onChange={(e) => {
+            const next = { ...chosen, [key]: e.target.value };
+            setChosen(next);
+            saveView({ boards: next });
+          }}>
           {boards.map((b) => (
             <option key={b.board} value={b.board}>
               {b.label} ({b.people})
@@ -154,7 +221,7 @@ function useBoards(boards: Board[], key: string) {
   return { board, picker };
 }
 
-function ArcadeCard({ g, onGame, onPick, onRace }: { g: Standings["arcade"][number]; onGame: (game: string) => void; onPick: (game: never) => void; onRace: (game: string, id: string) => void }) {
+function ArcadeCard({ g, onGame, onPick }: { g: Standings["arcade"][number]; onGame: (game: string) => void; onPick: (game: never) => void }) {
   const { board, picker } = useBoards(g.boards, g.game);
   return (
     <article className="leaders-game">
@@ -168,15 +235,50 @@ function ArcadeCard({ g, onGame, onPick, onRace }: { g: Standings["arcade"][numb
         </button>
       </h2>
       {picker}
-      <Runs runs={board.runs} onRace={(id) => onRace(g.game, id)} />
+      <Runs runs={board.runs} game={g.game} />
     </article>
   );
 }
 
-function Foot({ hidden, onHide }: { hidden: boolean; onHide: (hidden: boolean) => void }) {
+function Foot({ hidden, onHide, onRenamed }: { hidden: boolean; onHide: (hidden: boolean) => void; /** After a new name: the board again. */ onRenamed: () => void }) {
+  const [name, setName] = useState(loadName());
+  const [editing, setEditing] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const rename = async (e: FormEvent) => {
+    e.preventDefault();
+    const next = name.trim();
+    if (!next) return;
+    const ok = await renameOnLeaders(next);
+    if (!ok) return setSaid("That name can't go on the leaderboard. Try another.");
+    saveName(next);
+    setEditing(false);
+    setSaid(`You're ${next} now, on everything already on the leaderboard too.`);
+    onRenamed();
+  };
   return (
     <footer className="leaders-foot">
-      {!loadName() && <p>You'll show up under the name you play by: set one at a table first.</p>}
+      {editing ? (
+        <form className="leaders-rename" onSubmit={(e) => void rename(e)}>
+          <label>
+            Show me as{" "}
+            <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} autoFocus />
+          </label>{" "}
+          <button type="submit" className="primary small">
+            Save
+          </button>{" "}
+          <button type="button" className="tool-link" onClick={() => setEditing(false)}>
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <p>
+          {loadName() ? <>You're on it as <b>{loadName()}</b>. </> : "You'll show up under the name you play by. "}
+          <button type="button" className="tool-link" onClick={() => setEditing(true)}>
+            {loadName() ? "Change my name" : "Choose a name"}
+          </button>
+        </p>
+      )}
+      {said && <p>{said}</p>}
       {hidden ? (
         <p>
           You're off the leaderboard.{" "}
@@ -196,20 +298,45 @@ function Foot({ hidden, onHide }: { hidden: boolean; onHide: (hidden: boolean) =
   );
 }
 
+/**
+ * Why the board isn't here, and a way to try again: offline (it comes back by itself once the
+ * device is online), or the server didn't answer.
+ */
+function Unreached({ what, onRetry }: { what: string; onRetry: () => void }) {
+  const online = useOnline();
+  const was = useRef(online);
+  useEffect(() => {
+    // Only when the device comes back online.
+    if (online && !was.current) onRetry();
+    was.current = online;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
+  return (
+    <div className="leaders-unreached" role="status">
+      <p>{online ? `${what} can't be reached just now.` : `You're offline: ${what.toLowerCase()} needs the internet. It'll come back by itself once you're online.`}</p>
+      {online && (
+        <button type="button" className="secondary small" onClick={onRetry}>
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
 const hideMe = (hidden: boolean) =>
   fetch("leaders/hide", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ hidden }) }).catch(() => {});
 
 /** One game's own board: its top hundred, and where you stand. */
-function OneGame({ game, onAll, onPick, onRace }: { game: string; onAll: () => void; onPick: (game: never) => void; onRace: (game: string, id: string) => void }) {
+function OneGame({ game, onAll, onPick }: { game: string; onAll: () => void; onPick: (game: never) => void }) {
   const [got, setGot] = useState<GameBoard | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [weekly, setWeekly] = useState(false);
+  const [weekly, setWeekly] = useState(() => loadView().weekly);
   const load = () =>
     fetch(`leaders/game/${encodeURIComponent(game)}${weekly ? "?week=1" : ""}`, { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((body: GameBoard) => setGot(body))
-      .catch(() => setError("This game's board can't be reached just now."));
+      .then((body: GameBoard) => (setGot(body), setError(null)))
+      .catch(() => setError("This game's board"));
   useEffect(() => {
     void load();
   }, [game, weekly]);
@@ -234,8 +361,9 @@ function OneGame({ game, onAll, onPick, onRace }: { game: string; onAll: () => v
           </button>
         </p>
       </header>
-      <WhenPicker weekly={weekly} onWeekly={setWeekly} week={got?.week} />
-      {error && <p className="error">{error}</p>}
+      <WhenPicker weekly={weekly} onWeekly={(w) => (setWeekly(w), saveView({ weekly: w }))} week={got?.week} />
+      <MeBar deps={[got, board.board]} />
+      {error && !got && <Unreached what={error} onRetry={() => void load()} />}
       {!got && !error && <p className="leaders-quiet">Fetching the board…</p>}
       {got?.kind === "empty" && <p className="leaders-quiet">{weekly ? `Nobody's played ${g.name} here this week. Be the first and you're top of it.` : `Finish a game of ${g.name} here and you'll be the first on its board.`}</p>}
       {got?.kind === "table" && (
@@ -257,7 +385,7 @@ function OneGame({ game, onAll, onPick, onRace }: { game: string; onAll: () => v
           <p className="leaders-how">
             {board.people} {board.people === 1 ? "person" : "people"} on this board.
           </p>
-          <Runs runs={board.runs} onRace={(id) => onRace(game, id)} />
+          <Runs runs={board.runs} game={game} />
           {board.mine && board.mine.place >= board.runs.length && (
             <p className="leaders-you">
               You: {placeOf(board.mine.place)} of {board.people}, with {scorePoints(board.mine.score)}.
@@ -286,28 +414,31 @@ function OneGame({ game, onAll, onPick, onRace }: { game: string; onAll: () => v
           onHide={(hidden) => {
             void hideMe(hidden).then(load);
           }}
+          onRenamed={() => void load()}
         />
       )}
     </main>
   );
 }
 
-export function LeadersPage({ game, onLeave, onPick, onGame, onRace }: { game?: string; onLeave: () => void; onPick: (game: never) => void; /** Open one game's board; none for the whole leaderboard. */ onGame: (game?: string) => void; /** Race a run on it. */ onRace: (game: string, id: string) => void }) {
-  if (game) return <OneGame game={game} onAll={() => onGame()} onPick={onPick} onRace={onRace} />;
-  return <Everyone onLeave={onLeave} onPick={onPick} onGame={onGame} onRace={onRace} />;
+export function LeadersPage({ game, onLeave, onPick, onGame, onRace, onWatch }: { game?: string; onLeave: () => void; onPick: (game: never) => void; /** Open one game's board; none for the whole leaderboard. */ onGame: (game?: string) => void; /** Race a run on it. */ onRace: (game: string, id: string) => void; /** Watch a run on it played again. */ onWatch: (game: string, id: string) => Promise<boolean> }) {
+  return <RunActs.Provider value={{ race: onRace, watch: onWatch }}>{game ? <OneGame game={game} onAll={() => onGame()} onPick={onPick} /> : <Everyone onLeave={onLeave} onPick={onPick} onGame={onGame} />}</RunActs.Provider>;
 }
 
-function Everyone({ onLeave, onPick, onGame, onRace }: { onLeave: () => void; onPick: (game: never) => void; onGame: (game: string) => void; onRace: (game: string, id: string) => void }) {
+function Everyone({ onLeave, onPick, onGame }: { onLeave: () => void; onPick: (game: never) => void; onGame: (game: string) => void }) {
   const [got, setGot] = useState<Standings | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"overall" | "tables" | "arcade">("overall");
-  const [weekly, setWeekly] = useState(false);
+  // Opened where it was left (leaders.ts).
+  const [tab, setTabNow] = useState(() => loadView().tab);
+  const [weekly, setWeeklyNow] = useState(() => loadView().weekly);
+  const setTab = (tab: "overall" | "tables" | "arcade") => (setTabNow(tab), saveView({ tab }));
+  const setWeekly = (weekly: boolean) => (setWeeklyNow(weekly), saveView({ weekly }));
 
   const load = () =>
     fetch(weekly ? "leaders?week=1" : "leaders", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((body: Standings) => setGot(body))
-      .catch(() => setError("The leaderboard can't be reached just now."));
+      .then((body: Standings) => (setGot(body), setError(null)))
+      .catch(() => setError("The leaderboard"));
   useEffect(() => {
     void load();
   }, [weekly]);
@@ -351,7 +482,8 @@ function Everyone({ onLeave, onPick, onGame, onRace }: { onLeave: () => void; on
         ))}
       </nav>
       <WhenPicker weekly={weekly} onWeekly={setWeekly} week={got?.week} />
-      {error && <p className="error">{error}</p>}
+      <MeBar deps={[got, tab]} />
+      {error && !got && <Unreached what={error} onRetry={() => void load()} />}
       {!got && !error && <p className="leaders-quiet">Fetching the standings…</p>}
       {got && tab === "overall" && (
         <section aria-label="Overall">
@@ -407,7 +539,7 @@ function Everyone({ onLeave, onPick, onGame, onRace }: { onLeave: () => void; on
         <section aria-label="Arcade">
           {got.arcade.length === 0 && <p className="leaders-quiet">No arcade runs yet. Finish one and it's sent here, checked by playing it again.</p>}
           {got.arcade.map((g) => (
-            <ArcadeCard key={g.game} g={g} onGame={onGame} onPick={onPick} onRace={onRace} />
+            <ArcadeCard key={g.game} g={g} onGame={onGame} onPick={onPick} />
           ))}
         </section>
       )}
@@ -417,6 +549,7 @@ function Everyone({ onLeave, onPick, onGame, onRace }: { onLeave: () => void; on
           onHide={(hidden) => {
             void hideMe(hidden).then(load);
           }}
+          onRenamed={() => void load()}
         />
       )}
     </main>
