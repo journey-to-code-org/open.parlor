@@ -49,7 +49,8 @@ const LaneEditor = lazyScreen(() => import("./golf/editors").then((m) => m.LaneE
 
 type Screen =
   | { kind: "home" }
-  | { kind: "leaders" }
+  /** The parlor's leaderboard; with a game, that game's own board. */
+  | { kind: "leaders"; game?: string }
   | { kind: "setup" }
   | { kind: "lobby" }
   | { kind: "local"; name: string; preset: RulePreset; seed: number }
@@ -83,6 +84,9 @@ function fromUrl(): Screen {
   const challenge = q.get("challenge");
   if (challenge) return { kind: "challenge", code: challenge };
   if (q.get("lobby")) return { kind: "lobby" };
+  // The leaderboard: ?leaders=1 for the whole of it, ?leaders=<game> for one game's board.
+  const leaders = q.get("leaders");
+  if (leaders) return leaders === "1" ? { kind: "leaders" } : { kind: "leaders", game: leaders };
   // A table on this wifi: the host's QR code is a link here, with their offer after the #.
   if (q.get("wifi")) return { kind: "wifi-join" };
   // The same player on another device: its QR code is a link here, with the code after the #.
@@ -117,6 +121,11 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(fromUrl);
   const embedded = new URLSearchParams(location.search).get("embed") === "1";
   const [game, setGame] = useState<GameId | SoloGameId>(() => gameInUrl() ?? loadGame());
+  const openLeaders = (game?: string) => {
+    go({ leaders: game ?? "1" });
+    setScreen(game ? { kind: "leaders", game } : { kind: "leaders" });
+    scrollTo(0, 0);
+  };
   const pickGame = (g: GameId | SoloGameId) => {
     // The game to come back to is a table game: an arcade game is a visit.
     if (!isArcadeGame(g) && !isIdleGame(g)) saveGame(g);
@@ -144,6 +153,13 @@ export function App() {
       table: screen.kind === "room" ? screen.id : undefined,
     });
   }, [screen, game, embedded]);
+
+  // "🏆 Leaderboard" on a game's setup page (LeadersLink.tsx) asks for that game's board.
+  useEffect(() => {
+    const onLeaders = (e: Event) => openLeaders((e as CustomEvent<string | undefined>).detail);
+    addEventListener("parlor:leaders", onLeaders);
+    return () => removeEventListener("parlor:leaders", onLeaders);
+  }, []);
 
   useEffect(() => {
     const onPop = () => {
@@ -246,10 +262,7 @@ export function App() {
             setScreen({ kind: "move" });
             scrollTo(0, 0);
           }}
-          onLeaders={() => {
-            setScreen({ kind: "leaders" });
-            scrollTo(0, 0);
-          }}
+          onLeaders={() => openLeaders()}
           onWifi={() => {
             go({ wifi: "join" });
             setScreen({ kind: "wifi-join" });
@@ -262,7 +275,7 @@ export function App() {
   if (screen.kind === "leaders")
     return (
       <Suspense fallback={<main className="leaders" />}>
-        <LeadersPage onLeave={home} onPick={pickGame} />
+        <LeadersPage key={screen.game ?? ""} game={screen.game} onLeave={home} onPick={pickGame} onGame={openLeaders} />
       </Suspense>
     );
   if (screen.kind === "local") return <LocalTable key={screen.seed} {...screen} onLeave={home} />;

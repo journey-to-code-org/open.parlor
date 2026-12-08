@@ -126,6 +126,7 @@ export function Setup({
 
   return (
     <SetupLayout
+      game="spades"
       emoji="♠ ♥ ♣ ♦"
       title="Spades"
       tagline="Pull up a chair."

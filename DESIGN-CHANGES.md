@@ -500,7 +500,9 @@ Asked for: "a leaderboard that spans everyone playing whichever game they are pl
 - **One standing across the lot, in parlor points.** 3 for a table game won, 1 more for every person finished ahead of, and 10 down to 1 for a place in the top ten on any arcade board. Winning counts most; playing a lot counts a little; the arcade is worth as much as a few wins, so neither side drowns the other.
 - **Opting out.** "Take me off the leaderboard" on the page hides that player from every list (they're still counted, so coming back loses nothing).
 - **Where it is.** `GET /leaders` on the server (`standings.ts`), kept in the sync documents under `standings/…`; a 🏆 Leaderboard link on the front page (shown only where the server has it), and a line on an arcade run's end card when it makes the top ten.
-- **Limits.** 5000 people, 400 kept runs a game; the page shows the top 100 overall and 25 a board.
+- **Each game's own board.** Asked for next: "each game should have its own individual board too". Every game (Spades, Palace, each kit game, each arcade game that sends runs) has a page of its own: `GET /leaders/game/<id>` on the server, `?leaders=<id>` in the address. A table game's board ranks everyone by games won (ties: who finished ahead of more people), with their win rate; an arcade game's has a board per set of rules, picked from a list. Each shows the top 100 and, past that, where you stand. It's reached from a 🏆 Leaderboard line at the top of the game's setup page ("You're 4th of 23"), from "Full board →" on the main leaderboard, and from a "Choose a game" list there. A game nobody's played yet shows an empty board rather than a missing page.
+- **Limits.** 5000 people, 400 kept runs a game; the main page shows the top 100 overall and the top 10 of each game, a game's own board its top 100.
+- Delbie's Counter is off the arcade boards too: it's played on a screen of its own that doesn't send runs.
 
 ### Not verified
 

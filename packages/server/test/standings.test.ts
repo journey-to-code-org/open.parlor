@@ -59,6 +59,11 @@ describe("the parlor's leaderboard", () => {
     await s.tableFinished("hearts", { over: true, order: [0, 1], winners: [0], teams: false }, ["zz", "ann"], ["shithead", "Ann"]);
     expect("zz" in (docs.get("standings/people")!.people as object)).toBe(false);
     expect(POINTS.win).toBe(3);
+    // Each game's own board, places and all.
+    const hearts = (await s.fetch(new Request("http://parlor.test/leaders/game/hearts")))!;
+    const body = (await hearts.json()) as { kind: string; people: number; rows: { place: number; name: string; won: number }[] };
+    expect(body.kind).toBe("table");
+    expect(body.rows.map((r) => [r.place, r.name])).toEqual([[0, "Bo"], [1, "Ann"], [2, "Cy"]]);
   });
 
   it("keeps an arcade run only once it's played again here, and ranks everyone together", async () => {
@@ -79,6 +84,11 @@ describe("the parlor's leaderboard", () => {
     expect(seen.arcade[0]).toMatchObject({ game: "bulwark" });
     expect(seen.arcade[0].boards[0].runs[0]).toMatchObject({ name: "Bo", score: r.score });
     expect((await bo("/leaders")).body.overall[0].me).toBe(true);
+    // The game's own board: every rule set, with where the asker stands on each.
+    const board = (await bo("/leaders/game/bulwark")).body;
+    expect(board).toMatchObject({ game: "bulwark", kind: "arcade" });
+    expect(board.boards[0]).toMatchObject({ people: 1, mine: { name: "Bo", place: 0, me: true } });
+    expect((await ann("/leaders/game/spades")).body.kind).toBe("empty");
     // Taking yourself off it, and back.
     await bo("/leaders/hide", { hidden: true });
     expect((await ann("/leaders")).body.overall).toEqual([]);

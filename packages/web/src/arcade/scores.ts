@@ -59,8 +59,9 @@ export async function sendToLeaders(run: { game: ArcadeGameId; rules: ArcadeRule
   }
 }
 
-/** The games whose runs aren't sent to the leaderboard: one with no score to rank, one kept on the device. */
-export const OFF_THE_BOARD = new Set<string>(["airhockey", "zubraquest"]);
+/** The games whose runs aren't sent to the leaderboard: Air Hockey has no score to rank, Zubra Quest
+ *  is kept on the device, and Delbie's Counter is played on a screen of its own that doesn't send runs. */
+export const OFF_THE_BOARD = new Set<string>(["airhockey", "zubraquest", "counter"]);
 
 /** Send a finished run in. Null when the house could not be reached or would not keep it. */
 export async function sendRun(slug: string, run: { game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; log: ArcadeLog<unknown>; score: number }): Promise<{ kept: boolean; best: number; runs: HouseRun[] } | null> {

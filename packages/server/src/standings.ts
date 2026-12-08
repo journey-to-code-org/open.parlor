@@ -115,8 +115,8 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
     return done;
   };
 
-  /** The standings, as everyone sees them (`me` marks the asker's own lines). */
-  async function standings(me: string | null) {
+  /** Every standing, in full (`me` marks the asker's own lines). */
+  async function collect(me: string | null) {
     const [all, off] = [await people(), new Set(await hidden())];
     const overall = new Map<string, { name: string; points: number; won: number; played: number; beat: number; arcade: number; games: Set<string> }>();
     const line = (player: string, name: string) => {
@@ -150,7 +150,7 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
           const ranked = list.sort((a, b) => b.score - a.score || a.at - b.at);
           ranked.forEach((r, place) => bestPlace.set(r.player, Math.min(bestPlace.get(r.player) ?? TOP, place)));
           const rules = ranked[0]!.rules as { name?: string };
-          return { board, label: `${rules.name ?? "Rules"}${ranked[0]!.seats > 1 ? ` · ${ranked[0]!.seats} seats` : ""}`, runs: ranked.slice(0, 25).map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, place, me: player === me })), size: list.length };
+          return { board, label: `${rules.name ?? "Rules"}${ranked[0]!.seats > 1 ? ` · ${ranked[0]!.seats} seats` : ""}`, runs: ranked.map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, place, me: player === me })), size: list.length };
         })
         .sort((a, b) => b.size - a.size)
         .map(({ size: _s, ...b }) => b);
@@ -168,20 +168,49 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       .sort((a, b) => b[1].points - a[1].points || b[1].won - a[1].won || a[1].name.localeCompare(b[1].name))
       .map(([player, l], place) => ({ place, name: l.name, points: l.points, won: l.won, played: l.played, beat: l.beat, arcade: l.arcade, games: l.games.size, me: player === me }));
     return {
-      overall: ranked.slice(0, 100),
-      // Where the asker stands, if past the hundred shown.
-      mine: ranked.find((r) => r.me) ?? null,
+      overall: ranked,
       tables: Object.entries(tables).map(([game, rows]) => ({
         game,
         rows: rows
-          .sort((a, b) => b.won - a.won || b.beat - a.beat || a.played - b.played)
-          .slice(0, 25)
-          .map(({ player, ...r }) => ({ ...r, me: player === me })),
+          .sort((a, b) => b.won - a.won || b.beat - a.beat || a.played - b.played || a.name.localeCompare(b.name))
+          .map(({ player, ...r }, place) => ({ place, ...r, me: player === me })),
       })),
       arcade,
       hidden: me ? off.has(me) : false,
       points: { win: POINTS.win, beat: POINTS.beat, arcadeTop: TOP },
     };
+  }
+
+  /** The front of the leaderboard: the top hundred overall, and the top of each game's board. */
+  async function standings(me: string | null) {
+    const all = await collect(me);
+    return {
+      ...all,
+      overall: all.overall.slice(0, 100),
+      // Where the asker stands, if past the hundred shown.
+      mine: all.overall.find((r) => r.me) ?? null,
+      tables: all.tables.map((t) => ({ ...t, people: t.rows.length, rows: t.rows.slice(0, 10) })),
+      arcade: all.arcade.map((g) => ({ ...g, boards: g.boards.map((b) => ({ ...b, people: b.runs.length, runs: b.runs.slice(0, 10) })) })),
+    };
+  }
+
+  /** One game's own board, longer: its top hundred, and where the asker stands on it. Null for a game nobody's on. */
+  async function gameBoard(me: string | null, game: string) {
+    const all = await collect(me);
+    const table = all.tables.find((t) => t.game === game);
+    if (table) return { game, kind: "table" as const, people: table.rows.length, rows: table.rows.slice(0, 100), mine: table.rows.find((r) => r.me) ?? null, hidden: all.hidden, points: all.points };
+    const arcade = all.arcade.find((g) => g.game === game);
+    if (arcade)
+      return {
+        game,
+        kind: "arcade" as const,
+        name: arcade.name,
+        emoji: arcade.emoji,
+        boards: arcade.boards.map((b) => ({ ...b, people: b.runs.length, runs: b.runs.slice(0, 100), mine: b.runs.find((r) => r.me) ?? null })),
+        hidden: all.hidden,
+        points: all.points,
+      };
+    return null;
   }
 
   return {
@@ -224,6 +253,9 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       const me = known ?? (request.method === "POST" ? newPlayerId() : null);
       const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...(me && !known ? { "set-cookie": playerCookie(me, request) } : {}) } });
       if (url.pathname === "/leaders" && request.method === "GET") return json(await standings(me));
+      // One game's board: /leaders/game/<id>. A game with nobody on it yet is an empty board, not a miss.
+      const one = /^\/leaders\/game\/([A-Za-z0-9_-]{1,40})$/.exec(url.pathname);
+      if (one && request.method === "GET") return json((await gameBoard(me, one[1]!)) ?? { game: one[1], kind: "empty", hidden: false, points: { win: POINTS.win, beat: POINTS.beat, arcadeTop: TOP } });
       if (request.method !== "POST" || !me) return json({ error: "Not found" }, 404);
       const input = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       if (url.pathname === "/leaders/hide") {

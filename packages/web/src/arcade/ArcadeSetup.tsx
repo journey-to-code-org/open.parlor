@@ -10,7 +10,7 @@ import { SetupLayout } from "../SetupLayout";
 import { OFFLINE_LINE, useOnline } from "../offline";
 import { arcadeSays, arcadeTagline } from "./flavour";
 import { loadArcadeBest, loadArcadeCrew, loadArcadeHouse, loadArcadeRules, loadAutofire, loadMyHouses, saveArcadeCrew, saveArcadeHouse, saveArcadeRules, saveAutofire, type ArcadeRules } from "../storage";
-import { boardOf, fetchRuns, type HouseRun } from "./scores";
+import { boardOf, fetchRuns, OFF_THE_BOARD, type HouseRun } from "./scores";
 import { HOUSE_MODE, loadStormMode, stormMode } from "./storm/mode";
 import { ascensionCleared, ascensionOpen, dailyRules, today } from "./tower/climb";
 import { bestKey, featsDone, FEATS } from "./tower/feats";
@@ -116,6 +116,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
 
   return (
     <SetupLayout
+      game={OFF_THE_BOARD.has(game.id) ? undefined : game.id}
       solo
       emoji={game.emoji}
       title={game.name}

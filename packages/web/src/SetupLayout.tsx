@@ -4,6 +4,7 @@
 // on the right, with the buttons kept in view and the settings open under them.
 import { useState, type ReactNode } from "react";
 import { AllGames } from "./GamePicker";
+import { LeadersLink } from "./LeadersLink";
 
 interface Props {
   emoji: ReactNode;
@@ -24,12 +25,14 @@ interface Props {
   more: ReactNode;
   /** A game for one (a solitaire): nobody else to name, and no computer players to set up. */
   solo?: boolean;
+  /** The game's id, for its board on the parlor's leaderboard. */
+  game?: string;
 }
 
 /** Wide enough for the two-column layout, where the settings start open. */
 const wide = () => typeof matchMedia === "function" && matchMedia("(min-width: 900px)").matches;
 
-export function SetupLayout({ emoji, title, tagline, onHome, houses, you, actions, table, about, more, solo = false }: Props) {
+export function SetupLayout({ emoji, title, tagline, onHome, houses, you, actions, table, about, more, solo = false, game }: Props) {
   const [settingsOpen] = useState(wide);
   return (
     <main className="setup wide">
@@ -39,6 +42,7 @@ export function SetupLayout({ emoji, title, tagline, onHome, houses, you, action
         </div>
         <h1>{title}</h1>
         <p>{tagline}</p>
+        {game && <LeadersLink game={game} />}
       </header>
       <AllGames onClick={onHome} />
       <div className="setup-body">
