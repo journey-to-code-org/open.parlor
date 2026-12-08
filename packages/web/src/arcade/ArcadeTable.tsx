@@ -1162,6 +1162,41 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                   </button>
                 );
               })}
+            {/* Undo, faster, the keys: in the shop's row, which wraps, so a phone's rail keeps its sound controls on the screen. */}
+            {/* What was just built, back for all it cost (Z), while the game allows it. */}
+            {!standing &&
+              (() => {
+              const undo = (build as { undo?: ({ label: string; back: number } | null)[] }).undo?.[meSeat];
+              return undo && !ending ? (
+                <button
+                  type="button"
+                  className="arcade-btn undo"
+                  title="Take back what you just built, for everything it cost. Until it hits something, or the next wave starts (Z)"
+                  onClick={() => {
+                    setChosen(null);
+                    controls.order?.("undo");
+                  }}
+                >
+                  <b>↶ Undo</b>
+                  <small>
+                    {undo.label} · +{undo.back}
+                  </small>
+                </button>
+              ) : null;
+            })()}
+            {/* Faster (F): alone only; a boss or a nemesis on the field is always played at full attention. */}
+            {!standing && !shared && !watch && !ending && (
+              <button type="button" className="arcade-btn speed" aria-pressed={fast} title="Twice as fast. Back to normal while a boss is on the field (F)" onClick={() => setFast((f) => !f)}>
+                <b>{fast ? "⏩ 2×" : "▶ 1×"}</b>
+                <small>{fast && (build as { boss?: unknown }).boss ? "Boss: 1×" : "Speed"}</small>
+              </button>
+            )}
+            {!standing && keyboard && !ending && (
+              <button type="button" className="arcade-btn keys" aria-pressed={keysShown} title="The keys (?)" onClick={() => setKeysShown((s) => !s)}>
+                <b>⌨</b>
+                <small>Keys</small>
+              </button>
+            )}
           </div>
         )}
         {/* On a touchscreen: a tower shown where it would go, waiting for a second tap. */}
@@ -1277,39 +1312,6 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                     {build.next.weather ? `${build.next.weather.label} · ` : ""}
                     {build.next.preview} · {Math.ceil(build.next.inTicks / game.rate)}s
                   </small>
-                </button>
-              )}
-              {/* What was just built, back for all it cost (Z), while the game allows it. */}
-              {(() => {
-                const undo = (build as { undo?: ({ label: string; back: number } | null)[] }).undo?.[meSeat];
-                return undo && !ending ? (
-                  <button
-                    type="button"
-                    className="arcade-btn undo"
-                    title="Take back what you just built, for everything it cost. Until it hits something, or the next wave starts (Z)"
-                    onClick={() => {
-                      setChosen(null);
-                      controls.order?.("undo");
-                    }}
-                  >
-                    <b>↶ Undo</b>
-                    <small>
-                      {undo.label} · +{undo.back}
-                    </small>
-                  </button>
-                ) : null;
-              })()}
-              {/* Faster (F): alone only; a boss or a nemesis on the field is always played at full attention. */}
-              {!shared && !watch && !ending && (
-                <button type="button" className="arcade-btn speed" aria-pressed={fast} title="Twice as fast. Back to normal while a boss is on the field (F)" onClick={() => setFast((f) => !f)}>
-                  <b>{fast ? "⏩ 2×" : "▶ 1×"}</b>
-                  <small>{fast && (build as { boss?: unknown }).boss ? "Boss: 1×" : "Speed"}</small>
-                </button>
-              )}
-              {keyboard && !ending && (
-                <button type="button" className="arcade-btn keys" aria-pressed={keysShown} title="The keys (?)" onClick={() => setKeysShown((s) => !s)}>
-                  <b>⌨</b>
-                  <small>Keys</small>
                 </button>
               )}
               {/* Tower of Ryan's Rivals: raids on the others; the traitor's, at the gate. */}
