@@ -36,6 +36,10 @@ export interface SheetsProps {
   onCarryOn: () => void;
   /** Send the run on as a picture (Tower of Ryan), where there is one to send. */
   onShare?: () => void;
+  /** Send a friend a link to race this very run (its place on the parlor's leaderboard), once it's there. */
+  onChallenge?: () => void;
+  /** What happened to the last challenge sent: "Link copied", say. */
+  challenged?: string;
   onLeave: () => void;
   onAgain: () => void;
 }
@@ -143,6 +147,11 @@ function Sheets(props: { now: () => SheetsProps }) {
                 <button type="button" class={p().shared ? "primary" : "secondary"} onClick={() => p().onLeave()}>
                   {p().shared ? "Leave the table" : "Change the rules"}
                 </button>
+                <Show when={p().onChallenge}>
+                  <button type="button" class="secondary" onClick={() => p().onChallenge?.()}>
+                    {p().challenged ?? "Challenge a friend to beat it"}
+                  </button>
+                </Show>
                 <Show when={p().onShare}>
                   <button type="button" class="secondary" onClick={() => p().onShare?.()}>
                     Share this run

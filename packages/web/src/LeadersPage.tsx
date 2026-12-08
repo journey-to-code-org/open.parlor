@@ -7,6 +7,7 @@ import { points as scorePoints } from "@journey-to-code/games";
 import { ARCADE_LIST, GAME_LIST } from "./GamePicker";
 import { OFF_THE_BOARD } from "./arcade/scores";
 import { loadName } from "./storage";
+import { boardUrl, ordinal, sendOn } from "./leaders";
 
 interface Overall {
   place: number;
@@ -28,6 +29,7 @@ interface TableRow {
   me: boolean;
 }
 interface Run {
+  id: string;
   name: string;
   score: number;
   stage: string;
@@ -78,7 +80,7 @@ function TableRows({ rows, full }: { rows: TableRow[]; full?: boolean }) {
   );
 }
 
-function Runs({ runs }: { runs: Run[] }) {
+function Runs({ runs, onRace }: { runs: Run[]; /** Race one of these runs: the same game, to beat it. */ onRace?: (id: string) => void }) {
   return (
     <ol className="leaders-list">
       {runs.map((r) => (
@@ -89,6 +91,14 @@ function Runs({ runs }: { runs: Run[] }) {
           <small>
             {r.stage}
             {r.at ? ` · ${new Date(r.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}
+            {onRace && !r.me && (
+              <>
+                {" · "}
+                <button type="button" className="tool-link" onClick={() => onRace(r.id)}>
+                  Race this run
+                </button>
+              </>
+            )}
           </small>
         </li>
       ))}
@@ -116,7 +126,7 @@ function useBoards(boards: Board[], key: string) {
   return { board, picker };
 }
 
-function ArcadeCard({ g, onGame, onPick }: { g: Standings["arcade"][number]; onGame: (game: string) => void; onPick: (game: never) => void }) {
+function ArcadeCard({ g, onGame, onPick, onRace }: { g: Standings["arcade"][number]; onGame: (game: string) => void; onPick: (game: never) => void; onRace: (game: string, id: string) => void }) {
   const { board, picker } = useBoards(g.boards, g.game);
   return (
     <article className="leaders-game">
@@ -130,7 +140,7 @@ function ArcadeCard({ g, onGame, onPick }: { g: Standings["arcade"][number]; onG
         </button>
       </h2>
       {picker}
-      <Runs runs={board.runs} />
+      <Runs runs={board.runs} onRace={(id) => onRace(g.game, id)} />
     </article>
   );
 }
@@ -162,8 +172,9 @@ const hideMe = (hidden: boolean) =>
   fetch("leaders/hide", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ hidden }) }).catch(() => {});
 
 /** One game's own board: its top hundred, and where you stand. */
-function OneGame({ game, onAll, onPick }: { game: string; onAll: () => void; onPick: (game: never) => void }) {
+function OneGame({ game, onAll, onPick, onRace }: { game: string; onAll: () => void; onPick: (game: never) => void; onRace: (game: string, id: string) => void }) {
   const [got, setGot] = useState<GameBoard | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = () =>
     fetch(`leaders/game/${encodeURIComponent(game)}`, { credentials: "same-origin" })
@@ -216,13 +227,28 @@ function OneGame({ game, onAll, onPick }: { game: string; onAll: () => void; onP
           <p className="leaders-how">
             {board.people} {board.people === 1 ? "person" : "people"} on this board.
           </p>
-          <Runs runs={board.runs} />
+          <Runs runs={board.runs} onRace={(id) => onRace(game, id)} />
           {board.mine && board.mine.place >= board.runs.length && (
             <p className="leaders-you">
               You: {placeOf(board.mine.place)} of {board.people}, with {scorePoints(board.mine.score)}.
             </p>
           )}
         </section>
+      )}
+      {got && got.kind !== "empty" && (
+        <p className="leaders-share">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              const at = got.kind === "table" ? got.mine : board.mine;
+              const text = at ? `I'm ${ordinal(at.place + 1)} at ${g.name} on the parlor's leaderboard. Think you can pass me?` : `The ${g.name} leaderboard on the parlor. Think you can get on it?`;
+              void sendOn({ title: `${g.name} leaderboard`, text, url: boardUrl(game) }).then((how) => how === "copied" && setSent("Link copied"));
+            }}
+          >
+            {sent ?? "Share this board"}
+          </button>
+        </p>
       )}
       {got && got.kind !== "empty" && (
         <Foot
@@ -236,12 +262,12 @@ function OneGame({ game, onAll, onPick }: { game: string; onAll: () => void; onP
   );
 }
 
-export function LeadersPage({ game, onLeave, onPick, onGame }: { game?: string; onLeave: () => void; onPick: (game: never) => void; /** Open one game's board; none for the whole leaderboard. */ onGame: (game?: string) => void }) {
-  if (game) return <OneGame game={game} onAll={() => onGame()} onPick={onPick} />;
-  return <Everyone onLeave={onLeave} onPick={onPick} onGame={onGame} />;
+export function LeadersPage({ game, onLeave, onPick, onGame, onRace }: { game?: string; onLeave: () => void; onPick: (game: never) => void; /** Open one game's board; none for the whole leaderboard. */ onGame: (game?: string) => void; /** Race a run on it. */ onRace: (game: string, id: string) => void }) {
+  if (game) return <OneGame game={game} onAll={() => onGame()} onPick={onPick} onRace={onRace} />;
+  return <Everyone onLeave={onLeave} onPick={onPick} onGame={onGame} onRace={onRace} />;
 }
 
-function Everyone({ onLeave, onPick, onGame }: { onLeave: () => void; onPick: (game: never) => void; onGame: (game: string) => void }) {
+function Everyone({ onLeave, onPick, onGame, onRace }: { onLeave: () => void; onPick: (game: never) => void; onGame: (game: string) => void; onRace: (game: string, id: string) => void }) {
   const [got, setGot] = useState<Standings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"overall" | "tables" | "arcade">("overall");
@@ -349,7 +375,7 @@ function Everyone({ onLeave, onPick, onGame }: { onLeave: () => void; onPick: (g
         <section aria-label="Arcade">
           {got.arcade.length === 0 && <p className="leaders-quiet">No arcade runs yet. Finish one and it's sent here, checked by playing it again.</p>}
           {got.arcade.map((g) => (
-            <ArcadeCard key={g.game} g={g} onGame={onGame} onPick={onPick} />
+            <ArcadeCard key={g.game} g={g} onGame={onGame} onPick={onPick} onRace={onRace} />
           ))}
         </section>
       )}

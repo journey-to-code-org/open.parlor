@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { loadFeedbackSettings, saveFeedbackSettings } from "../feedback/sounds";
 import { loadArcadeBest, loadArcadeHouse, loadAutofire, loadName, saveArcadeBest, type ArcadeRules } from "../storage";
 import { boardOf, OFF_THE_BOARD, sendRun, sendToLeaders, type HouseRun } from "./scores";
+import { raceUrl, sendOn } from "../leaders";
 import { wants3d } from "../display";
 import { controlsFor } from "./controls";
 import { createPredictor, type Frame } from "./predict";
@@ -187,6 +188,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [run, setRun] = useState(0);
   const [paused, setPaused] = useState(false);
   const [ending, setEnding] = useState<Ending | null>(null);
+  // This run's place on the parlor's leaderboard, to send a friend to race (leaders.ts), and how the sending went.
+  const [race, setRace] = useState<{ id: string; kept: boolean } | null>(null);
+  const [challenged, setChallenged] = useState<string | undefined>(undefined);
   /** Tower of Ryan's run, counted as it goes, for the end card; the best wave before it, and whether it's been beaten yet. */
   const runCounter = useRef(new RunCounter());
   const bestBefore = useRef({ key: "", wave: 0, beaten: false });
@@ -339,6 +343,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     const rec = recorder(game, seats);
     let live = true;
     setPosted(null);
+    setRace(null);
+    setChallenged(undefined);
     // Words that name a seat ({0}, as Tower of Ryan's raids and the traitor's reveal do) are written with names.
     const seatNames = (table ?? stream)?.names ?? Array.from({ length: seats }, (_, i) => (i === 0 ? "You" : `Computer ${i}`));
     const screen = createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
@@ -454,7 +460,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         const name = loadName().trim();
         if (!watch && !table && !stream && name && sum.score > 0 && !OFF_THE_BOARD.has(id))
           void sendToLeaders({ game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score, name }).then((got) => {
-            if (!live || !got?.kept || got.place < 0 || got.place >= 10) return;
+            if (!live || !got) return;
+            if (got.id) setRace({ id: got.id, kept: got.kept });
+            if (!got.kept || got.place < 0 || got.place >= 10) return;
             const line = got.place === 0 ? "🏆 Top of the parlor's leaderboard for these rules!" : `🏆 ${ordinal(got.place + 1)} on the parlor's leaderboard for these rules.`;
             setEnding((e) => (e ? { ...e, notes: [...(e.notes ?? []), line] } : e));
           });
@@ -880,6 +888,17 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     },
     shared,
     again: watch ? "Watch another" : rival ? "Try that game again" : "Play again",
+    // A friend sent the very same game, to beat: the run kept on the leaderboard (this one, or a better one here).
+    ...(race && ending && !watch && !shared
+      ? {
+          challenged,
+          onChallenge: () => {
+            // The link races the run kept: this one, or a better one of theirs with these rules.
+            const text = race.kept ? `I scored ${points(ending.score)} at ${game.name}. Same game, same luck: can you beat it?` : `Can you beat my best at ${game.name}? Same game, same luck.`;
+            void sendOn({ title: `Beat me at ${game.name}`, text, url: raceUrl(id, race.id) }).then((how) => how === "copied" && setChallenged("Link copied: send it on"));
+          },
+        }
+      : {}),
     // Tower of Ryan's run as a picture, to send on.
     ...(id === "bulwark" && ending && !watch
       ? {

@@ -89,6 +89,12 @@ describe("the parlor's leaderboard", () => {
     expect(board).toMatchObject({ game: "bulwark", kind: "arcade" });
     expect(board.boards[0]).toMatchObject({ people: 1, mine: { name: "Bo", place: 0, me: true } });
     expect((await ann("/leaders/game/spades")).body.kind).toBe("empty");
+    // A link to race Bo's run: the same seed and rules, and the score to beat.
+    const raced = (await ann(`/leaders/run/bulwark/${kept.body.id}`)).body;
+    expect(raced).toMatchObject({ name: "Bo", score: r.score, seed: r.seed, seats: r.seats });
+    expect((await ann("/leaders/run/bulwark/nope")).status).toBe(404);
+    // Where Bo stands, everywhere: top of the board, nobody ahead.
+    expect((await bo("/leaders/me")).body.places).toContainEqual(expect.objectContaining({ key: "overall", place: 0, ahead: null }));
     // Taking yourself off it, and back.
     await bo("/leaders/hide", { hidden: true });
     expect((await ann("/leaders")).body.overall).toEqual([]);

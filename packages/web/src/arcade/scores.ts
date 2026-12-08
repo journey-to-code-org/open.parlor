@@ -45,7 +45,7 @@ async function pack(log: ArcadeLog<unknown>): Promise<string | null> {
 
 /** Send a finished run to the parlor's leaderboard (the server's standings.ts), under the name played by.
  *  Its place on that game's board for these rules, from 0, when it's kept there; null otherwise. */
-export async function sendToLeaders(run: { game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; log: ArcadeLog<unknown>; score: number; name: string }): Promise<{ kept: boolean; place: number } | null> {
+export async function sendToLeaders(run: { game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; log: ArcadeLog<unknown>; score: number; name: string }): Promise<{ kept: boolean; place: number; id: string | null } | null> {
   try {
     const { log, ...rest } = run;
     const logz = await pack(log);
@@ -53,7 +53,7 @@ export async function sendToLeaders(run: { game: ArcadeGameId; rules: ArcadeRule
     const response = await fetch("leaders/runs", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(sending) });
     if (!response.ok) return null;
     const body = await response.json();
-    return { kept: body.kept === true, place: typeof body.place === "number" ? body.place : -1 };
+    return { kept: body.kept === true, place: typeof body.place === "number" ? body.place : -1, id: typeof body.id === "string" ? body.id : null };
   } catch {
     return null;
   }

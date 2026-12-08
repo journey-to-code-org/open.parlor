@@ -4039,3 +4039,8 @@ button.word-tile:active:not(:disabled) { transform: translateY(2px); }
 .leaders-foot { margin-top: 24px; opacity: 0.85; }
 .leaders-link { margin: 6px 0 0; }
 .leaders-link small { opacity: 0.8; }
+/* Who passed you while you were away, or the next place to take (home/LeaderNews.tsx). */
+.leader-news { max-width: 760px; margin: 12px auto 0; padding: 10px 14px; border-radius: 14px; background: rgb(232 196 106 / 0.16); border: 1px solid rgb(232 196 106 / 0.5); }
+.leader-news p { margin: 4px 0; }
+.leaders-share { margin: 16px 0 0; }
+.race-target { font-size: 1.3rem; }

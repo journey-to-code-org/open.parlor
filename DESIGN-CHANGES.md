@@ -508,3 +508,18 @@ Asked for: "a leaderboard that spans everyone playing whichever game they are pl
 
 - The server's tests (`test/standings.test.ts`) couldn't be run here: its dependencies weren't installed. The standings logic was run under bun with those modules stubbed, and passed.
 - The page in a browser. `LeadersPage.tsx`, `ArcadeTable.tsx` and `scores.ts` were type-checked against the games package; styles were not looked at.
+
+## The leaderboard, for sharing and coming back
+
+Asked for: "keep going with ideas like this to improve the likelihood of someone sharing the game with others and coming back for more". What was built, and the calls made:
+
+- **Race my run.** Every arcade run on the leaderboard has a link, `?race=<game>/<id>`, that opens a page saying who set it and what to beat, then plays the very same game: same rules, same crew, same seed, so everything comes at you as it came at them. Their score is on the end card ("You beat Bo at the very same game"). The end card has "Challenge a friend to beat it" once the run is on the leaderboard: the share sheet where there is one, the clipboard where there isn't. If this run wasn't their best with these rules, the link races their best (and says "my best"). Every row of an arcade board (not your own) has "Race this run". Run ids are new; runs kept before them get one from when and how they were played. A run knocked off the board (more than 400 a game) can't be raced: the page says so and offers the game.
+- **"Bo passed you."** On the front page, when you come back: the boards where someone has moved ahead of you since this device last looked (two at most, the biggest fall first), with "Win it back". With no such news, the nearest place to take: "You're 4th at Hearts. 2 more wins to pass Bo for 3rd." The places are remembered on the device (`parlor.leaders.seen`), so a first visit says nothing, and each piece of news is told once. The server answers `GET /leaders/me` with every board you're on and who's just ahead.
+- **What it'd take.** A game's setup page says "You're 4th of 23: 2 more wins to pass Bo" (or "top of the board"). For a table game, "wins to pass" is their wins less yours, plus one; ties on wins actually go to who finished ahead of more people, so it can take one fewer.
+- **Share a board.** A game's board has "Share this board": "I'm 3rd at Hearts on the parlor's leaderboard. Think you can pass me?", linking to `?leaders=<game>`.
+
+### Not verified
+
+- The Solid end card (`solid/arcade/Sheets.tsx`) couldn't be type-checked here (no Solid types); the change is one button like the share button beside it.
+- The server tests for race links and `/leaders/me` were added but not run here; the same paths were run under bun with the rooms module stubbed, and passed. `test/leaders.test.ts` (web) ran and passed.
+- No page was looked at in a browser.

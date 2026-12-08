@@ -28,7 +28,7 @@ import { WifiHost } from "./wifi/WifiHost";
 import { WifiJoin } from "./wifi/WifiJoin";
 import { MoveDevice } from "./MoveDevice";
 import { TournamentPage } from "./TournamentPage";
-import { loadGame, loadLastGame, loadName, loadSameRules, loadTableSettings, rememberHouse, rememberPlayed, saveGame, type ArcadeRules, type GameId } from "./storage";
+import { loadAutofire, loadGame, loadLastGame, loadName, loadSameRules, loadTableSettings, rememberHouse, rememberPlayed, saveGame, type ArcadeRules, type GameId } from "./storage";
 
 // The tables: each is fetched when a game of its kind is first opened, so a device need only keep
 // the kinds its owner wants for playing offline (offline/packs.ts).
@@ -38,6 +38,7 @@ const Sketchbook = lazyScreen(() => import("./word/Sketchbook").then((m) => m.Sk
 const IdleTable = lazyScreen(() => import("./idle/IdleTable").then((m) => m.IdleTable));
 const Shootout = lazyScreen(() => import("./drive/Shootout").then((m) => m.Shootout));
 const ArcadeTable = lazyScreen(() => import("./arcade/ArcadeTable").then((m) => m.ArcadeTable));
+const RacePage = lazyScreen(() => import("./RacePage").then((m) => m.RacePage));
 const LeadersPage = lazyScreen(() => import("./LeadersPage").then((m) => m.LeadersPage));
 const AirHockeyTable = lazyScreen(() => import("./arcade/AirHockeyTable").then((m) => m.AirHockeyTable));
 const QuestTable = lazyScreen(() => import("./quest/QuestTable").then((m) => m.QuestTable));
@@ -70,7 +71,9 @@ type Screen =
   | { kind: "room"; id: string; house: string | null }
   | { kind: "house"; slug: string; code: string | null }
   | { kind: "tournament"; slug: string; id: string }
-  | { kind: "challenge"; code: string };
+  | { kind: "challenge"; code: string }
+  /** A run on the leaderboard to race, from a friend's link. */
+  | { kind: "race"; game: string; id: string };
 
 /** The screen is in the URL, so links work and the back button does what people expect. */
 function fromUrl(): Screen {
@@ -83,6 +86,9 @@ function fromUrl(): Screen {
   if (house) return { kind: "house", slug: house, code: q.get("code") };
   const challenge = q.get("challenge");
   if (challenge) return { kind: "challenge", code: challenge };
+  // ?race=<game>/<id>: a run on the leaderboard a friend sent, to beat.
+  const race = /^([A-Za-z0-9_-]+)\/([a-z0-9]+)$/.exec(q.get("race") ?? "");
+  if (race) return { kind: "race", game: race[1]!, id: race[2]! };
   if (q.get("lobby")) return { kind: "lobby" };
   // The leaderboard: ?leaders=1 for the whole of it, ?leaders=<game> for one game's board.
   const leaders = q.get("leaders");
@@ -275,7 +281,18 @@ export function App() {
   if (screen.kind === "leaders")
     return (
       <Suspense fallback={<main className="leaders" />}>
-        <LeadersPage key={screen.game ?? ""} game={screen.game} onLeave={home} onPick={pickGame} onGame={openLeaders} />
+        <LeadersPage
+          key={screen.game ?? ""}
+          game={screen.game}
+          onLeave={home}
+          onPick={pickGame}
+          onGame={openLeaders}
+          onRace={(g, id) => {
+            go({ race: `${g}/${id}` });
+            setScreen({ kind: "race", game: g, id });
+            scrollTo(0, 0);
+          }}
+        />
       </Suspense>
     );
   if (screen.kind === "local") return <LocalTable key={screen.seed} {...screen} onLeave={home} />;
@@ -332,6 +349,23 @@ export function App() {
   if (screen.kind === "room") {
     return <RoomTable key={screen.id} id={screen.id} onLeave={screen.house ? () => openHouse(screen.house!) : home} />;
   }
+  if (screen.kind === "race")
+    return (
+      <Suspense fallback={<main className="leaders" />}>
+        <RacePage
+          game={screen.game}
+          id={screen.id}
+          onHome={home}
+          onSetup={(g) => pickGame(g as GameId | SoloGameId)}
+          onRace={(run) => {
+            if (!isArcadeGame(run.game)) return;
+            setGame(run.game);
+            go({ game: run.game });
+            setScreen({ kind: "arcade", game: run.game, rules: run.rules, seats: run.seats, autofire: loadAutofire(), seed: run.seed, rival: { name: run.name, score: run.score } });
+          }}
+        />
+      </Suspense>
+    );
   if (screen.kind === "challenge") return <ChallengePage code={screen.code} onSent={(id) => openTable(id, null)} onLeave={home} />;
   if (screen.kind === "house") {
     return <HousePage key={screen.slug} slug={screen.slug} code={screen.code} onOpenTable={(id) => openTable(id, screen.slug)} onOpenTournament={(id) => openTournament(screen.slug, id)} onLeave={home} />;

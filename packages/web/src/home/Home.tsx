@@ -11,6 +11,7 @@ import { lobby, whoIsThere, type OpenTable } from "../lobbyApi";
 import { houses } from "../housesApi";
 import { loadMyHouses, loadName, type GameId } from "../storage";
 import GameChooser from "./GameChooser.vue";
+import { LeaderNews } from "./LeaderNews";
 
 const card = (rank: number, suit: string) => ({ kind: "pip" as const, rank, suit });
 
@@ -388,5 +389,10 @@ export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove, onLea
     void refreshCatalogue().then((changed) => changed && setCatalogue((n) => n + 1));
   }, []);
 
-  return <main className="home" ref={el} />;
+  return (
+    <>
+      <LeaderNews onGame={(g) => handlers.current.onPick(g as GameId | SoloGameId)} onBoard={() => handlers.current.onLeaders()} />
+      <main className="home" ref={el} />
+    </>
+  );
 }

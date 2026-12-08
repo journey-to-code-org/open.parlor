@@ -38,6 +38,8 @@ interface Person {
 }
 /** An arcade run that was checked and kept. */
 export interface KeptRun {
+  /** For a link to race it (`?race=<game>/<id>`). Runs kept before ids were given get one from when and how they were played. */
+  id?: string;
   player: string;
   name: string;
   score: number;
@@ -48,6 +50,9 @@ export interface KeptRun {
   stage: string;
   at: number;
 }
+
+/** A kept run's id, for a link to race it. */
+export const runIdOf = (r: KeptRun) => r.id ?? `${r.at.toString(36)}${(r.seed >>> 0).toString(36)}`;
 
 /** How a table finished, seat by seat: its place (0 first; partners share one) and whether it won. */
 export interface Finish {
@@ -150,7 +155,7 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
           const ranked = list.sort((a, b) => b.score - a.score || a.at - b.at);
           ranked.forEach((r, place) => bestPlace.set(r.player, Math.min(bestPlace.get(r.player) ?? TOP, place)));
           const rules = ranked[0]!.rules as { name?: string };
-          return { board, label: `${rules.name ?? "Rules"}${ranked[0]!.seats > 1 ? ` · ${ranked[0]!.seats} seats` : ""}`, runs: ranked.map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, place, me: player === me })), size: list.length };
+          return { board, label: `${rules.name ?? "Rules"}${ranked[0]!.seats > 1 ? ` · ${ranked[0]!.seats} seats` : ""}`, rules: ranked[0]!.rules, seats: ranked[0]!.seats, runs: ranked.map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, id: runIdOf({ player, rules: _r, board: _b, ...r }), place, me: player === me })), size: list.length };
         })
         .sort((a, b) => b.size - a.size)
         .map(({ size: _s, ...b }) => b);
@@ -192,6 +197,43 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       tables: all.tables.map((t) => ({ ...t, people: t.rows.length, rows: t.rows.slice(0, 10) })),
       arcade: all.arcade.map((g) => ({ ...g, boards: g.boards.map((b) => ({ ...b, people: b.runs.length, runs: b.runs.slice(0, 10) })) })),
     };
+  }
+
+  /**
+   * Where the asker stands, everywhere they're on the leaderboard, and who's just ahead: for the
+   * front page's "Bo passed you" and "2 more wins to pass Ann". `key` names the board.
+   */
+  async function mine(me: string | null) {
+    if (!me) return { places: [] };
+    const all = await collect(me);
+    type Place = { key: string; game: string; label: string; place: number; people: number; ahead: { name: string; need: number; unit: "points" | "wins" } | null };
+    const places: Place[] = [];
+    const o = all.overall.findIndex((r) => r.me);
+    if (o >= 0) {
+      const a = all.overall[o - 1];
+      places.push({ key: "overall", game: "", label: "Overall", place: o, people: all.overall.length, ahead: a ? { name: a.name, need: a.points - all.overall[o]!.points + 1, unit: "points" } : null });
+    }
+    for (const t of all.tables) {
+      const i = t.rows.findIndex((r) => r.me);
+      if (i < 0) continue;
+      const a = t.rows[i - 1];
+      places.push({ key: `t:${t.game}`, game: t.game, label: "", place: i, people: t.rows.length, ahead: a ? { name: a.name, need: Math.max(1, a.won - t.rows[i]!.won + 1), unit: "wins" } : null });
+    }
+    for (const g of all.arcade)
+      for (const b of g.boards) {
+        const i = b.runs.findIndex((r) => r.me);
+        if (i < 0) continue;
+        const a = b.runs[i - 1];
+        places.push({ key: `a:${g.game}:${b.board}`, game: g.game, label: g.boards.length > 1 ? b.label : "", place: i, people: b.runs.length, ahead: a ? { name: a.name, need: a.score - b.runs[i]!.score + 1, unit: "points" } : null });
+      }
+    return { places, hidden: all.hidden };
+  }
+
+  /** A kept run, to race: the same game, rules, crew and seed, and the score to beat. */
+  async function runToRace(game: string, id: string) {
+    if (!isArcadeGame(game)) return null;
+    const run = (await runsOf(game)).find((r) => runIdOf(r) === id);
+    return run ? { game, id, name: run.name, score: run.score, stage: run.stage, seed: run.seed, seats: run.seats, rules: run.rules } : null;
   }
 
   /** One game's own board, longer: its top hundred, and where the asker stands on it. Null for a game nobody's on. */
@@ -253,6 +295,12 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       const me = known ?? (request.method === "POST" ? newPlayerId() : null);
       const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...(me && !known ? { "set-cookie": playerCookie(me, request) } : {}) } });
       if (url.pathname === "/leaders" && request.method === "GET") return json(await standings(me));
+      if (url.pathname === "/leaders/me" && request.method === "GET") return json(await mine(me));
+      const race = /^\/leaders\/run\/([A-Za-z0-9_-]{1,40})\/([a-z0-9]{1,32})$/.exec(url.pathname);
+      if (race && request.method === "GET") {
+        const run = await runToRace(race[1]!, race[2]!);
+        return run ? json(run) : json({ error: "That run isn't on the leaderboard any more." }, 404);
+      }
       // One game's board: /leaders/game/<id>. A game with nobody on it yet is an empty board, not a miss.
       const one = /^\/leaders\/game\/([A-Za-z0-9_-]{1,40})$/.exec(url.pathname);
       if (one && request.method === "GET") return json((await gameBoard(me, one[1]!)) ?? { game: one[1], kind: "empty", hidden: false, points: { win: POINTS.win, beat: POINTS.beat, arcadeTop: TOP } });
@@ -279,12 +327,12 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
         const result = await inTurn(async () => {
           const runs = await runsOf(game);
           const mine = runs.find((r) => r.player === me && r.board === board);
-          if (mine && mine.score >= checked.score) return { kept: false, best: mine.score };
-          const run: KeptRun = { player: me, name, score: checked.score, board, rules: checked.rules, seats: checked.seats, seed: checked.seed, stage: checked.stage, at: now() };
+          if (mine && mine.score >= checked.score) return { kept: false, best: mine.score, id: runIdOf(mine) };
+          const run: KeptRun = { id: `${now().toString(36)}${Math.floor(Math.random() * 36 ** 4).toString(36)}`, player: me, name, score: checked.score, board, rules: checked.rules, seats: checked.seats, seed: checked.seed, stage: checked.stage, at: now() };
           // Keep the best of every board, most recent first among the rest.
           const next = [...runs.filter((r) => r !== mine), run].sort((a, b) => b.score - a.score).slice(0, RUNS);
           await sync.write("standings", `arcade/${game}`, { runs: next, deleted: false });
-          return { kept: true, best: checked.score };
+          return { kept: true, best: checked.score, id: run.id! };
         });
         const place = (await runsOf(game)).filter((r) => r.board === board).sort((a, b) => b.score - a.score || a.at - b.at).findIndex((r) => r.player === me);
         return json({ ...result, place, game: arcadeGame(game)!.name });
