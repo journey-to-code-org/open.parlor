@@ -23,6 +23,10 @@ export interface SheetsProps {
     time: string;
     /** Each seat's score, when there was more than one. */
     pairs: { who: string; points: string }[];
+    /** The run told in a few lines (Tower of Ryan's: waves held, best tower, what it brought down). */
+    tally?: { label: string; value: string }[];
+    /** Lines about the run against the ones before it (Tower of Ryan's best wave and feats). */
+    notes?: string[];
   };
   /** The house this device posts its runs to, and how the post went. */
   house: null | { name: string; posted: null | { state: "sending" } | { state: "failed" } | { state: "done"; line: string; top: { key: string; who: string; points: string; me: boolean }[] } };
@@ -30,6 +34,14 @@ export interface SheetsProps {
   /** The play-again button's words; none at a shared table. */
   again: string;
   onCarryOn: () => void;
+  /** Send the run on as a picture (Tower of Ryan), where there is one to send. */
+  onShare?: () => void;
+  /** Send a friend a link to race this very run (its place on the parlor's leaderboard), once it's there. */
+  onChallenge?: () => void;
+  /** No name to put this run on the parlor's leaderboard under: ask for one, then send it. */
+  onName?: (name: string) => void;
+  /** What happened to the last challenge sent: "Link copied", say. */
+  challenged?: string;
   onLeave: () => void;
   onAgain: () => void;
 }
@@ -68,6 +80,10 @@ function Sheets(props: { now: () => SheetsProps }) {
               <p>{ending().best}</p>
               <Show when={ending().rival}>
                 <p class="arcade-rival">{ending().rival}</p>
+              </Show>
+              <Index each={ending().notes ?? []}>{(line) => <p class={line().startsWith("New") ? "arcade-note new" : "arcade-note"}>{line()}</p>}</Index>
+              <Show when={p().onName}>
+                <NameForm onName={(name) => p().onName?.(name)} />
               </Show>
               <Show when={p().house?.posted && p().house}>
                 {(house) => (
@@ -110,6 +126,14 @@ function Sheets(props: { now: () => SheetsProps }) {
                 </Show>
                 <dt>Time</dt>
                 <dd>{ending().time}</dd>
+                <Index each={ending().tally ?? []}>
+                  {(line) => (
+                    <div class="arcade-pair">
+                      <dt>{line().label}</dt>
+                      <dd>{line().value}</dd>
+                    </div>
+                  )}
+                </Index>
                 <Index each={ending().pairs}>
                   {(pair) => (
                     <div class="arcade-pair">
@@ -128,12 +152,44 @@ function Sheets(props: { now: () => SheetsProps }) {
                 <button type="button" class={p().shared ? "primary" : "secondary"} onClick={() => p().onLeave()}>
                   {p().shared ? "Leave the table" : "Change the rules"}
                 </button>
+                <Show when={p().onChallenge}>
+                  <button type="button" class="secondary" onClick={() => p().onChallenge?.()}>
+                    {p().challenged ?? "Challenge a friend to beat it"}
+                  </button>
+                </Show>
+                <Show when={p().onShare}>
+                  <button type="button" class="secondary" onClick={() => p().onShare?.()}>
+                    Share this run
+                  </button>
+                </Show>
               </div>
             </div>
           </section>
         )}
       </Show>
     </>
+  );
+}
+
+/** "Add a name to get on the leaderboard": the run waits for it, then goes. */
+function NameForm(props: { onName: (name: string) => void }) {
+  const [name, setName] = createSignal("");
+  return (
+    <form
+      class="arcade-name"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name().trim()) props.onName(name().trim());
+      }}
+    >
+      <label>
+        Add a name to put this run on the parlor's leaderboard{" "}
+        <input value={name()} maxLength={24} placeholder="Your name" onInput={(e) => setName(e.currentTarget.value)} />
+      </label>
+      <button type="submit" class="primary small" disabled={!name().trim()}>
+        Put me on it
+      </button>
+    </form>
   );
 }
 

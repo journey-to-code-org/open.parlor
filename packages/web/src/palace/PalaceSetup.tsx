@@ -86,6 +86,7 @@ export function PalaceSetup({
 
   return (
     <SetupLayout
+      game="palace"
       emoji="🏰"
       title="Palace"
       tagline="Get rid of every card. Don't be the last one holding them."

@@ -14,11 +14,13 @@ import { PalaceSetup } from "./palace/PalaceSetup";
 import { Setup } from "./Setup";
 // The front page is a Vue island: loaded only when it's shown, so table links don't fetch Vue.
 const Home = lazy(() => import("./home/Home").then((m) => ({ default: m.Home })));
-import { isArcadeGame, isIdleGame, isKitGame, type ArcadeGameId, type KitGameId } from "@journey-to-code/games";
+import { isArcadeGame, isIdleGame, isKitGame, type ArcadeGameId, type ArcadeLog, type KitGameId } from "@journey-to-code/games";
 import type { SoloGameId } from "./GamePicker";
 import { ArcadeSetup } from "./arcade/ArcadeSetup";
 import { isLiveArcade } from "./arcade/live";
 import { lazyScreen } from "./offline/lazy";
+import { fetchRace, fetchRunLog } from "./leaders";
+import { unpack } from "./arcade/scores";
 import { KitSetup } from "./kit/KitSetup";
 import { onCourse } from "./golf/CoursePicker";
 import { onLane } from "./golf/LanePicker";
@@ -28,7 +30,7 @@ import { WifiHost } from "./wifi/WifiHost";
 import { WifiJoin } from "./wifi/WifiJoin";
 import { MoveDevice } from "./MoveDevice";
 import { TournamentPage } from "./TournamentPage";
-import { loadGame, loadLastGame, loadName, loadSameRules, loadTableSettings, rememberHouse, rememberPlayed, saveGame, type ArcadeRules, type GameId } from "./storage";
+import { loadArcadeCrew, loadArcadeRules, loadAutofire, loadKitRules, loadKitSeats, loadGame, loadLastGame, loadName, loadSameRules, loadTableSettings, rememberHouse, rememberPlayed, saveGame, type ArcadeRules, type GameId } from "./storage";
 
 // The tables: each is fetched when a game of its kind is first opened, so a device need only keep
 // the kinds its owner wants for playing offline (offline/packs.ts).
@@ -38,6 +40,8 @@ const Sketchbook = lazyScreen(() => import("./word/Sketchbook").then((m) => m.Sk
 const IdleTable = lazyScreen(() => import("./idle/IdleTable").then((m) => m.IdleTable));
 const Shootout = lazyScreen(() => import("./drive/Shootout").then((m) => m.Shootout));
 const ArcadeTable = lazyScreen(() => import("./arcade/ArcadeTable").then((m) => m.ArcadeTable));
+const RacePage = lazyScreen(() => import("./RacePage").then((m) => m.RacePage));
+const LeadersPage = lazyScreen(() => import("./LeadersPage").then((m) => m.LeadersPage));
 const AirHockeyTable = lazyScreen(() => import("./arcade/AirHockeyTable").then((m) => m.AirHockeyTable));
 const QuestTable = lazyScreen(() => import("./quest/QuestTable").then((m) => m.QuestTable));
 const Peekaboo = lazyScreen(() => import("./peekaboo/Peekaboo").then((m) => m.Peekaboo));
@@ -48,6 +52,8 @@ const LaneEditor = lazyScreen(() => import("./golf/editors").then((m) => m.LaneE
 
 type Screen =
   | { kind: "home" }
+  /** The parlor's leaderboard; with a game, that game's own board. */
+  | { kind: "leaders"; game?: string }
   | { kind: "setup" }
   | { kind: "lobby" }
   | { kind: "local"; name: string; preset: RulePreset; seed: number }
@@ -61,13 +67,15 @@ type Screen =
   | { kind: "peekaboo" }
   /** Forehead, the video-call guessing game: a call started here, or joined from its link (`?forehead=join#code`). */
   | { kind: "forehead" }
-  | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number }; watch?: boolean }
+  | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number }; watch?: boolean; replay?: { seed: number; log: ArcadeLog<unknown> }; resume?: { log: ArcadeLog<unknown> } }
   | { kind: "golf"; id: string }
   | { kind: "lane"; id: string }
   | { kind: "room"; id: string; house: string | null }
   | { kind: "house"; slug: string; code: string | null }
   | { kind: "tournament"; slug: string; id: string }
-  | { kind: "challenge"; code: string };
+  | { kind: "challenge"; code: string }
+  /** A run on the leaderboard to race, from a friend's link. */
+  | { kind: "race"; game: string; id: string };
 
 /** The screen is in the URL, so links work and the back button does what people expect. */
 function fromUrl(): Screen {
@@ -80,7 +88,13 @@ function fromUrl(): Screen {
   if (house) return { kind: "house", slug: house, code: q.get("code") };
   const challenge = q.get("challenge");
   if (challenge) return { kind: "challenge", code: challenge };
+  // ?race=<game>/<id>: a run on the leaderboard a friend sent, to beat.
+  const race = /^([A-Za-z0-9_-]+)\/([a-z0-9]+)$/.exec(q.get("race") ?? "");
+  if (race) return { kind: "race", game: race[1]!, id: race[2]! };
   if (q.get("lobby")) return { kind: "lobby" };
+  // The leaderboard: ?leaders=1 for the whole of it, ?leaders=<game> for one game's board.
+  const leaders = q.get("leaders");
+  if (leaders) return leaders === "1" ? { kind: "leaders" } : { kind: "leaders", game: leaders };
   // A table on this wifi: the host's QR code is a link here, with their offer after the #.
   if (q.get("wifi")) return { kind: "wifi-join" };
   // The same player on another device: its QR code is a link here, with the code after the #.
@@ -115,6 +129,32 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(fromUrl);
   const embedded = new URLSearchParams(location.search).get("embed") === "1";
   const [game, setGame] = useState<GameId | SoloGameId>(() => gameInUrl() ?? loadGame());
+  /** A run on the leaderboard played again, to watch: its rules, crew, seed and every move. */
+  const watchRun = async (g: string, id: string) => {
+    const [run, logz] = await Promise.all([fetchRace(g, id), fetchRunLog(g, id)]);
+    const log = logz ? await unpack(logz) : null;
+    if (!run || !log || !isArcadeGame(run.game)) return false;
+    setGame(run.game);
+    go({ game: run.game });
+    setScreen({ kind: "arcade", game: run.game, rules: run.rules, seats: run.seats, autofire: loadAutofire(), seed: run.seed, rival: { name: run.name, score: run.score }, watch: true, replay: { seed: run.seed, log } });
+    return true;
+  };
+  /** The game played last, again at once with the rules it was played with (from the front page): its setup page is where leaving goes. */
+  const quickPlay = (g: GameId | SoloGameId) => {
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    if (!isArcadeGame(g) && !isKitGame(g)) return pickGame(g);
+    rememberPlayed(g);
+    setGame(g);
+    go({ game: g });
+    scrollTo(0, 0);
+    if (isArcadeGame(g)) return setScreen({ kind: "arcade", game: g, rules: loadArcadeRules(g), seats: loadArcadeCrew(g), autofire: loadAutofire(), seed });
+    setScreen({ kind: "local-kit", game: g, name: loadName() || "You", rules: loadKitRules(g), seats: loadKitSeats(g), seed });
+  };
+  const openLeaders = (game?: string) => {
+    go({ leaders: game ?? "1" });
+    setScreen(game ? { kind: "leaders", game } : { kind: "leaders" });
+    scrollTo(0, 0);
+  };
   const pickGame = (g: GameId | SoloGameId) => {
     // The game to come back to is a table game: an arcade game is a visit.
     if (!isArcadeGame(g) && !isIdleGame(g)) saveGame(g);
@@ -142,6 +182,13 @@ export function App() {
       table: screen.kind === "room" ? screen.id : undefined,
     });
   }, [screen, game, embedded]);
+
+  // "🏆 Leaderboard" on a game's setup page (LeadersLink.tsx) asks for that game's board.
+  useEffect(() => {
+    const onLeaders = (e: Event) => openLeaders((e as CustomEvent<string | undefined>).detail);
+    addEventListener("parlor:leaders", onLeaders);
+    return () => removeEventListener("parlor:leaders", onLeaders);
+  }, []);
 
   useEffect(() => {
     const onPop = () => {
@@ -244,6 +291,8 @@ export function App() {
             setScreen({ kind: "move" });
             scrollTo(0, 0);
           }}
+          onLeaders={() => openLeaders()}
+          onAgain={quickPlay}
           onWifi={() => {
             go({ wifi: "join" });
             setScreen({ kind: "wifi-join" });
@@ -253,6 +302,24 @@ export function App() {
       </Suspense>
     );
   if (screen.kind === "lobby") return <LobbyPage onOpenTable={(id) => openTable(id, null)} onLeave={home} />;
+  if (screen.kind === "leaders")
+    return (
+      <Suspense fallback={<main className="leaders" />}>
+        <LeadersPage
+          key={screen.game ?? ""}
+          game={screen.game}
+          onLeave={home}
+          onPick={pickGame}
+          onGame={openLeaders}
+          onRace={(g, id) => {
+            go({ race: `${g}/${id}` });
+            setScreen({ kind: "race", game: g, id });
+            scrollTo(0, 0);
+          }}
+          onWatch={watchRun}
+        />
+      </Suspense>
+    );
   if (screen.kind === "local") return <LocalTable key={screen.seed} {...screen} onLeave={home} />;
   if (screen.kind === "local-palace") return <LocalPalace key={screen.seed} {...screen} onLeave={home} />;
   if (screen.kind === "wifi-host") return <WifiHost key={screen.seed} {...screen} onLeave={() => setScreen({ kind: "setup" })} />;
@@ -305,8 +372,25 @@ export function App() {
       />
     );
   if (screen.kind === "room") {
-    return <RoomTable key={screen.id} id={screen.id} onLeave={screen.house ? () => openHouse(screen.house!) : home} />;
+    return <RoomTable key={screen.id} id={screen.id} onLeave={screen.house ? () => openHouse(screen.house!) : home} onOpenTable={(next) => openTable(next, screen.house ?? null)} />;
   }
+  if (screen.kind === "race")
+    return (
+      <Suspense fallback={<main className="leaders" />}>
+        <RacePage
+          game={screen.game}
+          id={screen.id}
+          onHome={home}
+          onSetup={(g) => pickGame(g as GameId | SoloGameId)}
+          onRace={(run) => {
+            if (!isArcadeGame(run.game)) return;
+            setGame(run.game);
+            go({ game: run.game });
+            setScreen({ kind: "arcade", game: run.game, rules: run.rules, seats: run.seats, autofire: loadAutofire(), seed: run.seed, rival: { name: run.name, score: run.score } });
+          }}
+        />
+      </Suspense>
+    );
   if (screen.kind === "challenge") return <ChallengePage code={screen.code} onSent={(id) => openTable(id, null)} onLeave={home} />;
   if (screen.kind === "house") {
     return <HousePage key={screen.slug} slug={screen.slug} code={screen.code} onOpenTable={(id) => openTable(id, screen.slug)} onOpenTournament={(id) => openTournament(screen.slug, id)} onLeave={home} />;
@@ -323,7 +407,7 @@ export function App() {
   // Road to the Shootout is a game compiled to WebAssembly, shown in a frame of its own.
   if (game === "pinkslips") return <Shootout key={game} onHome={home} />;
   if (isArcadeGame(game)) {
-    return <ArcadeSetup key={game} game={game} onHome={home} onPlay={(rules, seats, autofire, rival, watch) => setScreen({ kind: "arcade", game, rules, seats, autofire, seed: rival ? rival.seed : Math.floor(Math.random() * 2 ** 31), rival, ...(watch ? { watch: true } : {}) })} onTogether={isLiveArcade(game) && !embedded ? (rules, seats, where) => openTogether(game, rules, seats, where) : undefined} />;
+    return <ArcadeSetup key={game} game={game} onHome={home} onPlay={(rules, seats, autofire, rival, watch, replay, resume) => setScreen({ kind: "arcade", game, rules, seats, autofire, seed: resume ? resume.seed : replay ? replay.seed : rival ? rival.seed : Math.floor(Math.random() * 2 ** 31), rival, ...(watch || replay ? { watch: true } : {}), ...(replay ? { replay } : {}), ...(resume ? { resume: { log: resume.log } } : {}) })} onTogether={isLiveArcade(game) && !embedded ? (rules, seats, where) => openTogether(game, rules, seats, where) : undefined} />;
   }
   if (isKitGame(game)) {
     return (

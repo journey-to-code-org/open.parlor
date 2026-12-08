@@ -152,6 +152,7 @@ export function KitSetup({
 
   return (
     <SetupLayout
+      game={game.id}
       emoji={game.emoji}
       title={game.name}
       tagline={game.tagline}

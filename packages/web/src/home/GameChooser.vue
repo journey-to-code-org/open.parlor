@@ -57,10 +57,14 @@ const props = defineProps<{
   /** Whether this parlor has the page its server draws itself, with every game on it (`games`). */
   canList?: boolean;
   canDaily?: boolean;
+  /** Games that can be started straight from here, with the rules they were played with last. */
+  quick?: string[];
+  /** Whether this parlor keeps a leaderboard of everyone, at every game (the server's standings). */
+  canLeaders?: boolean;
   /** "What's new": the changes merged lately, newest first. */
   news?: { title: string; url: string; merged: string }[];
 }>();
-const emit = defineEmits<{ pick: [id: string]; house: [slug: string]; lobby: []; wifi: []; move: []; ask: [] }>();
+const emit = defineEmits<{ pick: [id: string]; house: [slug: string]; lobby: []; wifi: []; move: []; ask: []; leaders: []; again: [id: string] }>();
 // The sheet for choosing what is kept for playing offline is the React app's (offline/OfflineGames.tsx): it listens for this.
 const offlineGames = () => dispatchEvent(new CustomEvent("parlor:offline-games"));
 // The page about how the parlor is made: one set of Zubra components, checked in every framework
@@ -296,11 +300,13 @@ async function toShelf(id: string) {
     <section v-if="!firstVisit && recent.length" class="starters recent" aria-label="Jump back in">
       <h2>Jump back in</h2>
       <ul>
-        <li v-for="(g, i) in recent" :key="g.id">
+        <li v-for="(g, i) in recent" :key="g.id" :class="{ 'has-again': i === 0 && quick?.includes(g.id) }">
           <button type="button" class="starter" @click="pick(g.id)">
             <span class="starter-emoji" aria-hidden="true">{{ g.emoji }}</span>
             <span class="starter-text"><strong>{{ g.name }}</strong><span>{{ i === 0 ? "Played last" : g.blurb }}</span></span>
           </button>
+          <!-- The game played last, again at once: the same rules, no setup page. -->
+          <button v-if="i === 0 && quick?.includes(g.id)" type="button" class="primary again" :aria-label="`Play ${g.name} again, with the same rules`" @click="emit('again', g.id)">▶ Play again</button>
         </li>
       </ul>
     </section>
@@ -341,6 +347,7 @@ async function toShelf(id: string) {
       <span aria-hidden="true">🪑</span>
       <span>No open tables right now. Pick a game and choose “Find players” to start one.</span>
       <button type="button" class="tool-link" @click="emit('lobby')">See the lobby</button>
+      <button v-if="canLeaders" type="button" class="tool-link" @click="emit('leaders')">🏆 Leaderboard</button>
     </p>
 
     <section class="games" aria-label="Games">
@@ -523,6 +530,7 @@ async function toShelf(id: string) {
 
     <p class="fine">Pick a game to practice against the computer, start a family table, find players, or take on a challenger.</p>
     <p class="fine links">
+      <button v-if="canLeaders" type="button" class="design" @click="emit('leaders')">🏆 The parlor's leaderboard: everyone, every game</button>
       <a class="design" href="watch/">👀 Watch a game</a>
       <a class="design" href="designer/">🎨 Design your own deck of cards</a>
       <a v-if="canList" class="design" href="games">📋 Every game on one page</a>
@@ -568,6 +576,9 @@ async function toShelf(id: string) {
   .starter-emoji { font-size: 1.4rem; width: 1.7rem; }
   .starter-text span { display: none; }
 }
+.has-again { display: flex; gap: 8px; align-items: stretch; }
+.has-again .starter { flex: 1; min-width: 0; }
+.has-again .again { flex: none; border-radius: 14px; padding: 0 14px; white-space: nowrap; }
 .starter { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; border-radius: 14px; border: 1px solid rgba(232, 196, 106, 0.45); background: rgba(10, 30, 20, 0.45); color: var(--cream, #fbf6ec); cursor: pointer; transition: transform 0.15s, border-color 0.15s; }
 .starter:hover, .starter:focus-visible { border-color: var(--gold, #e8c46a); transform: translateY(-1px); }
 .starter-emoji { font-size: 1.8rem; line-height: 1; width: 2.2rem; text-align: center; flex: none; }

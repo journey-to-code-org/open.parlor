@@ -11,6 +11,7 @@ import { lobby, whoIsThere, type OpenTable } from "../lobbyApi";
 import { houses } from "../housesApi";
 import { loadMyHouses, loadName, type GameId } from "../storage";
 import GameChooser from "./GameChooser.vue";
+import { LeaderNews } from "./LeaderNews";
 
 const card = (rank: number, suit: string) => ({ kind: "pip" as const, rank, suit });
 
@@ -303,11 +304,11 @@ const SEATS: Record<string, { seats: [number, number]; teams: boolean }> = {
 /** An open table as the front page shows it: one line. */
 const brief = (t: OpenTable) => ({ id: t.id, game: t.game, who: whoIsThere(t), free: t.free });
 
-export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove }: { last: GameId | null; onPick: (game: GameId | SoloGameId) => void; onOpenHouse: (slug: string) => void; onLobby: () => void; /** Join a table someone is hosting on this wifi. */ onWifi: () => void; /** Be the same player on another device. */ onMove: () => void }) {
+export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders, onAgain }: { last: GameId | null; onPick: (game: GameId | SoloGameId) => void; onOpenHouse: (slug: string) => void; onLobby: () => void; /** Join a table someone is hosting on this wifi. */ onWifi: () => void; /** Be the same player on another device. */ onMove: () => void; /** The parlor's leaderboard. */ onLeaders: () => void; /** A game again at once, with the rules it was played with last (no setup page). */ onAgain: (game: GameId | SoloGameId) => void }) {
   const el = useRef<HTMLDivElement>(null);
   const [catalogue, setCatalogue] = useState(0);
-  const handlers = useRef({ onPick, onOpenHouse, onLobby, onWifi, onMove });
-  handlers.current = { onPick, onOpenHouse, onLobby, onWifi, onMove };
+  const handlers = useRef({ onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders, onAgain });
+  handlers.current = { onPick, onOpenHouse, onLobby, onWifi, onMove, onLeaders, onAgain };
 
   useEffect(() => {
     // The games the parlor's host offers, in their order (every game, where there's no server).
@@ -328,6 +329,12 @@ export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove }: { l
       onLobby: () => handlers.current.onLobby(),
       onWifi: () => handlers.current.onWifi(),
       onMove: () => handlers.current.onMove(),
+      onLeaders: () => handlers.current.onLeaders(),
+      onAgain: (id: string) => handlers.current.onAgain(id as GameId | SoloGameId),
+      // Started straight from the front page: an arcade game or a card game of the kit, practised.
+      quick: [...ARCADE_GAMES.map((g) => g.id), ...KIT_GAMES.map((g) => g.id)] as string[],
+      // The parlor's leaderboard, where the server keeps one (standings.ts).
+      canLeaders: false,
       // "Ask for a game" in the footer, where the parlor takes requests.
       canAsk: false,
       onAsk: openGameRequest,
@@ -340,6 +347,9 @@ export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove }: { l
       news: [] as { title: string; url: string; merged: string }[],
     });
     void bugs.enabled().then((yes) => (props.canAsk = yes));
+    void fetch("leaders")
+      .then((reply) => (props.canLeaders = reply.ok && (reply.headers.get("content-type") ?? "").includes("json")))
+      .catch(() => {});
     void fetch("games", { method: "HEAD" })
       .then((reply) => (props.canList = reply.ok && (reply.headers.get("x-parlor-page") ?? "") === "games"))
       .catch(() => {});
@@ -382,5 +392,10 @@ export function Home({ last, onPick, onOpenHouse, onLobby, onWifi, onMove }: { l
     void refreshCatalogue().then((changed) => changed && setCatalogue((n) => n + 1));
   }, []);
 
-  return <main className="home" ref={el} />;
+  return (
+    <>
+      <LeaderNews onGame={(g) => handlers.current.onPick(g as GameId | SoloGameId)} onBoard={() => handlers.current.onLeaders()} />
+      <main className="home" ref={el} />
+    </>
+  );
 }

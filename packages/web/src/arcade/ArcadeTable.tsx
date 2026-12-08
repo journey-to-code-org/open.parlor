@@ -8,11 +8,12 @@
 // with things to buy that are built nowhere (Chip Stack) says so too (`market`): its field is
 // shorter, a tap on it is a tap, and everything on offer is listed underneath.
 import { gridOf, onRoad } from "./tower/hexgrid";
-import { arcadeGame, points, recorder, shortly, type ArcadeBuild, type ArcadeGameId, type ArcadeMarket, type ArcadeView } from "@journey-to-code/games";
+import { arcadeGame, points, recorder, shortly, type ArcadeBuild, type ArcadeGameId, type ArcadeLog, type ArcadeMarket, type ArcadeView } from "@journey-to-code/games";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { loadFeedbackSettings, saveFeedbackSettings } from "../feedback/sounds";
-import { loadArcadeBest, loadArcadeHouse, loadAutofire, saveArcadeBest, type ArcadeRules } from "../storage";
-import { boardOf, sendRun, type HouseRun } from "./scores";
+import { loadArcadeBest, loadArcadeHouse, loadAutofire, loadName, saveArcadeBest, saveName, type ArcadeRules } from "../storage";
+import { boardOf, OFF_THE_BOARD, sendRun, sendToLeaders, type HouseRun } from "./scores";
+import { leadersHere, raceUrl, sendOn } from "../leaders";
 import { wants3d } from "../display";
 import { controlsFor } from "./controls";
 import { createPredictor, type Frame } from "./predict";
@@ -20,7 +21,13 @@ import { mountArcadeSheets, type SheetsProps } from "../solid/arcade/Sheets";
 import { LiveSolidIsland } from "../wifi/island";
 import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
-import { createArcadeScreen, type ArcadePointer } from "./screen";
+import { createArcadeScreen, toneOf, type ArcadePointer } from "./screen";
+import { ShopIcon } from "./tower/ShopIcon";
+import { RunCounter, tallyLines } from "./tower/looks";
+import { bestKey, bestLine, bestWave, reachWave, settleFeats } from "./tower/feats";
+import { coachDone, coachNow, saveCoach } from "./tower/coach";
+import { dropUnfinished, keepIfBest, keepUnfinished, recordDaily } from "./tower/runs";
+import { shareCard } from "./tower/sharecard";
 import { lookMotion } from "./bulwark-look";
 import { arcadeAudio, notes, sample, setArcadeSound, wakeArcadeSound } from "./sounds";
 import { createTowerSfx, setTowerVolume, towerVolume } from "./tower/sfx";
@@ -93,6 +100,10 @@ interface Props {
   rival?: { name: string; score: number };
   /** Nobody flies: the computer does, as well as it can, and you watch. Nothing is kept or posted. */
   watch?: boolean;
+  /** A run kept on this device, watched again exactly as it was played (with `watch`): every command in it, tick by tick. */
+  replay?: { log: ArcadeLog<unknown> };
+  /** A run left part-way (Tower of Ryan): played up to where it was, at once, then carried on from there. */
+  resume?: { log: ArcadeLog<unknown> };
   /** Played live at a table on the server, instead of here. */
   live?: LiveDriver;
   /** Flown live at a table on the server. */
@@ -102,6 +113,9 @@ interface Props {
 }
 
 /** What the corners show. The score is written straight to the page, as it changes most ticks. */
+/** Tower of Ryan's named fields, for the share card (the game's own names, from games 0.1.53). */
+const MAP_NAMES: Record<string, string> = { valley: "Long Valley", caves: "Three Caves", shortcut: "The Short Cut", tangle: "The Tangle" };
+
 /** How long something picked to place stays picked with nothing placed. */
 const BUILD_IDLE_MS = 12_000;
 
@@ -119,6 +133,8 @@ interface Ending {
   stage: string;
   time: string;
   scores: number[];
+  /** Tower of Ryan: the best wave, the feats this run did, and the one it came closest to. */
+  notes?: string[];
 }
 /** What the house made of the run: still on its way, kept or not, or never got there. */
 type Posted = { state: "sending" } | { state: "failed" } | { state: "done"; kept: boolean; best: number; place: number; top: HouseRun[] };
@@ -150,7 +166,10 @@ const clock = (ticks: number, rate: number) => `${Math.floor(ticks / rate / 60)}
 const SEND_EVERY_MS = 350;
 const SEND_AT_MOST = 24;
 
-export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, watch, live: table, stream, onLeave }: Props) {
+/** 1st, 2nd, 3rd, 4th… */
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+
+export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, watch, replay, resume, live: table, stream, onLeave }: Props) {
   // At a table on the server, either way: the game is everyone's, so no pause, no second go, no score of one's own.
   const shared = !!table || !!stream;
   const game = arcadeGame(id)!;
@@ -171,11 +190,35 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [run, setRun] = useState(0);
   const [paused, setPaused] = useState(false);
   const [ending, setEnding] = useState<Ending | null>(null);
+  // This run's place on the parlor's leaderboard, to send a friend to race (leaders.ts), and how the sending went.
+  const [race, setRace] = useState<{ id: string; kept: boolean } | null>(null);
+  // A finished run waiting for a name to go on the leaderboard under.
+  const [askName, setAskName] = useState(false);
+  const awaitingName = useRef<((name: string) => void) | null>(null);
+  const [challenged, setChallenged] = useState<string | undefined>(undefined);
+  /** Tower of Ryan's run, counted as it goes, for the end card; the best wave before it, and whether it's been beaten yet. */
+  const runCounter = useRef(new RunCounter());
+  const bestBefore = useRef({ key: "", wave: 0, beaten: false });
+  /** A moment worth a word over the field (a new best wave), and until when. */
+  const [toast, setToast] = useState<string | null>(null);
   const [house] = useState(() => (shared ? null : loadArcadeHouse()));
   const [posted, setPosted] = useState<Posted | null>(null);
   const [hud, setHud] = useState<Hud>({ stage: "", lives: 0, stats: [], build: null, market: null });
   // Building: what is picked in the shop, and which square is picked out on the field.
   const [pick, setPick] = useState<string | null>(null);
+  // Tower of Ryan played at twice the speed (never at a table; never while a boss is on the field).
+  const [fast, setFast] = useState(false);
+  const fastRef = useRef(false);
+  fastRef.current = fast;
+  // The keys, shown with "?".
+  const [keysShown, setKeysShown] = useState(false);
+  // On a touchscreen, where a tower would go and what it'd reach, before it's built: a second tap on the same hex builds it.
+  const [aimed, setAimed] = useState<[number, number] | null>(null);
+  const aimedRef = useRef<[number, number] | null>(null);
+  aimedRef.current = aimed;
+  useEffect(() => setAimed(null), [pick]);
+  /** A mouse (and so, most likely, a keyboard): the keys are offered. */
+  const keyboard = typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches;
   /** One more each time something is placed, so the time to place the next starts again. */
   const [placed, setPlaced] = useState(0);
   /** Tower of Ryan's sounds for the buttons round the field: made as they play, like its others. */
@@ -200,7 +243,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       void loadStormMode().then(() => playingStormRules(rules));
     }
     // Play again: a new game from a new seed, unless a housemate's run is being taken on, which is always the same game.
-    const playing = run === 0 || rival ? seed : Math.floor(Math.random() * 2 ** 31);
+    // A kept run watched again plays its own seed every time.
+    const playing = run === 0 || rival || replay ? seed : Math.floor(Math.random() * 2 ** 31);
     let state = table ? structuredClone(table.view().arcade) : game.newGame(normal, seats, playing);
     const mySeat = table?.seat ?? stream?.seat ?? 0;
     // Flown at a table: the server's game as this page plays it (predict.ts), and the socket it comes over.
@@ -315,14 +359,44 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       : null;
     // The run is written down as it is played, for the house to play back.
     const rec = recorder(game, seats);
+    // A run left part-way: played up to where it was before the first frame (and written down again as it goes).
+    const resuming = run === 0 && resume && !table && !stream ? resume.log : null;
+    if (resuming) {
+      const held: unknown[] = Array.from({ length: seats }, () => game.idle);
+      let at = 0;
+      for (let tick = 0; tick < resuming.ticks && !game.view(state).over; tick++) {
+        while (at < resuming.changes.length && resuming.changes[at]![0] <= tick) {
+          const [, seat, input] = resuming.changes[at++]!;
+          if (seat >= 0 && seat < seats) held[seat] = input;
+        }
+        game.step(state, rec.tick([...held]));
+      }
+    }
+    // Tower of Ryan's run as it goes, kept now and then, to pick up again if the page is closed.
+    const keepsGoing = id === "bulwark" && !table && !stream && !watch && !replay;
+    let keptAt = 0;
+    const keepNow = () => {
+      if (!keepsGoing || over) return;
+      const wave = Number(/Wave (\d+)/.exec(game.view(state).stage ?? "")?.[1] ?? 0);
+      if (wave >= 1) keepUnfinished({ rules: normal, seats, seed: playing, log: rec.log, wave, at: Date.now() });
+    };
     let live = true;
     setPosted(null);
+    setRace(null);
+    setAskName(false);
+    awaitingName.current = null;
+    setChallenged(undefined);
     // Words that name a seat ({0}, as Tower of Ryan's raids and the traitor's reveal do) are written with names.
     const seatNames = (table ?? stream)?.names ?? Array.from({ length: seats }, (_, i) => (i === 0 ? "You" : `Computer ${i}`));
     const screen = createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
     screen.resize();
     gl.current?.reset();
     controls.clear();
+    runCounter.current.clear();
+    if (id === "bulwark") {
+      const key = bestKey(rules as never);
+      bestBefore.current = { key, wave: bestWave(key), beaten: false };
+    }
     setEnding(null);
     setPaused(false);
     setChosen(null);
@@ -351,32 +425,108 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         sinceOrder++;
         game.step(state, held());
       }
-      const heard = game.view(state).events;
+      const seen = game.view(state);
+      const heard = seen.events;
+      if (id === "bulwark") runCounter.current.see(seen.things, heard, Number(/Wave (\d+)/.exec(seen.stage ?? "")?.[1] ?? 0));
       screen.hear(heard, false, 0);
       screen.settle();
       gl.current?.hear(heard);
       gl.current?.settle();
     }
 
+    // A kept run watched again: its commands, as they were given.
+    const replayHeld: unknown[] = Array.from({ length: seats }, () => game.idle);
+    let replayAt = 0;
+    let replayTick = 0;
     function tick() {
       if (table) return liveTick();
-      const inputs: unknown[] = [watch ? game.bot(state, 0, ACE) : controls.read()];
-      for (let seat = 1; seat < seats; seat++) inputs.push(game.bot(state, seat, WINGMAN));
+      let inputs: unknown[];
+      if (replay) {
+        const changes = replay.log.changes;
+        while (replayAt < changes.length && changes[replayAt]![0] <= replayTick) {
+          const [, seat, input] = changes[replayAt++]!;
+          if (seat >= 0 && seat < seats) replayHeld[seat] = input;
+        }
+        replayTick++;
+        inputs = [...replayHeld];
+      } else {
+        inputs = [watch ? game.bot(state, 0, ACE) : controls.read()];
+        for (let seat = 1; seat < seats; seat++) inputs.push(game.bot(state, seat, WINGMAN));
+      }
       game.step(state, rec.tick(inputs));
+      if (keepsGoing && rec.log.ticks - keptAt >= game.rate * 5) {
+        keptAt = rec.log.ticks;
+        keepNow();
+      }
       const view = game.view(state);
+      if (id === "bulwark") {
+        const wave = Number(/Wave (\d+)/.exec(view.stage ?? "")?.[1] ?? 0);
+        runCounter.current.see(view.things, view.events, wave);
+        // A new best wave: kept as it's reached, and said once a run, over the field.
+        if (!watch && view.events.some((e) => e.kind === "wave") && reachWave(bestBefore.current.key, wave) && bestBefore.current.wave > 0 && !bestBefore.current.beaten) {
+          bestBefore.current.beaten = true;
+          setToast(`New best wave! ${wave}`);
+          notes([659, 784, 1046]);
+        }
+      }
       screen.hear(view.events, false, 0);
       screen.settle();
       gl.current?.hear(view.events);
       gl.current?.settle();
       if (view.over) {
         over = true;
+        if (keepsGoing) dropUnfinished();
         const sum = game.summary(state);
         // A game that was only watched is nobody's run: it is not anyone's best, and it is posted nowhere.
         const isBest = !watch && saveArcadeBest(id, rules, seats, sum.score);
         const now = loadArcadeBest(id, rules, seats);
         setBest(now);
-        setEnding({ score: sum.score, best: now, isBest, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores });
+        // Tower of Ryan: how this run stands against the best wave, the feats it did, and what's next.
+        let towerNotes: string[] | undefined;
+        if (id === "bulwark" && !watch) {
+          const wave = Number(/Wave (\d+)/.exec(view.stage ?? "")?.[1] ?? 0);
+          const tally = runCounter.current.tally(wave, view.build?.built ?? []);
+          const feats = settleFeats(tally, rules as never);
+          // Kept to be watched again, if it's the best yet here; the daily run's day remembered.
+          const kept = keepIfBest(bestBefore.current.key, { rules: normal, seats, seed: playing, log: rec.log, wave, score: sum.score, at: Date.now() });
+          const day = (rules as { id?: string; day?: string }).id === "daily" ? (rules as { day?: string }).day : undefined;
+          if (day) recordDaily(day, wave);
+          towerNotes = [
+            bestLine(wave, bestBefore.current.wave),
+            ...feats.earned.map((f) => `New feat: ${f.label}. ${f.hint}`),
+            feats.next ? `Next feat: ${feats.next.feat.label} (${Math.round(feats.next.near * 100)}% there). ${feats.next.feat.hint}` : null,
+            `Feats: ${feats.done} of ${feats.of}.`,
+            kept ? "Kept as your best run here: watch it again from the setup page." : null,
+          ].filter((x): x is string => !!x);
+        }
+        setEnding({ score: sum.score, best: now, isBest, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores, ...(towerNotes ? { notes: towerNotes } : {}) });
         if (isBest && sum.score > 0) notes([523, 659, 784, 1046, 1318]);
+        // Every run played here (not watched, not a shared table's) goes to the parlor's leaderboard,
+        // checked there by playing it again; its place there is added to the end card.
+        const toLeaders = (name: string) =>
+          void sendToLeaders({ game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score, name }).then((got) => {
+            if (!live || !got) return;
+            if (got.id) setRace({ id: got.id, kept: got.kept });
+            if (!got.kept || got.place < 0 || got.place >= 10) return;
+            const line = got.place === 0 ? "🏆 Top of the parlor's leaderboard for these rules!" : `🏆 ${ordinal(got.place + 1)} on the parlor's leaderboard for these rules.`;
+            setEnding((e) => (e ? { ...e, notes: [...(e.notes ?? []), line] } : e));
+          });
+        const name = loadName().trim();
+        if (!watch && !table && !stream && sum.score > 0 && !OFF_THE_BOARD.has(id)) {
+          if (name) toLeaders(name);
+          // No name yet: the end card asks for one (where this parlor keeps a leaderboard), and the run waits for it.
+          else
+            void leadersHere().then((here) => {
+              if (!here || !live) return;
+              awaitingName.current = (given) => {
+                saveName(given);
+                awaitingName.current = null;
+                setAskName(false);
+                toLeaders(given);
+              };
+              setAskName(true);
+            });
+        }
         if (house && !watch) {
           setPosted({ state: "sending" });
           const board = boardOf(id, rules, seats);
@@ -403,7 +553,10 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           frame++;
         }
       } else if ((table || !pausedRef.current) && !over) {
-        owed += dt;
+        // A big moment slows a game played here for a beat (never one played together, which keeps time).
+        // Twice as fast when asked (not at a table, and not while a boss or a nemesis is on the field).
+        const speed = !table && fastRef.current && !(wildBuild(game.view(state).build) as { boss?: unknown } | undefined)?.boss ? 2 : 1;
+        owed += dt * (table ? 1 : (screen.pace?.() ?? 1)) * speed;
         // Catch up a few ticks at most: after a long stall the game carries on from where it was.
         let steps = 0;
         while (owed >= stepMs && steps++ < 5 && !over) {
@@ -466,7 +619,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (bankEl.current && market) bankEl.current.textContent = shortly(market.bank);
       if (me) {
         const building = build
-          ? `|${build.bank}|${build.lives}|${build.next ? `${build.next.wave}:${Math.ceil(build.next.inTicks / game.rate)}:${build.next.bonus}:${build.next.weather?.key ?? ""}` : ""}|${build.built.map((b) => `${b.id}:${b.level}:${b.upgrade}:${b.sell}`).join(",")}|${build.banks?.join(",") ?? ""}|${build.livesBy?.join(",") ?? ""}|${build.offer?.map((o) => o.key).join(",") ?? ""}|${build.weather?.key ?? ""}|${build.mutators?.length ?? 0}|${build.raid ?? ""}|${build.shop.map((i) => i.cost).join(",")}|${build.powers?.map((p) => `${p.cost}:${Math.ceil((p.wait[mySeat] ?? 0) / game.rate)}`).join(",") ?? ""}|${build.contract ? `${build.contract.key}:${build.contract.broken}:${Math.ceil((build.contract.inTicks ?? 0) / game.rate)}` : ""}`
+          ? `|${build.bank}|${build.lives}|${build.next ? `${build.next.wave}:${Math.ceil(build.next.inTicks / game.rate)}:${build.next.bonus}:${build.next.weather?.key ?? ""}` : ""}|${build.built.map((b) => `${b.id}:${b.level}:${b.upgrade}:${b.sell}`).join(",")}|${build.banks?.join(",") ?? ""}|${build.livesBy?.join(",") ?? ""}|${build.offer?.map((o) => o.key).join(",") ?? ""}|${build.weather?.key ?? ""}|${build.mutators?.length ?? 0}|${build.raid ?? ""}|${build.shop.map((i) => i.cost).join(",")}|${build.powers?.map((p) => `${p.cost}:${Math.ceil((p.wait[mySeat] ?? 0) / game.rate)}`).join(",") ?? ""}|${build.contract ? `${build.contract.key}:${build.contract.broken}:${Math.ceil((build.contract.inTicks ?? 0) / game.rate)}` : ""}|${build.streak ?? 0}`
           : "";
         // The bank is written straight to the page; the list is drawn again only when what it says changes.
         const selling = market ? `|${market.perSecond}|${market.perTap}|${market.items.map((i) => `${i.key}:${i.cost}:${i.owned ?? ""}:${i.can ? 1 : 0}:${i.label}`).join(",")}|${market.badges.map((b) => b.label).join(",")}` : "";
@@ -496,6 +649,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (down) wake();
       if (down && !e.repeat && over && key === "enter" && !shared) return setRun((n) => n + 1);
       const build = wildBuild(game.view(state).build);
+      if (build && down && !e.repeat) {
+        // ?: the keys, shown; F: faster (alone, not at a table).
+        if (key === "?") return setKeysShown((shown) => !shown);
+        if (key === "f" && !table && !over) return setFast((f) => !f);
+      }
       if (build && down && !e.repeat && !over) {
         // Building by keyboard: a number picks from the shop, U and S are for the tower picked out, Space sends the wave.
         const { chosen: at, pick: picked } = pointing.current;
@@ -521,6 +679,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           return setChosen(null);
         }
         if (key === " ") return controls.order?.("send");
+        // Z: what was just built, back for all it cost (while the game allows it).
+        if (key === "z" && (build as { undo?: unknown[] }).undo?.[mySeat]) {
+          setChosen(null);
+          return controls.order?.("undo");
+        }
         // M: a meteor, aimed with the next tap; B: a blizzard, now.
         if (key === "m" && build.powers?.some((p) => p.key === "meteor")) {
           setChosen(null);
@@ -535,7 +698,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       controls.clear();
       pause();
     };
-    const onHide = () => document.hidden && pause();
+    const onHide = () => {
+      if (!document.hidden) return;
+      keepNow();
+      pause();
+    };
     const onResize = () => screen.resize();
     const scale = () => game.view(state).field.width / Math.max(1, el.getBoundingClientRect().width);
     /** The cell of the grid (a square, or Tower of Ryan's hexes) under a pointer, if the game has a grid and the pointer is on it. */
@@ -579,6 +746,16 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         else {
           setChosen(null);
           // The game says why not, if not: the road, something there already, not enough gold.
+          // A finger has no hover: the first tap shows where a tower would go and what it'd reach, a second on the same hex builds it.
+          const item = picked ? build.shop.find((i) => i.key === picked) : undefined;
+          if (picked && e.pointerType !== "mouse" && item && item.range > 0 && item.key !== "ryan" && !item.locked) {
+            const was = aimedRef.current;
+            if (!was || was[0] !== cell[0] || was[1] !== cell[1]) {
+              setAimed(cell);
+              return;
+            }
+          }
+          setAimed(null);
           if (picked) {
             controls.order?.("build", cell[0], cell[1], picked);
             // Still placing: the twelve seconds to place the next start again.
@@ -613,6 +790,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     if (el.parentElement) watcher?.observe(el.parentElement);
     wake();
     return () => {
+      // Left part-way: kept as it stands, to carry on from the setup page.
+      keepNow();
       live = false;
       if (id === "skyfire") stormMusic(null);
       if (post) clearInterval(post);
@@ -681,8 +860,42 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const myBank = build ? (build.banks?.[meSeat] ?? build.bank) : 0;
   const myLives = build ? (build.livesBy?.[meSeat] ?? build.lives) : 0;
   const secret = build?.secrets?.find((x) => x.seat === meSeat);
+  // Tower of Ryan's guided first run: the tip for now, if any (seen through tips are remembered).
+  const coachSeen = useRef(coachDone());
+  const waveNow = Number(/Wave (\d+)/.exec(hud?.stage ?? "")?.[1] ?? 0);
+  const coach =
+    id === "bulwark" && build && !watch && !shared && !ending
+      ? coachNow(
+          {
+            wave: waveNow,
+            built: build.built.map((b) => ({ key: b.key, level: b.level })),
+            bossNext: !!build.next && build.next.wave % 10 === 0,
+            powers: !!build.powers?.length,
+            roadKinds: build.shop.some((i) => i.road && !i.locked),
+          },
+          coachSeen.current,
+        )
+      : null;
+  const coachFinished = coach?.finished.join(",") ?? "";
+  useEffect(() => {
+    const seen = coachSeen.current;
+    if (!coachFinished || seen === "skip") return;
+    for (const id of coachFinished.split(",")) seen.add(id);
+    saveCoach(seen);
+  }, [coachFinished]);
+  // A boss next: said once as the wave before it starts.
+  const bossWave = build?.next && build.next.wave % 10 === 0 ? build.next.wave : 0;
+  useEffect(() => {
+    if (bossWave && id === "bulwark" && !ending) setToast(`Boss next: wave ${bossWave}`);
+  }, [bossWave]);
   const pickedItem = build && pick ? (build.shop.find((i) => i.key === pick) ?? build.powers?.find((p) => `power:${p.key}` === pick)) : undefined;
   const nameOf = (seat: number) => (table ?? stream)?.names[seat] ?? (seat === 0 ? "You" : `Computer ${seat}`);
+  // A word over the field fades after a couple of seconds.
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(timer);
+  }, [toast]);
   // The first thing in the shop is picked to begin with, so the first tap on the field builds.
   useEffect(() => {
     if (build && pick === null && !chosen) setPick(build.shop[0]?.key ?? null);
@@ -729,8 +942,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     controls: game.controls.map(says),
     ending: ending && {
       final: points(ending.score),
-      best: watch ? `The computer flew that one. Your best: ${points(ending.best)}` : shared ? "Everyone at the table, together." : ending.isBest ? "A new best on this device." : `Your best: ${points(ending.best)}`,
-      rival: rival
+      best: replay ? `${rival ? `${rival.name}'s run` : "Your run"}, played again move for move. Your best: ${points(ending.best)}` : watch ? `The computer flew that one. Your best: ${points(ending.best)}` : shared ? "Everyone at the table, together." : ending.isBest ? "A new best on this device." : `Your best: ${points(ending.best)}`,
+      rival: rival && !replay
         ? ending.score > rival.score
           ? `You beat ${rival.name} (${points(rival.score)}) at the very same game.`
           : ending.score === rival.score
@@ -740,6 +953,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       market: !!market,
       stage: market ? null : ending.stage,
       time: ending.time,
+      // Tower of Ryan's run, told: waves held, its best tower, what it brought down.
+      notes: ending.notes ?? [],
+      tally: id === "bulwark" && build ? tallyLines(runCounter.current.tally(Number(/Wave (\d+)/.exec(ending.stage ?? "")?.[1] ?? 0), build.built)) : [],
       pairs:
         ending.scores.length > 1
           ? ending.scores.map((n, seat) => ({
@@ -761,6 +977,34 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     },
     shared,
     again: watch ? "Watch another" : rival ? "Try that game again" : "Play again",
+    ...(askName ? { onName: (name: string) => awaitingName.current?.(name) } : {}),
+    // A friend sent the very same game, to beat: the run kept on the leaderboard (this one, or a better one here).
+    ...(race && ending && !watch && !shared
+      ? {
+          challenged,
+          onChallenge: () => {
+            // The link races the run kept: this one, or a better one of theirs with these rules.
+            const text = race.kept ? `I scored ${points(ending.score)} at ${game.name}. Same game, same luck: can you beat it?` : `Can you beat my best at ${game.name}? Same game, same luck.`;
+            void sendOn({ title: `Beat me at ${game.name}`, text, url: raceUrl(id, race.id) }).then((how) => how === "copied" && setChallenged("Link copied: send it on"));
+          },
+        }
+      : {}),
+    // Tower of Ryan's run as a picture, to send on.
+    ...(id === "bulwark" && ending && !watch
+      ? {
+          onShare: () => {
+            const wave = Number(/Wave (\d+)/.exec(ending.stage ?? "")?.[1] ?? 0);
+            const map = (rules as { map?: string }).map;
+            void shareCard({
+              title: game.name,
+              wave,
+              score: `${points(ending.score)} points`,
+              lines: build ? tallyLines(runCounter.current.tally(wave, build.built)).slice(1) : [],
+              rules: `${(rules as { name?: string }).name ?? ""}${map ? ` · ${MAP_NAMES[map] ?? map}` : ""}`,
+            });
+          },
+        }
+      : {}),
     onCarryOn: () => setPaused(false),
     onLeave,
     onAgain: () => setRun((n) => n + 1),
@@ -788,6 +1032,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         <div className={`arcade-stage ${market ? "short" : ""}`}>
           <canvas ref={glCanvas} className="arcade-gl" aria-hidden />
           <canvas ref={canvas} tabIndex={0} aria-label={`${game.name}: the field`} />
+          {toast && (
+            <div className="arcade-toast" role="status">
+              {toast}
+            </div>
+          )}
           {/* The pause and game-over sheets are a Solid island (solid/arcade/Sheets.tsx). */}
           <LiveSolidIsland mount={mountArcadeSheets} props={sheets} />
         </div>
@@ -880,6 +1129,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
               build.shop.map((item, i) => (
                 // A thing not in this game stays in the shop, locked, so players know it's there to be had (tapping it says where).
                 <button key={item.key} type="button" className="arcade-btn item" data-tone={item.tone} data-locked={item.locked ? "" : undefined} aria-pressed={pick === item.key} aria-disabled={item.locked ? true : undefined} disabled={!item.locked && item.cost > myBank} title={`${item.locked ? `${item.locked}. ` : ""}${item.hint} (key ${i + 1})`} onClick={() => (setPick(item.key), uiSound?.play("ui"))}>
+                  <ShopIcon kind={item.key} colour={toneOf(item.tone)} />
                   <b>{item.label}</b>
                   <small>{item.locked ? "🔒" : item.key === "ryan" ? "Send" : item.cost}</small>
                 </button>
@@ -906,13 +1156,123 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                       setPick(aiming ? null : `power:${p.key}`);
                     }}
                   >
+                    <ShopIcon kind={p.key} colour={toneOf(p.tone)} />
                     <b>{aiming ? "Tap a hex" : p.label}</b>
                     <small>{wait > 0 ? `${wait}s` : p.cost}</small>
                   </button>
                 );
               })}
+            {/* Undo, faster, the keys: in the shop's row, which wraps, so a phone's rail keeps its sound controls on the screen. */}
+            {/* What was just built, back for all it cost (Z), while the game allows it. */}
+            {!standing &&
+              (() => {
+              const undo = (build as { undo?: ({ label: string; back: number } | null)[] }).undo?.[meSeat];
+              return undo && !ending ? (
+                <button
+                  type="button"
+                  className="arcade-btn undo"
+                  title="Take back what you just built, for everything it cost. Until it hits something, or the next wave starts (Z)"
+                  onClick={() => {
+                    setChosen(null);
+                    controls.order?.("undo");
+                  }}
+                >
+                  <b>↶ Undo</b>
+                  <small>
+                    {undo.label} · +{undo.back}
+                  </small>
+                </button>
+              ) : null;
+            })()}
+            {/* Faster (F): alone only; a boss or a nemesis on the field is always played at full attention. */}
+            {!standing && !shared && !watch && !ending && (
+              <button type="button" className="arcade-btn speed" aria-pressed={fast} title="Twice as fast. Back to normal while a boss is on the field (F)" onClick={() => setFast((f) => !f)}>
+                <b>{fast ? "⏩ 2×" : "▶ 1×"}</b>
+                <small>{fast && (build as { boss?: unknown }).boss ? "Boss: 1×" : "Speed"}</small>
+              </button>
+            )}
+            {!standing && keyboard && !ending && (
+              <button type="button" className="arcade-btn keys" aria-pressed={keysShown} title="The keys (?)" onClick={() => setKeysShown((s) => !s)}>
+                <b>⌨</b>
+                <small>Keys</small>
+              </button>
+            )}
           </div>
         )}
+        {/* On a touchscreen: a tower shown where it would go, waiting for a second tap. */}
+        {aimed && pick && build && !ending && (
+          <p className="arcade-tip" role="note">
+            <b>👆 Tap again</b> on the same hex to build it there, or tap another hex to look there instead.
+          </p>
+        )}
+        {/* The keys (?), for anyone at a keyboard. */}
+        {keysShown && build && (
+          <div className="arcade-keys" role="note" aria-label="Keys">
+            <b>Keys</b>
+            <ul>
+              <li>
+                <kbd>1</kbd>–<kbd>{Math.min(9, build.shop.length)}</kbd> pick from the shop
+              </li>
+              <li>
+                <kbd>U</kbd> upgrade · <kbd>S</kbd> sell the tower picked out
+              </li>
+              <li>
+                <kbd>Z</kbd> take back what you just built
+              </li>
+              <li>
+                <kbd>Space</kbd> send the next wave
+              </li>
+              {build.powers?.length ? (
+                <li>
+                  <kbd>M</kbd> meteor · <kbd>B</kbd> blizzard
+                </li>
+              ) : null}
+              {build.raid !== undefined && (
+                <li>
+                  <kbd>R</kbd> raid
+                </li>
+              )}
+              {!shared && (
+                <li>
+                  <kbd>F</kbd> faster · <kbd>P</kbd> or <kbd>Esc</kbd> pause
+                </li>
+              )}
+              <li>
+                <kbd>?</kbd> hide this
+              </li>
+            </ul>
+          </div>
+        )}
+        {/* The guided first run: one tip at a time, until it's done (or skipped). */}
+        {coach?.tip && (
+          <p className="arcade-tip arcade-coach" role="note">
+            <b>💡 Tip</b> {coach.tip.text}{" "}
+            <button
+              type="button"
+              className="arcade-link"
+              onClick={() => {
+                coachSeen.current = "skip";
+                saveCoach("skip");
+                setToast(null);
+                uiSound?.play("ui");
+              }}
+            >
+              Skip tips
+            </button>
+          </p>
+        )}
+        {/* A boss with the next wave: warned of for the whole wave before. */}
+        {bossWave && !ending ? (
+          <p className="arcade-tip arcade-boss-line">
+            <b>⚠ Boss next: wave {bossWave}.</b> {build?.powers?.length ? "Keep gold back for a meteor (M), and drop it just ahead of the boss." : "Get your strongest towers along its road."}
+          </p>
+        ) : null}
+        {/* Wild's perfect streak: what's at stake on this wave. */}
+        {build?.streak && build.streak >= 2 && !ending ? (
+          <p className="arcade-tip arcade-streak-line">
+            <b>🔥 Perfect ×{build.streak}</b> Hold this wave with nothing through for +{4 * Math.min(10, build.streak + 1)} gold.
+          </p>
+        ) : null}
         {/* Wild's contract on this wave: a line of its own, so it never pushes the rail off a phone. */}
         {build?.contract && !ending && (
           <p className="arcade-tip arcade-contract-line" data-broken={build.contract.broken ? "" : undefined} title={build.contract.hint}>

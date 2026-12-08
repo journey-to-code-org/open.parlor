@@ -30,6 +30,17 @@ export async function fetchRuns(slug: string, game: ArcadeGameId): Promise<House
   }
 }
 
+/** A packed log (gzip, then base64) opened out again: a run kept on the leaderboard, to watch. */
+export async function unpack(logz: string): Promise<ArcadeLog<unknown> | null> {
+  try {
+    if (typeof DecompressionStream === "undefined") return null;
+    const bytes = Uint8Array.from(atob(logz), (c) => c.charCodeAt(0));
+    return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()) as ArcadeLog<unknown>;
+  } catch {
+    return null;
+  }
+}
+
 /** A log packed for sending (gzip, then base64), or null where the browser can't. A long run is megabytes written out, and the house only reads so much. */
 async function pack(log: ArcadeLog<unknown>): Promise<string | null> {
   try {
@@ -42,6 +53,26 @@ async function pack(log: ArcadeLog<unknown>): Promise<string | null> {
     return null;
   }
 }
+
+/** Send a finished run to the parlor's leaderboard (the server's standings.ts), under the name played by.
+ *  Its place on that game's board for these rules, from 0, when it's kept there; null otherwise. */
+export async function sendToLeaders(run: { game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; log: ArcadeLog<unknown>; score: number; name: string }): Promise<{ kept: boolean; place: number; id: string | null } | null> {
+  try {
+    const { log, ...rest } = run;
+    const logz = await pack(log);
+    const sending = logz ? { ...rest, logz } : run;
+    const response = await fetch("leaders/runs", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(sending) });
+    if (!response.ok) return null;
+    const body = await response.json();
+    return { kept: body.kept === true, place: typeof body.place === "number" ? body.place : -1, id: typeof body.id === "string" ? body.id : null };
+  } catch {
+    return null;
+  }
+}
+
+/** The games whose runs aren't sent to the leaderboard: Air Hockey has no score to rank, Zubra Quest
+ *  is kept on the device, and Delbie's Counter is played on a screen of its own that doesn't send runs. */
+export const OFF_THE_BOARD = new Set<string>(["airhockey", "zubraquest", "counter"]);
 
 /** Send a finished run in. Null when the house could not be reached or would not keep it. */
 export async function sendRun(slug: string, run: { game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; log: ArcadeLog<unknown>; score: number }): Promise<{ kept: boolean; best: number; runs: HouseRun[] } | null> {

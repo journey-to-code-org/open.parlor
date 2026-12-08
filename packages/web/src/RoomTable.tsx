@@ -10,6 +10,7 @@ import { TableDeckPicker } from "./TableDeck";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lobby } from "./lobbyApi";
 import { loadSavedName, saveName, saveTableSettings } from "./storage";
+import { Rematch } from "./Rematch";
 import { Table } from "./Table";
 import { useTable, type Move } from "./useTable";
 import type { PalaceMove, PalaceView } from "@journey-to-code/palace";
@@ -39,6 +40,11 @@ const gameOf = (doc: RoomDoc<Summary>): string => {
   const g = (doc as { info?: Info }).info?.game ?? doc.summary?.game;
   return g === "palace" || isKitGame(g) || isLiveArcade(g) ? g! : "spades";
 };
+/** Whether a table's game is over, by its summary (as the server's moderation tells). */
+const finishedSummary = (summary: unknown) => {
+  const s = summary as { phase?: string; over?: boolean } | null | undefined;
+  return s?.phase === "finished" || s?.over === true;
+};
 /** Seats by compass point in spades and other four-seat partnership games; numbered otherwise. */
 const seatLabel = (game: string, i: number) => (game === "spades" ? SEAT_LABELS[i]! : `Seat ${i + 1}`);
 
@@ -54,19 +60,19 @@ const HANDOVER_MS = 900;
 const WATCHING = "You're watching: the computer plays this seat.";
 
 /** A family table on the server: sit down, invite people, fill seats with bots, then play. */
-export function RoomTable({ id, onLeave }: { id: string; onLeave: () => void }) {
+export function RoomTable({ id, onLeave, onOpenTable }: { id: string; onLeave: () => void; /** Another table: the next game with the same people. */ onOpenTable?: (id: string) => void }) {
   // The table's chat (tableChat.tsx): opened before its feed is drawn, and followed whatever the table shows.
   const talk = useTableChat(id);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   return (
     <>
       <TableChatFeed id={id} onMessages={setMessages} />
-      <TableScreen id={id} onLeave={onLeave} messages={messages} say={talk.say} />
+      <TableScreen id={id} onLeave={onLeave} onOpenTable={onOpenTable} messages={messages} say={talk.say} />
     </>
   );
 }
 
-function TableScreen({ id, onLeave, messages, say }: { id: string; onLeave: () => void; messages: ChatMessage[]; say: (text: string) => Promise<string | null> }) {
+function TableScreen({ id, onLeave, onOpenTable, messages, say }: { id: string; onLeave: () => void; onOpenTable?: (id: string) => void; messages: ChatMessage[]; say: (text: string) => Promise<string | null> }) {
   const room: AnyRoom = useMemo(() => openRoom<unknown, unknown, Summary>(id), [id]);
   const [doc, setDoc] = useState<RoomDoc<Summary> | null>(null);
   const [mySeat, setMySeat] = useState<Seat | null>(null);
@@ -294,6 +300,8 @@ function TableScreen({ id, onLeave, messages, say }: { id: string; onLeave: () =
     <OnlineTable.Provider value={true}>
       <TablePlayers.Provider value={players}>
         <TableTime.Provider value={time}>{table}</TableTime.Provider>
+        {/* At the end: the next game, with the same people. */}
+        {onOpenTable && finishedSummary(doc.summary) && <Rematch id={id} seated={mySeat !== null} settings={(doc as { settings?: unknown }).settings} onOpen={onOpenTable} />}
         {doc.paused && (
           <p className="paused-banner" role="status" data-testid="paused">
             The host paused this game{doc.paused.reason ? `: ${doc.paused.reason}` : "."} Nobody can play until it is resumed.

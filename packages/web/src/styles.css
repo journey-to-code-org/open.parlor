@@ -2861,6 +2861,27 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 /* Not in this game: shown, dimmed, so players know it exists. */
 .arcade-btn.item[data-locked] { opacity: 0.5; border-bottom-style: dashed; }
 .arcade-btn.item[data-locked] small { color: rgba(255, 255, 255, 0.7); }
+/* A word over the field for a moment (Tower of Ryan's new best wave): over the picture, taking no room. */
+.arcade-toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); padding: 10px 18px; border-radius: 10px; background: rgba(14, 21, 48, 0.88); color: #ffd166; font-weight: 900; font-size: 1.3rem; letter-spacing: 0.02em; pointer-events: none; box-shadow: 0 0 24px rgba(255, 209, 102, 0.45); animation: arcade-toast 2.6s ease-out both; }
+@keyframes arcade-toast { 0% { opacity: 0; transform: translate(-50%, 12px) scale(0.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 20% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .arcade-toast { animation: none; } }
+.arcade-tip.arcade-coach { background: #0f2a3a; color: #d6f3ff; }
+.arcade-tip.arcade-coach b { color: #7df9ff; }
+.arcade-link { background: none; border: 0; padding: 0 2px; color: #9ab; text-decoration: underline; font: inherit; cursor: pointer; }
+.arcade-tip.arcade-boss-line { background: #3a0f16; color: #ffd0d6; }
+.arcade-tip.arcade-boss-line b { color: #ff6b7a; }
+.arcade-tip.arcade-streak-line { background: #2a1606; color: #ffd8a8; }
+.arcade-tip.arcade-streak-line b { color: #ff9f43; }
+/* The end card's lines about bests and feats: the new ones gold. */
+.arcade-note { margin: 4px 0; }
+.arcade-note.new { color: #ffd166; font-weight: 700; }
+/* Tower of Ryan's shop, drawn: a picture of each thing over its name (smaller on a phone). */
+.arcade-btn.item .arcade-icon { display: block; margin: 0 auto 2px; }
+/* On a phone the picture stands in for the name (which the tip line under the shop still gives), so the shop takes no more room. */
+@media (max-width: 560px) {
+  .arcade-btn.item .arcade-icon { width: 22px; height: 22px; margin-bottom: 0; }
+  .arcade-btn.item:has(.arcade-icon) b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* Tower of Ryan's powers, by the send button: a meteor (aimed) and a blizzard. */
 .arcade-btn.arcade-power { border-bottom-width: 3px; }
 .arcade-btn.arcade-power small { color: var(--gold); font-variant-numeric: tabular-nums; }
@@ -3999,3 +4020,46 @@ button.word-tile:active:not(:disabled) { transform: translateY(2px); }
   .ptp-leaves, .ptp-dots i, .ptp-seats li .ptp-face { animation: none !important; }
   .ptp-card, .ptp-step, .ptp-face b { animation: none; }
 }
+
+/* The parlor's leaderboard (LeadersPage.tsx). */
+.leaders { max-width: 760px; margin: 0 auto; padding: 16px 16px 48px; }
+.leaders-head h1 { font-size: 2rem; margin: 12px 0 4px; }
+.leaders-sub, .leaders-how, .leaders-quiet { opacity: 0.8; }
+.leaders-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.leaders-list { list-style: none; padding: 0; margin: 8px 0 20px; display: grid; gap: 6px; }
+.leaders-list li { display: grid; grid-template-columns: 2.4rem 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.06); }
+.leaders-list li.mine { outline: 2px solid var(--gold); background: rgb(255 214 102 / 0.14); }
+.leaders-list small { grid-column: 2 / 4; opacity: 0.75; }
+.leaders-place { grid-row: 1 / 3; font-size: 1.3rem; text-align: center; font-variant-numeric: tabular-nums; }
+.leaders-points { font-weight: 700; font-variant-numeric: tabular-nums; }
+.leaders-game h2 { display: flex; align-items: center; gap: 8px; font-size: 1.25rem; margin: 20px 0 4px; }
+.leaders-game h2 .tool-link { margin-left: auto; font-size: 0.9rem; }
+.leaders-board select { font: inherit; padding: 6px 8px; border-radius: 8px; margin-left: 6px; }
+.leaders-you { font-weight: 600; }
+.leaders-foot { margin-top: 24px; opacity: 0.85; }
+.leaders-link { margin: 6px 0 0; }
+.leaders-link small { opacity: 0.8; }
+/* Who passed you while you were away, or the next place to take (home/LeaderNews.tsx). */
+.leader-news { max-width: 760px; margin: 12px auto 0; padding: 10px 14px; border-radius: 14px; background: rgb(232 196 106 / 0.16); border: 1px solid rgb(232 196 106 / 0.5); }
+.leader-news p { margin: 4px 0; }
+.leaders-share { margin: 16px 0 0; }
+.race-target { font-size: 1.3rem; }
+.leaders-when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.leaders-when small { opacity: 0.8; }
+/* Your own row, while it's off the screen (LeadersPage.tsx, MeBar). */
+.leaders-me-bar { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; padding: 10px 14px; border-radius: 14px; background: var(--felt-dark); border: 2px solid var(--gold); box-shadow: var(--elev-2); }
+.leaders-rename input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid #d9d2c3; }
+.arcade-name { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 10px 0; }
+.arcade-name input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid #d9d2c3; margin-top: 4px; }
+/* Tower of Ryan: the keys (?), shown over the field's foot. */
+.arcade-keys { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: rgb(0 0 0 / 0.45); font-size: 0.92rem; }
+.arcade-keys ul { margin: 4px 0 0; padding-left: 18px; columns: 2 220px; }
+.arcade-keys kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border-radius: 4px; border: 1px solid rgb(255 255 255 / 0.4); text-align: center; font: inherit; font-size: 0.85em; }
+.arcade-btn.speed[aria-pressed="true"] { outline: 2px solid var(--gold); }
+/* The next game with the same people, at a table's end (Rematch.tsx). */
+.rematch { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; width: min(560px, calc(100% - 24px)); padding: 10px 14px; border-radius: 16px; background: var(--felt-dark); border: 2px solid var(--gold); box-shadow: var(--elev-3); color: var(--cream); }
+.rematch small { opacity: 0.8; }
+.leaders-unreached { padding: 12px 14px; border-radius: 12px; background: rgb(255 255 255 / 0.06); }
+.leaders-hall { margin-top: 28px; }
+.leaders-hall details { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.05); }
+.leaders-hall ul { margin: 6px 0 0; padding-left: 18px; }

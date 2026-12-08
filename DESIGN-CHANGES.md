@@ -3,6 +3,125 @@
 The calls made where a request left room, and why, newest first. The game itself is in open.games
 (its own `DESIGN-CHANGES.md`, on the branch of the same name).
 
+## The follow-up list: everything but shipping (same branch, with games 0.1.53)
+
+Asked for: "implement each of these besides shipping it".
+
+- **The 3-D gaps.**
+  - The gate's face cracks a little more for each thing through, up to a dozen jagged cracks.
+  - Fog comes in banks drifting across, an earthquake raises dust, and a gold rush glitters, as on the flat board.
+- **A guided first run** (`tower/coach.ts`).
+  - Six tips, one at a time, each when it's wanted and gone once done: build a tower, build a few more, send a wave early, walls and spikes go on the road, upgrade a tower, and (the wave before a boss) keep gold for a meteor.
+  - They're seen once per device and can be skipped. Not when watching, nor at a shared table.
+- **The boss warned of.** A red line over the rail for the whole wave before a boss ("Boss next: wave 20. Keep gold back for a meteor…"), and a toast as that wave starts.
+- **The ballista** (games 0.1.53), drawn in both views: a timber frame and a great bow on a turntable, with a bolt laid. A heavy twang when it fires, a pale bolt's line to what it hits, and its own shop icon.
+- **Daily streak.** The setup page counts days in a row the daily run has been played (alive till the end of the day after) and shows today's best, beside the feats so far.
+- **Share this run.** The end card has a button that paints the run as a 1080×1350 picture (wave, score, best tower and the rest) and hands it to the device's share sheet, or downloads it where there isn't one.
+- **Watch your best run.**
+  - The best run under each set of rules is kept whole on this device: seed, rules and every command given (a run's log is small, since only changes are kept).
+  - The setup page offers "Watch your best run (wave N)", which plays it back exactly as it was played. Nothing is kept or posted from watching.
+  - Call: the best by wave (score breaking a tie), the same as the best wave that's kept.
+- **Named fields** (games 0.1.53): a "Field" choice on setup (a new field every game, Long Valley, Three Caves, The Short Cut, The Tangle). Not for the daily run or the Original.
+- **Music that follows the run** (`tower/music.ts`), made as it plays, quiet under the game's sounds and at its volume:
+  - bright plucks in the morning, warmer in the afternoon;
+  - a minor pad at dusk, sparse bells at night;
+  - a boss's wave a low pulse and a darker scale;
+  - a streak of five brings hi-hats in, and ten picks up the tempo;
+  - a heartbeat under it once lives are low.
+- **Colour cues.** A setup choice (kept on the device) for players who can't tell the colours apart. Every creep gets a letter over it, and an elite its gift's symbol (R◈ a shielded runner), in both views.
+- **Phone performance** (`tower/quality.ts`). Frames are watched as they come. After a couple of seconds of slow ones, the costliest extras go a step at a time:
+  - first the lamps' glow at night, the grass, the 3-D shadows and wear painted less often;
+  - then rain, fog banks and flying bits.
+
+  They come back after ten seconds of quick frames. A long gap (paused, hidden) doesn't count.
+
+## Fun and coming back: a playtest, perfect streaks, best waves and feats (same branch)
+
+Asked for: "run through this game again to make sure its incredibly fun and addictive".
+
+**A playtest by simulation first:** bot games at three skills in every mode, measured for waves, run length, dead time, gold banked, what gets through and when.
+- **Pacing is good for "one more go":** waves of about 15 seconds, runs of 3 to 10 minutes, almost no dead time.
+- **Runs end at bosses, nearly always:** deaths bunch at waves 11–13, 21–23, 32–34. Bosses are most of what gets through in Wild, with flyers too in Standard.
+- **The waves between bosses had nothing at stake:** next to nothing got through them.
+
+**What changed:**
+- **Perfect streaks (Wild, games 0.1.53):** something to protect on every wave. Each wave held with nothing through pays more, one leak loses it. While a streak of two or more is on, a line over the rail says what this wave is worth ("🔥 Perfect ×5 · +24 gold"). It's said in words when it grows or is lost, with a rising arpeggio or a falling slide.
+- **Best wave, kept per rules on this device** (mode, toughness, lives, ascension; the daily run apart). Passing it mid-run says "New best wave!" over the field once, with a chime; a toast over the picture takes no room. The end card says how this run stood: "New best: wave 25 (was 23)", "So close: 2 waves short of your best (23)", or the best to beat.
+- **Feats:** eighteen goals longer than a run, kept on this device, among them:
+  - holding 10, 20, 30, 40 and 50 waves;
+  - a boss, and three in a run;
+  - the first ten waves with nothing through;
+  - a perfect streak of ten;
+  - a Legend tower;
+  - ten elites, three contracts;
+  - eight in one meteor, 5,000 in one hit;
+  - ten walls, three mines;
+  - a daily run's ten waves;
+  - thirty waves ascended.
+
+  The end card names any new ones, and the one this run came closest to, with how close ("Next feat: Old hand (65% there)"), and the count ("Feats: 7 of 18").
+- **Calls:**
+  - Best waves and feats are kept on the device only, and change nothing in play: every mode gets them without touching Classic's or Siege's rules, and recorded games still replay.
+  - A watched game earns nothing.
+  - Bosses are left as the walls they are: the run's big moments, and what the meteor is for.
+
+## Tower of Ryan looks like a place, and a run shows its history (branch `feat/bulwark-looks`)
+
+Asked for: the visual list (the board as a place, towers, creeps, feedback, interface) "and a road headed south after getting to the gate", in one patch. The sums are in `tower/looks.ts` (tested); the flat drawing is in `tower/paint2d.ts`; the 3-D in `scene3d-gl.ts`.
+
+**The board as a place**
+- **Time of day**, mixed smoothly by wave:
+  - morning to wave 10, a golden afternoon to 20, dusk to 30, night after;
+  - a boss's wave darker and redder whatever the hour.
+  - Flat board: the hour's colour multiplied over it, and in the dark a blue-black layer with the torches' and lamps' light cut through it.
+  - 3-D: the sky, the sun's colour, strength and angle, and the light from sky and ground.
+  - Torches come out on towers as it gets dark, and creeps' eyes glow (in an elite's gift colour).
+- **Weather you can see.**
+  - Rain, a look only: it never changes play. It comes in short spells (waves 11–13, 24–26, 37–39 and so on, never a boss's), with streaks, puddles ringing on the road and greyer light. Call: the game's weathers are quake, fog, gold rush and Ryan's mum, none of them rain, so rain is decided by the wave, the same every time.
+  - Fog drifts in banks, a quake leaves dust hanging, a gold rush glitters.
+  - The wind leans the grass at the board's edge (harder in rain).
+  - 3-D keeps its fog for the fog weather and gets the rain; the dust, glitter and drifting banks are flat-board only for now.
+- **Wear.**
+  - The road is trodden darker in steps where most has walked, with ruts once it's well used.
+  - Shells and lightning leave scorch marks, meteors leave craters, and fallen towers leave rubble.
+  - It's kept to 140 marks (a mark landing on another only grows it) and painted again only when it changes, on a layer of its own in both views.
+- **Scenery.**
+  - 3-D: a fence down each side of the board, a ruined wall in the woods, and a green hillside the caves are dug into.
+  - Flat board: tufts, flowers and stones in the gaps at its edge. It has almost no margin, so most scenery is 3-D's.
+- **The road south.**
+  - 3-D: past the gate the road goes on south, fenced, a little way past the bottom of the picture. The picture is the size it always was. (A first go stretched the picture to show the road winding on to a far town; asked for only the road, where the board was, that was taken out.)
+  - Fix (after a look at it): it didn't line up with the board's road. It is now the board's own last run carried straight on across the edge and under the gate, then easing into bends, on one strip of ground from the board's edge down, so there's no step and no seam. The fences follow the same line. The hedged field stripes are gone, since they showed as seams.
+  - Flat board: the field ends at the gate, so the gate's arch shows the road going away to hills and the town on the horizon.
+
+**Towers**
+- **Visible levels**: a timber plinth at level 1, dressed stone at 2, stone with a brass rim and the builder's pennant at 3, in both views.
+- **Going up**: a new tower rises out of timber scaffolding over half a second (in 3-D, out of the ground). **Selling** brings it down in stones with gold where it stood.
+- **Combo links**: a glowing thread, beaded with light, between each pair of towers making a combo.
+- **Idle life**: with nothing to shoot for a moment, a tower eases round towards the nearest creep. A tesla crackles to itself, and frost breathes out mist.
+
+**Creeps**
+- **Walk cycles**: each kind has its own gait (bob, squash and lean; a runner leans hard, a brute plods). A brute's or boss's stomp shakes the screen slightly.
+- **Deaths by kind**:
+  - brutes and armoured elites shed their plates;
+  - splitters burst into goo;
+  - swarms scatter;
+  - flyers and Ryan's mum leave feathers drifting down;
+  - gremlins spill coins;
+  - runners leave a puff of dust.
+  - Call: the game's `pop` event doesn't say what died, so the screens match it to the creep last drawn nearest the spot.
+- **Health bars** only once hurt (as before), now in an elite's gift colour.
+
+**Feedback**
+- **Big numbers on big hits only**: a meteor's total, and a sniper shot of 250 or more (games 0.1.53 says how much in `hurt`; older games show none).
+- **A beat of slow motion** on a boss going down or a meteor landing: the game runs at 30% for about a quarter of a second. Only for a game played here; a shared table keeps time.
+- **The gate cracks** a little more for each thing through (flat board). **The screen's edge pulses red** once lives are under about a third of the most seen.
+- **Wave intros**: when a wave starts, what it brings drops in across the top as medallions with counts, the nemesis by name (from games 0.1.53's `next.coming`).
+
+**Interface**
+- **Shop icons**: a small drawing of each thing (and the powers) on its button. On a phone the picture stands in for the name (still read out, and in the tip line), so the shop takes no more room.
+- **Coverage**: placing a tower shades the road hexes it would cover in its colour and says how many ("7 road hexes").
+- **End card**: the game-over sheet adds the run's lines. These are waves held, the best tower (stars for its stripes, and its kills), and, when they happened, bosses down, elites down, contracts kept, meteors called and the biggest hit.
+
 ## Powers, stripes, wild bosses and contracts on screen; leaving build mode (same branch)
 
 Asked for: "keep on iterating on more fun and challenging concepts", and "leave build mode if a user hasnt selected where to place an item after 12 seconds, or if they click outside of the canvas".
@@ -369,3 +488,84 @@ This is the screen half. The game half (Siege mode, enemies that smash towers, r
 - **How any of it sounds.** None of the sounds were listened to.
 - **The game in a browser, and console errors.** There was no network to install this repo's dependencies. `arcade/screen.ts` and the new `tower/` files were type-checked alone against both games packages, and passed. `scene3d-gl.ts` and `ArcadeTable.tsx` were not compiled: three.js and React were missing.
 - Both modes were played headless in open.games, by its computer player and by tests.
+
+## The parlor's leaderboard: everyone, every game
+
+Asked for: "a leaderboard that spans everyone playing whichever game they are playing on this server". The calls made:
+
+- **Who counts.** People, not computer players. A person is the browser's player cookie (the one rooms already use); the name shown is the name they played under, and a name the lobby's name filter would refuse is not counted. Nobody signs up.
+- **What counts.**
+  - *Table games* (Spades, Palace, every kit game), at any table on the server: house, lobby or link. A finished table records, for each person at it: played, won, and how many people they finished ahead of. Games whose summary doesn't say who won (no order, no winners) aren't counted.
+  - *Arcade runs*, sent from the end of a run played on the device. The server plays the run again (the same check the houses' score boards use, now `checkRun` in `scores.ts`) and keeps each person's best per board, a board being the game, its rules and its seats. Watched runs, shared tables' runs, runs with no score, and runs played with no name set aren't sent. Air Hockey (no score to rank) and Zubra Quest (kept on the device) aren't on it.
+- **One standing across the lot, in parlor points.** 3 for a table game won, 1 more for every person finished ahead of, and 10 down to 1 for a place in the top ten on any arcade board. Winning counts most; playing a lot counts a little; the arcade is worth as much as a few wins, so neither side drowns the other.
+- **Opting out.** "Take me off the leaderboard" on the page hides that player from every list (they're still counted, so coming back loses nothing).
+- **Where it is.** `GET /leaders` on the server (`standings.ts`), kept in the sync documents under `standings/…`; a 🏆 Leaderboard link on the front page (shown only where the server has it), and a line on an arcade run's end card when it makes the top ten.
+- **Each game's own board.** Asked for next: "each game should have its own individual board too". Every game (Spades, Palace, each kit game, each arcade game that sends runs) has a page of its own: `GET /leaders/game/<id>` on the server, `?leaders=<id>` in the address. A table game's board ranks everyone by games won (ties: who finished ahead of more people), with their win rate; an arcade game's has a board per set of rules, picked from a list. Each shows the top 100 and, past that, where you stand. It's reached from a 🏆 Leaderboard line at the top of the game's setup page ("You're 4th of 23"), from "Full board →" on the main leaderboard, and from a "Choose a game" list there. A game nobody's played yet shows an empty board rather than a missing page.
+- **Limits.** 5000 people, 400 kept runs a game; the main page shows the top 100 overall and the top 10 of each game, a game's own board its top 100.
+- Delbie's Counter is off the arcade boards too: it's played on a screen of its own that doesn't send runs.
+
+### Not verified
+
+- The server's tests (`test/standings.test.ts`) couldn't be run here: its dependencies weren't installed. The standings logic was run under bun with those modules stubbed, and passed.
+- The page in a browser. `LeadersPage.tsx`, `ArcadeTable.tsx` and `scores.ts` were type-checked against the games package; styles were not looked at.
+
+## The leaderboard, for sharing and coming back
+
+Asked for: "keep going with ideas like this to improve the likelihood of someone sharing the game with others and coming back for more". What was built, and the calls made:
+
+- **Race my run.** Every arcade run on the leaderboard has a link, `?race=<game>/<id>`, that opens a page saying who set it and what to beat, then plays the very same game: same rules, same crew, same seed, so everything comes at you as it came at them. Their score is on the end card ("You beat Bo at the very same game"). The end card has "Challenge a friend to beat it" once the run is on the leaderboard: the share sheet where there is one, the clipboard where there isn't. If this run wasn't their best with these rules, the link races their best (and says "my best"). Every row of an arcade board (not your own) has "Race this run". Run ids are new; runs kept before them get one from when and how they were played. A run knocked off the board (more than 400 a game) can't be raced: the page says so and offers the game.
+- **"Bo passed you."** On the front page, when you come back: the boards where someone has moved ahead of you since this device last looked (two at most, the biggest fall first), with "Win it back". With no such news, the nearest place to take: "You're 4th at Hearts. 2 more wins to pass Bo for 3rd." The places are remembered on the device (`parlor.leaders.seen`), so a first visit says nothing, and each piece of news is told once. The server answers `GET /leaders/me` with every board you're on and who's just ahead.
+- **What it'd take.** A game's setup page says "You're 4th of 23: 2 more wins to pass Bo" (or "top of the board"). For a table game, "wins to pass" is their wins less yours, plus one; ties on wins actually go to who finished ahead of more people, so it can take one fewer.
+- **Share a board.** A game's board has "Share this board": "I'm 3rd at Hearts on the parlor's leaderboard. Think you can pass me?", linking to `?leaders=<game>`.
+
+### Not verified
+
+- The Solid end card (`solid/arcade/Sheets.tsx`) couldn't be type-checked here (no Solid types); the change is one button like the share button beside it.
+- The server tests for race links and `/leaders/me` were added but not run here; the same paths were run under bun with the rooms module stubbed, and passed. `test/leaders.test.ts` (web) ran and passed.
+- No page was looked at in a browser.
+- **This week's board.** Every board, overall and each game's, has "All time" and "This week". The week runs Monday 00:00 UTC to Sunday, the same everywhere; on Monday everyone's back to zero, so there's always a board a newcomer can top. Tables count into both; an arcade run is kept on this week's board when it's your best this week, even if it's not your best ever (`standings/arcade-week/<game>`, let go when the week turns). The front page says "A new week on the leaderboard" the first time a device comes back in a new week, to anyone who's on the leaderboard. Runs on this week's board can be raced too. The week is counted in UTC, not the player's own time, so that it's one board for everyone: in New York it turns over on Sunday at 7pm.
+
+## Quality of life: the leaderboard, Tower of Ryan, the parlor
+
+Asked for: every item of a list of fourteen. What was built, and the calls made.
+
+**The leaderboard**
+1. *Jump to me.* While your own row is off the screen, a bar along the bottom says your place, with "Jump to me".
+2. *A name before your first run.* A run finished with no name set waits on the end card: "Add a name to put this run on the parlor's leaderboard", then it's sent. Only where the parlor has a leaderboard.
+3. *Rename yourself everywhere.* "Change my name" at the foot of the leaderboard renames you on everything already on it (tables, all-time and this week's runs), as well as what comes, and saves it as your name here (`POST /leaders/name`).
+4. *Remember the last view.* The tab, all time or this week, and the rules picked for each arcade game, are remembered on the device (`parlor.leaders.view`).
+5. *Watch the top run.* Every arcade run on the leaderboard has "Watch": it's played again move for move, with its name on the end card. Runs' moves are now kept with them (`standings/log/<game>/<id>`, packed) and let go when a run drops off every board. Runs kept before this have no moves, and say they can't be watched.
+6. *Clearer rule names.* A board is called by its preset, then what's been changed from it ("Standard · Three Caves · Lives 3 · 2 seats"); Tower of Ryan's named fields count, since they're chosen on the setup page and not among its rules' fields.
+
+**Tower of Ryan**
+7. *Faster.* "▶ 1× / ⏩ 2×" in the rail, and F: twice as fast, alone only (never at a table, never when watching). It goes back to normal by itself while a boss or a nemesis is on the field, and the button says so.
+8. *Undo.* "↶ Undo · Arrow · +50" in the rail, and Z: the last thing built, back for all it cost (open.games 0.1.53's `undo`: no wave started since, nothing hit, whole). The button is there only while it would work.
+9. *Pick up where you left off.* A run is kept on the device every five seconds, when the page is hidden, and when it's left; once it's over it's let go. The setup page offers "Continue your run (wave N)" (or "Let it go"); it's played up to where it was before the first frame, then it's yours. Calls: one run is kept, the latest, so starting a new one past wave 1 replaces it; it's kept a week; the end card's tally counts only what came after picking it up; a long run takes a moment to play up to.
+10. *Keys.* The keys were there (1–8, U, S, Space, M, B, R, P/Esc); now also Z and F, and "?" (or the ⌨ button, where there's a mouse) shows the list.
+11. *Range before placing.* A mouse already showed it on hover. On a touchscreen the first tap on a hex now shows the tower there and its reach; a second tap on the same hex builds it, another hex moves it. Walls and spikes (no reach) still go down with one tap.
+
+**Around the parlor**
+12. *Play again with the same people.* At a family table's end, "🔁 Play again with the same people" opens a new table with the same game, rules, seats and settings; everyone still on the old table is told ("Ann started the next game with everyone. Join them") and joins with a tap. Only someone who sat at the table can start it; the first one started is everyone's (`/rematch/<table>` on the server, rematch.ts). The new table isn't added to a house's list of tables.
+13. *Fewer taps to start.* "▶ Play again" beside the game played last on the front page: an arcade game or a card game of the kit starts at once with the rules (and players) it was played with last; leaving goes to its setup page. Spades, Palace and the rest go to their setup page as before.
+14. *Offline and loading.* The leaderboard says when you're offline, and comes back by itself once you're online; when the server doesn't answer, it says so with "Try again". A race link offline says the same, and waits. "Watch" says it's fetching the moves.
+
+### Not verified
+
+- Nothing was looked at in a browser, including the touch double-tap and the rematch bar's place over each game's end sheet.
+- The server's new paths (rematch, names, kept moves, board names) were run under bun with the rooms module stubbed, and passed; its vitest tests couldn't run here.
+- RoomTable.tsx and the Solid end card couldn't be type-checked here (no types for the rooms kit or Solid); the rest of the web changes were.
+
+## Coming back: the hall of fame, crowns, "Bo passed you" on your phone, days in a row
+
+Asked for: "what else keep going". Picked from the ideas not yet built, for coming back:
+
+- **Hall of fame.** When a week ends, its board is kept: the top three overall and each game's best (an arcade game's busiest board). The last twelve weeks are kept; the leaderboard's Overall tab shows the latest four under "🏛️ Hall of fame". It's done by whatever comes first in the new week (a page asking, a table finishing, a run sent in), before anything of the new week is written over the old.
+- **Crowns.** Last week's winner overall, and each game's, wear a 👑 by their name on every board all this week. Player ids stay on the server: a page gets names and crowns only.
+- **"Bo passed you", on your phone.** Whoever passes someone on a board (a table game won, an arcade run kept) sends that someone a notice, if they've turned notifications on: "🏆 Bo passed you at Tower of Ryan. You're 4th now. Race their run and take it back?", which opens the race (for a table game, the game's board). Only the one passed directly, only someone who was ahead before, and at most one notice every six hours a person. "Get a buzz when someone passes you" is at the foot of the leaderboard (the parlor's notifications, as for challenges).
+- **Daily boards named.** Tower of Ryan's daily run already has a board of its own each day; it's now called "Daily · 2026-12-07".
+- **Days in a row.** The front page says "🔥 4 days in a row at the parlor. Play anything today to make it 5." when there's a streak of two or more and today isn't played yet. Any game counts; it's kept on the device, by its own calendar.
+
+### Not verified
+
+- The server's new parts ran under bun with the rooms module stubbed (and its tests were added); no notice was sent to a real phone.
+- Nothing was looked at in a browser.

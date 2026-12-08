@@ -14,7 +14,7 @@ import type { ArcadeEvent } from "@journey-to-code/games";
 
 export type Cue =
   | "build" | "upgrade" | "sell" | "send" | "wave" | "interest" | "over"
-  | "dart" | "mortar" | "splash" | "frost" | "tesla" | "sniper"
+  | "dart" | "mortar" | "splash" | "frost" | "tesla" | "sniper" | "ballista"
   | "struck" | "towerDown" | "roadworks" | "laid" | "leak"
   | "pop" | "bossDown" | "nope" | "ui"
   // Wild
@@ -23,7 +23,9 @@ export type Cue =
   // Structures and elites (games 0.1.52)
   | "spikes" | "mined" | "unshield"
   // Powers, stripes, wild bosses and contracts (games 0.1.52)
-  | "meteor" | "meteorHit" | "blizzard" | "promoted" | "enraged" | "contract" | "contractPaid" | "contractBroken";
+  | "meteor" | "meteorHit" | "blizzard" | "promoted" | "enraged" | "contract" | "contractPaid" | "contractBroken"
+  // Wild's perfect streak (games 0.1.53)
+  | "streak" | "streakLost";
 
 export interface CueHow {
   /** Left to right, -1 to 1. */
@@ -51,6 +53,7 @@ export const CUE_LIMITS: Record<Cue, { cooldown: number; voices: number }> = {
   frost: { cooldown: 0.2, voices: 2 },
   tesla: { cooldown: 0.05, voices: 4 },
   sniper: { cooldown: 0.12, voices: 2 },
+  ballista: { cooldown: 0.1, voices: 2 },
   struck: { cooldown: 0.08, voices: 3 },
   towerDown: { cooldown: 0.15, voices: 2 },
   roadworks: { cooldown: 0.3, voices: 1 },
@@ -88,6 +91,8 @@ export const CUE_LIMITS: Record<Cue, { cooldown: number; voices: number }> = {
   contract: { cooldown: 1, voices: 1 },
   contractPaid: { cooldown: 1, voices: 1 },
   contractBroken: { cooldown: 1, voices: 1 },
+  streak: { cooldown: 1, voices: 1 },
+  streakLost: { cooldown: 1, voices: 1 },
 };
 /** The most sounds at once, all cues together. */
 export const MAX_VOICES = 24;
@@ -349,6 +354,11 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
         hiss("highpass", 2500, 5000, 0.8, 0.1 / Math.sqrt(jump), 0.001, 0.07);
         break;
       }
+      case "ballista":
+        // A heavy twang: the bowstring, and the thud of the stock.
+        tone("triangle", 330, 180, 0.12, 0.002, 0.18);
+        tone("sine", 90, 60, 0.12, 0.002, 0.1);
+        break;
       case "sniper":
         // A crack and a long low tail.
         hiss("highpass", 2200, 1200, 0.7, 0.3, 0.001, 0.05);
@@ -478,6 +488,16 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
         tone("sine", 1760, 1760, 0.1, 0.002, 0.4, t0 + 0.1);
         hiss("bandpass", 6000, 6000, 6, 0.06, 0.002, 0.2, t0 + 0.15);
         break;
+      case "streak":
+        // Up a step, brighter for a longer streak: a rising arpeggio.
+        tone("triangle", 784, 784, 0.08, 0.005, 0.1);
+        tone("triangle", 988, 988, 0.08, 0.005, 0.1, t0 + 0.08);
+        tone("triangle", 1175, 1175, 0.1, 0.005, 0.22, t0 + 0.16);
+        break;
+      case "streakLost":
+        // The air let out: a falling slide.
+        tone("sawtooth", 520, 160, 0.06, 0.01, 0.45);
+        break;
       case "contractBroken":
         // Paper tearing, and a low note down.
         hiss("bandpass", 2500, 900, 1.5, 0.12, 0.01, 0.35);
@@ -595,6 +615,7 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
           case "over": play("over", how); break;
           case "shot": play("dart", how); break;
           case "snipe": play("sniper", how); break;
+          case "bolt": play("ballista", how); break;
           case "zap": play("tesla", how); break;
           case "frost": play("frost", how); break;
           case "shell": {
@@ -630,6 +651,8 @@ export function createTowerSfx(audio: () => AudioContext | null, rand: () => num
           case "contract": play("contract", how); break;
           case "contract-paid": play("contractPaid", how); break;
           case "contract-broken": play("contractBroken", how); break;
+          case "streak": play("streak", how); break;
+          case "streak-lost": play("streakLost", how); break;
           case "slam": play("slam", how); break;
           case "grumble": play("grumble", how); break;
           case "quake": play("quake", how); break;
