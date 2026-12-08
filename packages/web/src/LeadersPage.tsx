@@ -10,10 +10,12 @@ import { loadName } from "./storage";
 import { boardUrl, loadView, ordinal, renameOnLeaders, saveView, sendOn } from "./leaders";
 import { saveName } from "./storage";
 import { useOnline } from "./offline";
+import { NotifyButton } from "./NotifyButton";
 
 interface Overall {
   place: number;
   name: string;
+  crown?: boolean;
   points: number;
   won: number;
   played: number;
@@ -25,6 +27,7 @@ interface Overall {
 interface TableRow {
   place: number;
   name: string;
+  crown?: boolean;
   played: number;
   won: number;
   beat: number;
@@ -33,6 +36,7 @@ interface TableRow {
 interface Run {
   id: string;
   name: string;
+  crown?: boolean;
   score: number;
   stage: string;
   place: number;
@@ -75,8 +79,14 @@ function WhenPicker({ weekly, onWeekly, week }: { weekly: boolean; onWeekly: (we
   );
 }
 
+interface HallWeek {
+  week: number;
+  overall: { name: string; points: number }[];
+  games: { game: string; name: string; what: string }[];
+}
 interface Standings {
   week: Week;
+  hall?: HallWeek[];
   overall: Overall[];
   mine: Overall | null;
   tables: { game: string; people: number; rows: TableRow[] }[];
@@ -88,7 +98,35 @@ interface Standings {
 const named = (id: string) => [...GAME_LIST, ...ARCADE_LIST].find((g) => g.id === id) ?? { id, name: id, emoji: "🎲" };
 const MEDALS = ["🥇", "🥈", "🥉"];
 const placeOf = (place: number) => MEDALS[place] ?? `${place + 1}`;
-const you = (r: { name: string; me: boolean }) => (r.me ? `${r.name} (you)` : r.name);
+/** A name on a board: last week's winner wears a crown all this week. */
+const you = (r: { name: string; me: boolean; crown?: boolean }) => `${r.crown ? "👑 " : ""}${r.me ? `${r.name} (you)` : r.name}`;
+/** The Monday a week starts on, as "1 Dec". */
+const weekStart = (week: number) => new Date((week * 7 - 3) * 86_400_000).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** Weeks gone: who topped them, overall and game by game. */
+function Hall({ weeks }: { weeks: HallWeek[] }) {
+  if (!weeks.length) return null;
+  return (
+    <section className="leaders-hall" aria-label="Hall of fame">
+      <h2>🏛️ Hall of fame</h2>
+      <p className="leaders-how">Each week's winners, kept. Last week's wear a 👑 all this week.</p>
+      {weeks.map((w) => (
+        <details key={w.week} open={w === weeks[0]}>
+          <summary>
+            Week of {weekStart(w.week)}: {w.overall.map((r, i) => `${MEDALS[i]} ${r.name}`).join("  ")}
+          </summary>
+          <ul>
+            {w.games.map((g) => (
+              <li key={g.game}>
+                <span aria-hidden="true">{named(g.game).emoji}</span> {named(g.game).name}: <b>{g.name}</b> <small>{g.what}</small>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </section>
+  );
+}
 const percent = (won: number, played: number) => (played ? `${Math.round((won / played) * 100)}%` : "–");
 
 function TableRows({ rows, full }: { rows: TableRow[]; full?: boolean }) {
@@ -279,6 +317,8 @@ function Foot({ hidden, onHide, onRenamed }: { hidden: boolean; onHide: (hidden:
         </p>
       )}
       {said && <p>{said}</p>}
+      {/* A buzz on this phone when someone passes you (the server sends at most one every few hours). */}
+      {!hidden && <NotifyButton what="someone passes you on the leaderboard" />}
       {hidden ? (
         <p>
           You're off the leaderboard.{" "}
@@ -512,6 +552,7 @@ function Everyone({ onLeave, onPick, onGame }: { onLeave: () => void; onPick: (g
               You: {placeOf(got.mine.place)} with {got.mine.points} points.
             </p>
           )}
+          {!weekly && <Hall weeks={got.hall ?? []} />}
         </section>
       )}
       {got && tab === "tables" && (

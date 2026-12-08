@@ -179,7 +179,7 @@ export function createCardRoom(
   const ai = createAi(options.ai);
   const catalogue = createCatalogue(rooms.sync);
   // Everyone, at whichever game: the parlor's leaderboard (standings.ts).
-  const standings = createStandings(rooms.sync, { blockedWords: options.lobby?.blockedNames });
+  const standings = createStandings(rooms.sync, { blockedWords: options.lobby?.blockedNames, notify: (player, notice) => push.notify(player, notice) });
   // "Play again with the same people" (rematch.ts).
   const rematch = createRematch(rooms.sync, { holders: (id) => rooms.holders(id) });
   const tunables = createTunables(rooms.sync);

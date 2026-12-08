@@ -75,7 +75,38 @@ const ids = (value: unknown): string[] => (Array.isArray(value) ? value.filter((
 /** The games opened on this device, the latest first (any game: a table, the arcade, a page of its own). */
 export const loadRecent = (): string[] => ids(read<unknown>(RECENT_KEY, []));
 /** Put a game at the front of the recent ones. */
-export const rememberPlayed = (id: string) => write(RECENT_KEY, [id, ...loadRecent().filter((g) => g !== id)].slice(0, RECENT_KEPT));
+export const rememberPlayed = (id: string) => {
+  write(RECENT_KEY, [id, ...loadRecent().filter((g) => g !== id)].slice(0, RECENT_KEPT));
+  playedToday();
+};
+
+// The days a game was played on this device (its own calendar), for "4 days in a row".
+const DAYS_KEY = "parlor.days";
+/** A day as this device's calendar has it: 2026-12-07. */
+export const dayOf = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+export const loadDays = (): string[] => {
+  const days = read<unknown>(DAYS_KEY, []);
+  return Array.isArray(days) ? days.filter((d): d is string => typeof d === "string") : [];
+};
+/** Today, remembered as a day played (the last sixty kept). */
+export const playedToday = (now = new Date()) => {
+  const today = dayOf(now);
+  const days = loadDays();
+  if (!days.includes(today)) write(DAYS_KEY, [today, ...days].slice(0, 60));
+};
+/** Days in a row, up to today (or yesterday, when today hasn't been played yet: the streak's still alive), and whether today's played. */
+export function dayStreak(now = new Date()): { days: number; today: boolean } {
+  const played = new Set(loadDays());
+  const at = new Date(now);
+  const today = played.has(dayOf(at));
+  if (!today) at.setDate(at.getDate() - 1);
+  let days = 0;
+  while (played.has(dayOf(at))) {
+    days++;
+    at.setDate(at.getDate() - 1);
+  }
+  return { days, today };
+}
 /** The games starred on the front page, in the order they were starred. */
 export const loadFavorites = (): string[] => ids(read<unknown>(FAVORITES_KEY, []));
 export const saveFavorites = (list: string[]) => write(FAVORITES_KEY, [...new Set(list)]);

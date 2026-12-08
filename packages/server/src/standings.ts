@@ -14,7 +14,7 @@
 // A person is the browser's player (its cookie), named by the name they played under. Anyone can
 // take themselves off it (POST /leaders/hide), and back on.
 import * as Games from "@journey-to-code/games";
-import { ARCADE_GAMES, arcadeGame, isArcadeGame, type ArcadeGameId } from "@journey-to-code/games";
+import { ARCADE_GAMES, arcadeGame, isArcadeGame, KIT_GAMES, type ArcadeGameId } from "@journey-to-code/games";
 import { newPlayerId, playerCookie, playerOf } from "@journey-to-code/rooms/server";
 import { checkRun, packLog } from "./scores.js";
 import { nameOk } from "./names.js";
@@ -65,7 +65,7 @@ export const weekEnds = (week: number) => ((week + 1) * 7 - 3) * 86_400_000;
  */
 export function boardLabel(game: ArcadeGameId, rules: Record<string, unknown>, seats: number): string {
   const g = arcadeGame(game);
-  const name = typeof rules.name === "string" && rules.name ? rules.name : "Custom rules";
+  const name = (typeof rules.name === "string" && rules.name ? rules.name : "Custom rules") + (typeof rules.day === "string" && rules.day ? ` · ${rules.day}` : "");
   const preset = g?.presets.find((p) => (p as { id?: unknown }).id === rules.id && p.name === rules.name) ?? g?.presets.find((p) => p.name === rules.name);
   const changed = preset && g
     ? g.fields
@@ -82,6 +82,8 @@ export function boardLabel(game: ArcadeGameId, rules: Record<string, unknown>, s
   if (typeof rules.map === "string" && rules.map && !g?.fields.some((f) => f.key === "map")) changed.unshift(maps?.[rules.map]?.label ?? rules.map);
   return [name, ...(changed.length > 3 ? [...changed.slice(0, 3), `${changed.length - 3} more`] : changed), ...(seats > 1 ? [`${seats} seats`] : [])].join(" · ");
 }
+
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 
 /** A kept run's id, for a link to race it. */
 export const runIdOf = (r: KeptRun) => r.id ?? `${r.at.toString(36)}${(r.seed >>> 0).toString(36)}`;
@@ -133,7 +135,35 @@ export function finishOf(summary: unknown, seats: number): Finish | null {
   return null;
 }
 
-export function createStandings(sync: Sync, { blockedWords = [] as string[], now = Date.now } = {}) {
+/** A week gone, remembered: its top three overall, and each game's best. Names only. */
+export interface HallWeek {
+  week: number;
+  overall: { name: string; points: number }[];
+  games: { game: string; name: string; what: string }[];
+}
+/** Who held the top of each board last week (player ids, never shown): for their 👑 this week. */
+interface Crowns {
+  week: number;
+  overall: string | null;
+  games: Record<string, string>;
+}
+/** Weeks kept in the hall of fame. */
+const HALL = 12;
+/** The least time between two "you've been passed" notices to one person. */
+const PASSED_EVERY_MS = 6 * 60 * 60_000;
+
+/** Somebody's place on a board taken: the one just passed, if it was someone else. `before` and `after` are player ids, best first. */
+export function passedBy(before: string[], after: string[], who: string): string | null {
+  const at = after.indexOf(who);
+  const next = after[at + 1];
+  if (at < 0 || !next || next === who) return null;
+  const was = before.indexOf(who);
+  const theirs = before.indexOf(next);
+  // The one now below was on the board, ahead of them (or they weren't on it), and now isn't.
+  return theirs >= 0 && (was < 0 || was > theirs) ? next : null;
+}
+
+export function createStandings(sync: Sync, { blockedWords = [] as string[], now = Date.now, notify }: { blockedWords?: string[]; now?: () => number; /** A phone's notice to a player (push.ts), for "someone passed you". */ notify?: (player: string, notice: { title: string; body: string; url: string; tag?: string }) => Promise<unknown> } = {}) {
   const people = async (): Promise<Record<string, Person>> => ((await sync.documents()).get("standings", "people")?.people as Record<string, Person> | undefined) ?? {};
   const hidden = async (): Promise<string[]> => ((await sync.documents()).get("standings", "hidden")?.players as string[] | undefined) ?? [];
   const runsOf = async (game: ArcadeGameId): Promise<KeptRun[]> => ((await sync.documents()).get("standings", `arcade/${game}`)?.runs as KeptRun[] | undefined) ?? [];
@@ -158,9 +188,56 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
     return doc?.week === week ? ((doc.runs as KeptRun[] | undefined) ?? []) : [];
   };
 
+  const crownsOf = async (): Promise<Crowns | null> => ((await sync.documents()).get("standings", "crowns") as Crowns | undefined) ?? null;
+  const hallOf = async (): Promise<HallWeek[]> => ((await sync.documents()).get("standings", "hall")?.weeks as HallWeek[] | undefined) ?? [];
+
+  /**
+   * A new week: last week's board kept in the hall of fame, and its winners crowned, before
+   * anything this week is written over it. Done once, by whatever comes first in the new week.
+   */
+  async function archiveIfDue() {
+    const week = weekOf(now());
+    const crowns = await crownsOf();
+    if (crowns && crowns.week >= week) return;
+    const last = await collect(null, week - 1, true);
+    const games: HallWeek["games"] = [];
+    for (const t of last.tables) if (t.rows[0]) games.push({ game: t.game, name: t.rows[0].name, what: `${t.rows[0].won} won` });
+    for (const g of last.arcade) {
+      const top = g.boards[0]?.runs[0];
+      if (top) games.push({ game: g.game, name: top.name, what: `${top.score.toLocaleString("en-GB")} (${g.boards[0]!.label})` });
+    }
+    if (last.overall.length) {
+      const weeks = [{ week: week - 1, overall: last.overall.slice(0, 3).map((r) => ({ name: r.name, points: r.points })), games }, ...(await hallOf()).filter((w) => w.week !== week - 1)].slice(0, HALL);
+      await sync.write("standings", "hall", { weeks, deleted: false });
+    }
+    await sync.write("standings", "crowns", { week, overall: last.ids.overall, games: last.ids.games, deleted: false });
+  }
+
+  /** A table game's board, best first, as player ids. */
+  const tableOrder = (all: Record<string, Person>, game: string) =>
+    Object.entries(all)
+      .flatMap(([player, p]) => (p.tables[game] ? [{ player, name: p.name, ...p.tables[game]! }] : []))
+      .sort((a, b) => b.won - a.won || b.beat - a.beat || a.played - b.played || a.name.localeCompare(b.name))
+      .map((r) => r.player);
+
+  /** "Bo passed you at Hearts": to a phone that said yes, at most once every few hours. Never waited for. */
+  function tellPassed(player: string, by: string, game: string, place: number, url: string) {
+    if (!notify) return;
+    void (async () => {
+      const told = ((await sync.documents()).get("standings", "told")?.at as Record<string, number> | undefined) ?? {};
+      if (now() - (told[player] ?? 0) < PASSED_EVERY_MS) return;
+      await sync.write("standings", "told", { at: { ...told, [player]: now() }, deleted: false });
+      const what = isArcadeGame(game) ? arcadeGame(game)!.name : (KIT_GAMES.find((g) => g.id === game)?.name ?? (game === "palace" ? "Palace" : game === "spades" ? "Spades" : game));
+      await notify(player, { title: `🏆 ${by} passed you at ${what}`, body: `You're ${ordinal(place + 1)} now. ${isArcadeGame(game) ? "Race their run and take it back?" : "Win one and take it back?"}`, url: `/${url}`, tag: `passed:${game}` });
+    })().catch((e) => console.error("standings: telling", e));
+  }
+
   /** Every standing, in full (`me` marks the asker's own lines). With `week`, that week's only. */
-  async function collect(me: string | null, week?: number) {
+  async function collect(me: string | null, week?: number, archiving = false) {
     const [all, off] = [await people(), new Set(await hidden())];
+    // Last week's winners wear a crown this week (not on the board being archived).
+    const crowns = archiving ? null : await crownsOf();
+    const crowned = (player: string, game?: string) => !!crowns && crowns.week === weekOf(now()) && (game ? crowns.games[game] === player : crowns.overall === player);
     const overall = new Map<string, { name: string; points: number; won: number; played: number; beat: number; arcade: number; games: Set<string> }>();
     const line = (player: string, name: string) => {
       let l = overall.get(player);
@@ -181,7 +258,9 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
         (tables[game] ??= []).push({ player, name: p.name, ...t });
       }
     }
-    const arcade: { game: string; name: string; emoji: string; boards: { board: string; label: string; runs: (Omit<KeptRun, "player" | "rules" | "board"> & { me: boolean; place: number })[] }[] }[] = [];
+    const arcade: { game: string; name: string; emoji: string; boards: { board: string; label: string; runs: (Omit<KeptRun, "player" | "rules" | "board"> & { me: boolean; place: number; crown: boolean })[] }[] }[] = [];
+    // Who's top of each game (of its busiest board, for an arcade game): crowned next week.
+    const tops: Record<string, string> = {};
     for (const g of ARCADE_GAMES) {
       const runs = (week === undefined ? await runsOf(g.id) : await weekRunsOf(g.id, week)).filter((r) => !off.has(r.player));
       if (!runs.length) continue;
@@ -193,10 +272,13 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
         .map(([board, list]) => {
           const ranked = list.sort((a, b) => b.score - a.score || a.at - b.at);
           ranked.forEach((r, place) => bestPlace.set(r.player, Math.min(bestPlace.get(r.player) ?? TOP, place)));
-          return { board, label: boardLabel(g.id, ranked[0]!.rules, ranked[0]!.seats), rules: ranked[0]!.rules, seats: ranked[0]!.seats, runs: ranked.map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, id: runIdOf({ player, rules: _r, board: _b, ...r }), place, me: player === me })), size: list.length };
+          return { board, label: boardLabel(g.id, ranked[0]!.rules, ranked[0]!.seats), rules: ranked[0]!.rules, seats: ranked[0]!.seats, runs: ranked.map(({ player, rules: _r, board: _b, ...r }, place) => ({ ...r, id: runIdOf({ player, rules: _r, board: _b, ...r }), place, me: player === me, crown: crowned(player, g.id) })), size: list.length, top: ranked[0]!.player };
         })
         .sort((a, b) => b.size - a.size)
-        .map(({ size: _s, ...b }) => b);
+        .map(({ size: _s, top, ...b }, i) => {
+          if (i === 0) tops[g.id] = top;
+          return b;
+        });
       for (const [player, place] of bestPlace) {
         const r = runs.find((x) => x.player === player)!;
         const l = line(player, all[player]?.name ?? r.name);
@@ -209,14 +291,18 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
     const ranked = [...overall.entries()]
       .filter(([, l]) => l.points > 0 || l.played > 0)
       .sort((a, b) => b[1].points - a[1].points || b[1].won - a[1].won || a[1].name.localeCompare(b[1].name))
-      .map(([player, l], place) => ({ place, name: l.name, points: l.points, won: l.won, played: l.played, beat: l.beat, arcade: l.arcade, games: l.games.size, me: player === me }));
+      .map(([player, l], place) => ({ place, name: l.name, points: l.points, won: l.won, played: l.played, beat: l.beat, arcade: l.arcade, games: l.games.size, me: player === me, crown: crowned(player), player }));
+    for (const [game, rows] of Object.entries(tables)) {
+      rows.sort((a, b) => b.won - a.won || b.beat - a.beat || a.played - b.played || a.name.localeCompare(b.name));
+      if (rows[0]) tops[game] = rows[0].player;
+    }
     return {
-      overall: ranked,
+      // Player ids stay in here (for the crowns, and who's passed whom): never in what a page gets.
+      ids: { overall: ranked[0]?.player ?? null, games: tops },
+      overall: ranked.map(({ player: _p, ...r }) => r),
       tables: Object.entries(tables).map(([game, rows]) => ({
         game,
-        rows: rows
-          .sort((a, b) => b.won - a.won || b.beat - a.beat || a.played - b.played || a.name.localeCompare(b.name))
-          .map(({ player, ...r }, place) => ({ place, ...r, me: player === me })),
+        rows: rows.map(({ player, ...r }, place) => ({ place, ...r, me: player === me, crown: crowned(player, game) })),
       })),
       arcade,
       hidden: me ? off.has(me) : false,
@@ -228,9 +314,11 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
 
   /** The front of the leaderboard: the top hundred overall, and the top of each game's board. */
   async function standings(me: string | null, week?: number) {
-    const all = await collect(me, week);
+    const { ids: _ids, ...all } = await collect(me, week);
     return {
       ...all,
+      // Weeks gone: their top three, and each game's best.
+      hall: week === undefined ? (await hallOf()).slice(0, 4) : [],
       overall: all.overall.slice(0, 100),
       // Where the asker stands, if past the hundred shown.
       mine: all.overall.find((r) => r.me) ?? null,
@@ -318,7 +406,9 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       const people = holders.map((h, i) => (h ? { player: h, name: named(names[i]) } : null));
       if (!people.some((p) => p?.name)) return Promise.resolve();
       return inTurn(async () => {
+        await archiveIfDue();
         const all = await (async () => ((await sync.documents()).get("standings", "people")?.people as Record<string, Person> | undefined) ?? {})();
+        const before = tableOrder(all, game);
         people.forEach((p, seat) => {
           if (!p?.name) return;
           const person = (all[p.player] ??= { name: p.name, at: 0, tables: {} });
@@ -340,6 +430,13 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
           .sort((a, b) => b[1].at - a[1].at)
           .slice(0, PEOPLE);
         await sync.write("standings", "people", { people: Object.fromEntries(kept), deleted: false });
+        // Whoever won and moved up past someone: that someone hears about it.
+        const after = tableOrder(all, game);
+        people.forEach((p, seat) => {
+          if (!p?.name || !finish.won[seat]) return;
+          const passed = passedBy(before, after, p.player);
+          if (passed) tellPassed(passed, p.name, game, after.indexOf(passed), `?leaders=${encodeURIComponent(game)}`);
+        });
       });
     },
 
@@ -351,6 +448,8 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
       // Someone new sending something in becomes a player here, as at a house.
       const me = known ?? (request.method === "POST" ? newPlayerId() : null);
       const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...(me && !known ? { "set-cookie": playerCookie(me, request) } : {}) } });
+      // A new week: last week's kept before anything's shown.
+      if (request.method === "GET") await inTurn(archiveIfDue);
       // ?week=1: this week's board only.
       const week = url.searchParams.get("week") === "1" ? weekOf(now()) : undefined;
       if (url.pathname === "/leaders" && request.method === "GET") return json(await standings(me, week));
@@ -409,6 +508,7 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
         const game = checked.game;
         const board = `${checked.seats}:${JSON.stringify(checked.rules)}`;
         const result = await inTurn(async () => {
+          await archiveIfDue();
           const run: KeptRun = { id: `${now().toString(36)}${Math.floor(Math.random() * 36 ** 4).toString(36)}`, player: me, name, score: checked.score, board, rules: checked.rules, seats: checked.seats, seed: checked.seed, stage: checked.stage, at: now() };
           // This week's board first: a run that's no best ever can still be this week's best.
           const week = weekOf(now());
@@ -428,6 +528,11 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
           }
           // Keep the best of every board, most recent first among the rest.
           const next = [...runs.filter((r) => r !== mine), run].sort((a, b) => b.score - a.score).slice(0, RUNS);
+          // Someone passed on this board hears about it, with a link to race the run that did it.
+          const order = (list: KeptRun[]) => list.filter((r) => r.board === board).sort((a, b) => b.score - a.score || a.at - b.at).map((r) => r.player);
+          const after = order(next);
+          const passed = passedBy(order(runs), after, me);
+          if (passed) tellPassed(passed, name, game, after.indexOf(passed), `?race=${game}/${run.id}`);
           await sync.write("standings", `arcade/${game}`, { runs: next, deleted: false });
           await forget(game, [...runs, ...weekRuns].filter((r) => !next.includes(r) && !weekNext.includes(r)), [next, weekNext]);
           return { kept: true, best: checked.score, id: run.id! };

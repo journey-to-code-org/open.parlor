@@ -554,3 +554,18 @@ Asked for: every item of a list of fourteen. What was built, and the calls made.
 - Nothing was looked at in a browser, including the touch double-tap and the rematch bar's place over each game's end sheet.
 - The server's new paths (rematch, names, kept moves, board names) were run under bun with the rooms module stubbed, and passed; its vitest tests couldn't run here.
 - RoomTable.tsx and the Solid end card couldn't be type-checked here (no types for the rooms kit or Solid); the rest of the web changes were.
+
+## Coming back: the hall of fame, crowns, "Bo passed you" on your phone, days in a row
+
+Asked for: "what else keep going". Picked from the ideas not yet built, for coming back:
+
+- **Hall of fame.** When a week ends, its board is kept: the top three overall and each game's best (an arcade game's busiest board). The last twelve weeks are kept; the leaderboard's Overall tab shows the latest four under "🏛️ Hall of fame". It's done by whatever comes first in the new week (a page asking, a table finishing, a run sent in), before anything of the new week is written over the old.
+- **Crowns.** Last week's winner overall, and each game's, wear a 👑 by their name on every board all this week. Player ids stay on the server: a page gets names and crowns only.
+- **"Bo passed you", on your phone.** Whoever passes someone on a board (a table game won, an arcade run kept) sends that someone a notice, if they've turned notifications on: "🏆 Bo passed you at Tower of Ryan. You're 4th now. Race their run and take it back?", which opens the race (for a table game, the game's board). Only the one passed directly, only someone who was ahead before, and at most one notice every six hours a person. "Get a buzz when someone passes you" is at the foot of the leaderboard (the parlor's notifications, as for challenges).
+- **Daily boards named.** Tower of Ryan's daily run already has a board of its own each day; it's now called "Daily · 2026-12-07".
+- **Days in a row.** The front page says "🔥 4 days in a row at the parlor. Play anything today to make it 5." when there's a streak of two or more and today isn't played yet. Any game counts; it's kept on the device, by its own calendar.
+
+### Not verified
+
+- The server's new parts ran under bun with the rooms module stubbed (and its tests were added); no notice was sent to a real phone.
+- Nothing was looked at in a browser.

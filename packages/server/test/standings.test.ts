@@ -4,7 +4,7 @@ import { memoryLog } from "@zubra/sync/server";
 import { arcadeGame, recorder } from "@journey-to-code/games";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCardRoom } from "../src/app.js";
-import { createStandings, finishOf, POINTS, weekEnds, weekOf } from "../src/standings.js";
+import { createStandings, finishOf, passedBy, POINTS, weekEnds, weekOf } from "../src/standings.js";
 
 const BASE = "http://test";
 let open: ReturnType<typeof createCardRoom>[] = [];
@@ -72,6 +72,28 @@ describe("the parlor's leaderboard", () => {
     const thisWeek = (await (await weekly.fetch(new Request("http://parlor.test/leaders/game/spades?week=1")))!.json()) as { kind: string };
     expect(thisWeek.kind).toBe("empty");
     expect(new Date(weekEnds(weekOf(clock))).toISOString()).toBe("2026-12-14T00:00:00.000Z");
+  });
+
+  it("keeps last week in the hall of fame, crowns its winners, and tells whoever's passed", async () => {
+    expect(passedBy(["a", "b"], ["b", "a"], "b")).toBe("a");
+    expect(passedBy(["a", "b"], ["a", "b"], "b")).toBeNull();
+    // Nobody is passed by someone they were never ahead of.
+    expect(passedBy([], ["b", "a"], "b")).toBeNull();
+    const docs = new Map<string, Record<string, unknown>>();
+    const sync = { write: async (c: string, k: string, f: Record<string, unknown>) => void docs.set(`${c}/${k}`, f), documents: async () => ({ get: (c: string, k: string) => docs.get(`${c}/${k}`) }) };
+    let clock = Date.UTC(2026, 11, 1);
+    const told: { player: string; title: string }[] = [];
+    const s = createStandings(sync, { now: () => clock, notify: async (player, n) => void told.push({ player, title: n.title }) });
+    await s.tableFinished("hearts", { over: true, order: [0, 1], winners: [0], teams: false }, ["ann", "bo"], ["Ann", "Bo"]);
+    await s.tableFinished("hearts", { over: true, order: [1, 0], winners: [1], teams: false }, ["ann", "bo"], ["Ann", "Bo"]);
+    await s.tableFinished("hearts", { over: true, order: [1, 0], winners: [1], teams: false }, ["ann", "bo"], ["Ann", "Bo"]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(told).toEqual([{ player: "ann", title: "🏆 Bo passed you at Hearts" }]);
+    clock = Date.UTC(2026, 11, 8);
+    const all = (await (await s.fetch(new Request("http://parlor.test/leaders")))!.json()) as { hall: { overall: { name: string }[] }[]; overall: { name: string; crown: boolean }[] };
+    expect(all.hall[0]!.overall.map((r) => r.name)).toEqual(["Bo", "Ann"]);
+    expect(all.overall.find((r) => r.name === "Bo")!.crown).toBe(true);
+    expect(JSON.stringify(all)).not.toContain('"player"');
   });
 
   it("keeps an arcade run only once it's played again here, and ranks everyone together", async () => {

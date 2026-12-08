@@ -4060,3 +4060,6 @@ button.word-tile:active:not(:disabled) { transform: translateY(2px); }
 .rematch { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; width: min(560px, calc(100% - 24px)); padding: 10px 14px; border-radius: 16px; background: var(--felt-dark); border: 2px solid var(--gold); box-shadow: var(--elev-3); color: var(--cream); }
 .rematch small { opacity: 0.8; }
 .leaders-unreached { padding: 12px 14px; border-radius: 12px; background: rgb(255 255 255 / 0.06); }
+.leaders-hall { margin-top: 28px; }
+.leaders-hall details { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.05); }
+.leaders-hall ul { margin: 6px 0 0; padding-left: 18px; }

@@ -3,6 +3,7 @@
 // Bo for 3rd at Hearts". Nothing at all for someone not on the leaderboard, or with no server.
 import { useEffect, useState } from "react";
 import { ARCADE_LIST, GAME_LIST } from "../GamePicker";
+import { dayStreak } from "../storage";
 import { fetchStandings, isNewWeek, newsSince, ordinal, toPass, type News, type Standing } from "../leaders";
 
 const named = (id: string) => [...GAME_LIST, ...ARCADE_LIST].find((g) => g.id === id);
@@ -19,6 +20,8 @@ export function LeaderNews({ onGame, onBoard }: { onGame: (game: string) => void
   const [news, setNews] = useState<News[]>([]);
   const [next, setNext] = useState<Standing | null>(null);
   const [newWeek, setNewWeek] = useState(false);
+  // Days in a row at the parlor, any game: worth keeping going.
+  const [streak] = useState(() => dayStreak());
   useEffect(() => {
     let live = true;
     void fetchStandings().then((all) => {
@@ -33,9 +36,17 @@ export function LeaderNews({ onGame, onBoard }: { onGame: (game: string) => void
       live = false;
     };
   }, []);
-  if (!news.length && !next && !newWeek) return null;
+  const keepGoing = streak.days >= 2 && !streak.today;
+  if (!news.length && !next && !newWeek && !keepGoing) return null;
   return (
     <aside className="leader-news" aria-label="The leaderboard">
+      {keepGoing && (
+        <p>
+          <span aria-hidden="true">🔥</span> <span>
+            {streak.days} days in a row at the parlor. Play anything today to make it {streak.days + 1}.
+          </span>
+        </p>
+      )}
       {newWeek && (
         <p>
           <span aria-hidden="true">🗓️</span> <span>A new week on the leaderboard: everyone's back to zero on this week's board.</span>{" "}
