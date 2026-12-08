@@ -1063,6 +1063,8 @@ docker run -p 8787:8787 -v spades:/data cardroom
 | `CARDROOM_WATCH` | Where the built watch page is, if not `packages/watch/dist` |
 | `CARDROOM_ADMIN` | Where the built admin app is, if not `packages/admin/dist/browser` |
 | `CARDROOM_WASM` | Where the built WebAssembly games are, if not `packages/wasm/dist` |
+| `CARDROOM_ANDROID_PACKAGE` | The Android app's package name, for `/.well-known/assetlinks.json` (see [android/README.md](android/README.md)) |
+| `CARDROOM_ANDROID_FINGERPRINTS` | Its signing keys' SHA-256 fingerprints, comma-separated: the upload key's, and Google Play's app signing key's |
 | `PORT` | The port to listen on (8787; Railway sets its own) |
 
 The older `SPADES_*` names for these still work; `CARDROOM_*` wins if both are set. Keep the
@@ -1187,3 +1189,7 @@ Keep the parlor in a project of its own, so `railway config apply` can never tou
 
 See [docs/SPEC.md](docs/SPEC.md) for the original plan.
 See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next: board games, dice, tiles and table sports.
+
+The Android app (a Trusted Web Activity, built with Bubblewrap): see [android/README.md](android/README.md).
+
+Copyright © 2026 Mikey Nichols. All rights reserved: see [LICENSE](LICENSE).

@@ -1,0 +1,19 @@
+# What Bubblewrap generates from twa-manifest.json (`bubblewrap update`): made again on every build.
+app/
+gradle/
+build/
+.gradle/
+gradlew
+gradlew.bat
+build.gradle
+settings.gradle
+gradle.properties
+local.properties
+manifest-checksum.txt
+store_icon.png
+*.apk
+*.aab
+*.idsig
+# The signing key and its passwords: never in the repository. Keep a copy somewhere safe.
+*.keystore
+*.jks
