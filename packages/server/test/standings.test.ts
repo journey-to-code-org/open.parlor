@@ -4,7 +4,7 @@ import { memoryLog } from "@zubra/sync/server";
 import { arcadeGame, recorder } from "@journey-to-code/games";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCardRoom } from "../src/app.js";
-import { createStandings, finishOf, POINTS } from "../src/standings.js";
+import { createStandings, finishOf, POINTS, weekEnds, weekOf } from "../src/standings.js";
 
 const BASE = "http://test";
 let open: ReturnType<typeof createCardRoom>[] = [];
@@ -64,6 +64,14 @@ describe("the parlor's leaderboard", () => {
     const body = (await hearts.json()) as { kind: string; people: number; rows: { place: number; name: string; won: number }[] };
     expect(body.kind).toBe("table");
     expect(body.rows.map((r) => [r.place, r.name])).toEqual([[0, "Bo"], [1, "Ann"], [2, "Cy"]]);
+    // This week's board starts again on Monday: last week's tables aren't on it.
+    let clock = Date.UTC(2026, 11, 1);
+    const weekly = createStandings(sync, { now: () => clock });
+    await weekly.tableFinished("spades", { phase: "finished", winner: 0 }, ["ann", null, "cy", null], ["Ann", "B1", "Cy", "B2"]);
+    clock = Date.UTC(2026, 11, 8);
+    const thisWeek = (await (await weekly.fetch(new Request("http://parlor.test/leaders/game/spades?week=1")))!.json()) as { kind: string };
+    expect(thisWeek.kind).toBe("empty");
+    expect(new Date(weekEnds(weekOf(clock))).toISOString()).toBe("2026-12-14T00:00:00.000Z");
   });
 
   it("keeps an arcade run only once it's played again here, and ranks everyone together", async () => {

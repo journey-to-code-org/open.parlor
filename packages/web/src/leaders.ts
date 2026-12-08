@@ -73,6 +73,24 @@ export async function sendOn(what: { title: string; text: string; url: string })
   }
 }
 
+// The week (Monday to Sunday, UTC) as the server counts it (standings.ts, `weekOf`).
+const WEEK_KEY = "parlor.leaders.week";
+export const weekOf = (ms: number) => Math.floor((ms / 86_400_000 + 3) / 7);
+
+/** Whether a new week has started since this device last asked (and it has asked before). Remembers this one. */
+export function isNewWeek(now = Date.now()): boolean {
+  const week = weekOf(now);
+  let was: number | null = null;
+  try {
+    const kept = localStorage.getItem(WEEK_KEY);
+    was = kept === null ? null : Number(kept);
+    localStorage.setItem(WEEK_KEY, String(week));
+  } catch {
+    /* no storage */
+  }
+  return was !== null && was < week;
+}
+
 // What's changed since this device last looked: places kept per board, to tell "Bo passed you".
 const SEEN_KEY = "parlor.leaders.seen";
 

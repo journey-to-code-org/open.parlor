@@ -45,8 +45,36 @@ interface Board {
   mine?: Run | null;
 }
 /** One game's own board (GET leaders/game/<id>). */
-type GameBoard = { game: string; hidden: boolean } & ({ kind: "table"; people: number; rows: TableRow[]; mine: TableRow | null } | { kind: "arcade"; name: string; emoji: string; boards: Board[] } | { kind: "empty" });
+type GameBoard = { game: string; hidden: boolean; week?: Week } & ({ kind: "table"; people: number; rows: TableRow[]; mine: TableRow | null } | { kind: "arcade"; name: string; emoji: string; boards: Board[] } | { kind: "empty" });
+/** This week, and when it ends; `only` when the board is this week's alone. */
+interface Week {
+  id: number;
+  ends: number;
+  only: boolean;
+}
+/** "3 days left", "5 hours left". */
+const left = (ends: number) => {
+  const hours = Math.max(1, Math.round((ends - Date.now()) / 3_600_000));
+  return hours >= 36 ? `${Math.round(hours / 24)} days left` : `${hours} hour${hours === 1 ? "" : "s"} left`;
+};
+
+/** All time, or this week (which starts again on Monday). */
+function WhenPicker({ weekly, onWeekly, week }: { weekly: boolean; onWeekly: (weekly: boolean) => void; week?: Week }) {
+  return (
+    <div className="leaders-when" role="group" aria-label="Which time">
+      <button type="button" className={weekly ? "secondary small" : "primary small"} aria-pressed={!weekly} onClick={() => onWeekly(false)}>
+        All time
+      </button>
+      <button type="button" className={weekly ? "primary small" : "secondary small"} aria-pressed={weekly} onClick={() => onWeekly(true)}>
+        This week
+      </button>
+      {weekly && week && <small>Starts again Monday: {left(week.ends)}.</small>}
+    </div>
+  );
+}
+
 interface Standings {
+  week: Week;
   overall: Overall[];
   mine: Overall | null;
   tables: { game: string; people: number; rows: TableRow[] }[];
@@ -176,14 +204,15 @@ function OneGame({ game, onAll, onPick, onRace }: { game: string; onAll: () => v
   const [got, setGot] = useState<GameBoard | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [weekly, setWeekly] = useState(false);
   const load = () =>
-    fetch(`leaders/game/${encodeURIComponent(game)}`, { credentials: "same-origin" })
+    fetch(`leaders/game/${encodeURIComponent(game)}${weekly ? "?week=1" : ""}`, { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((body: GameBoard) => setGot(body))
       .catch(() => setError("This game's board can't be reached just now."));
   useEffect(() => {
     void load();
-  }, [game]);
+  }, [game, weekly]);
   const g = got?.kind === "arcade" ? got : named(game);
   const boards = got?.kind === "arcade" ? got.boards : [];
   const { board, picker } = useBoards(boards.length ? boards : [{ board: "", label: "", people: 0, runs: [] }], game);
@@ -205,9 +234,10 @@ function OneGame({ game, onAll, onPick, onRace }: { game: string; onAll: () => v
           </button>
         </p>
       </header>
+      <WhenPicker weekly={weekly} onWeekly={setWeekly} week={got?.week} />
       {error && <p className="error">{error}</p>}
       {!got && !error && <p className="leaders-quiet">Fetching the board…</p>}
-      {got?.kind === "empty" && <p className="leaders-quiet">Finish a game of {g.name} here and you'll be the first on its board.</p>}
+      {got?.kind === "empty" && <p className="leaders-quiet">{weekly ? `Nobody's played ${g.name} here this week. Be the first and you're top of it.` : `Finish a game of ${g.name} here and you'll be the first on its board.`}</p>}
       {got?.kind === "table" && (
         <section aria-label={`${g.name} leaderboard`}>
           <p className="leaders-how">
@@ -242,7 +272,7 @@ function OneGame({ game, onAll, onPick, onRace }: { game: string; onAll: () => v
             className="secondary"
             onClick={() => {
               const at = got.kind === "table" ? got.mine : board.mine;
-              const text = at ? `I'm ${ordinal(at.place + 1)} at ${g.name} on the parlor's leaderboard. Think you can pass me?` : `The ${g.name} leaderboard on the parlor. Think you can get on it?`;
+              const text = at ? `I'm ${ordinal(at.place + 1)} at ${g.name} on the parlor's leaderboard${weekly ? " this week" : ""}. Think you can pass me?` : `The ${g.name} leaderboard on the parlor. Think you can get on it?`;
               void sendOn({ title: `${g.name} leaderboard`, text, url: boardUrl(game) }).then((how) => how === "copied" && setSent("Link copied"));
             }}
           >
@@ -271,15 +301,16 @@ function Everyone({ onLeave, onPick, onGame, onRace }: { onLeave: () => void; on
   const [got, setGot] = useState<Standings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"overall" | "tables" | "arcade">("overall");
+  const [weekly, setWeekly] = useState(false);
 
   const load = () =>
-    fetch("leaders", { credentials: "same-origin" })
+    fetch(weekly ? "leaders?week=1" : "leaders", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((body: Standings) => setGot(body))
       .catch(() => setError("The leaderboard can't be reached just now."));
   useEffect(() => {
     void load();
-  }, []);
+  }, [weekly]);
 
   // Every game's own board, to jump to: the ones with anyone on them first, then the rest.
   const onBoards = new Set([...(got?.tables ?? []).map((t) => t.game), ...(got?.arcade ?? []).map((g) => g.game)]);
@@ -319,6 +350,7 @@ function Everyone({ onLeave, onPick, onGame, onRace }: { onLeave: () => void; on
           </button>
         ))}
       </nav>
+      <WhenPicker weekly={weekly} onWeekly={setWeekly} week={got?.week} />
       {error && <p className="error">{error}</p>}
       {!got && !error && <p className="leaders-quiet">Fetching the standings…</p>}
       {got && tab === "overall" && (
@@ -327,7 +359,7 @@ function Everyone({ onLeave, onPick, onGame, onRace }: { onLeave: () => void; on
             Parlor points: {got.points.win} for a table game won, 1 more for every person you finish ahead of, and up to {got.points.arcadeTop} for a place in an arcade game's top {got.points.arcadeTop}.
           </p>
           {got.overall.length === 0 ? (
-            <p className="leaders-quiet">Nobody on it yet. Finish a game at a table, or a run at the arcade, and you could be the first.</p>
+            <p className="leaders-quiet">{weekly ? "Nobody on it yet this week: it's anyone's. Finish a game or a run and you're top of it." : "Nobody on it yet. Finish a game at a table, or a run at the arcade, and you could be the first."}</p>
           ) : (
             <ol className="leaders-list">
               {got.overall.map((r) => (

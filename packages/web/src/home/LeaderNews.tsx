@@ -3,7 +3,7 @@
 // Bo for 3rd at Hearts". Nothing at all for someone not on the leaderboard, or with no server.
 import { useEffect, useState } from "react";
 import { ARCADE_LIST, GAME_LIST } from "../GamePicker";
-import { fetchStandings, newsSince, ordinal, toPass, type News, type Standing } from "../leaders";
+import { fetchStandings, isNewWeek, newsSince, ordinal, toPass, type News, type Standing } from "../leaders";
 
 const named = (id: string) => [...GAME_LIST, ...ARCADE_LIST].find((g) => g.id === id);
 const where = (s: Standing) => (s.key === "overall" ? "on the parlor's leaderboard" : `at ${named(s.game)?.name ?? s.game}${s.label ? ` (${s.label})` : ""}`);
@@ -18,11 +18,14 @@ function nearest(all: Standing[]): Standing | null {
 export function LeaderNews({ onGame, onBoard }: { onGame: (game: string) => void; onBoard: (game?: string) => void }) {
   const [news, setNews] = useState<News[]>([]);
   const [next, setNext] = useState<Standing | null>(null);
+  const [newWeek, setNewWeek] = useState(false);
   useEffect(() => {
     let live = true;
     void fetchStandings().then((all) => {
       if (!live || !all) return;
       const slipped = newsSince(all);
+      // A new week since this device last looked: the weekly board is wide open (for anyone who's on the leaderboard at all).
+      setNewWeek(all.length > 0 && isNewWeek());
       setNews(slipped.slice(0, 2));
       if (!slipped.length) setNext(nearest(all));
     });
@@ -30,9 +33,17 @@ export function LeaderNews({ onGame, onBoard }: { onGame: (game: string) => void
       live = false;
     };
   }, []);
-  if (!news.length && !next) return null;
+  if (!news.length && !next && !newWeek) return null;
   return (
     <aside className="leader-news" aria-label="The leaderboard">
+      {newWeek && (
+        <p>
+          <span aria-hidden="true">🗓️</span> <span>A new week on the leaderboard: everyone's back to zero on this week's board.</span>{" "}
+          <button type="button" className="tool-link" onClick={() => onBoard()}>
+            See who's on it
+          </button>
+        </p>
+      )}
       {news.map(({ standing: s, was }) => (
         <p key={s.key}>
           <span aria-hidden="true">📉</span>{" "}
