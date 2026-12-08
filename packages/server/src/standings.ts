@@ -400,7 +400,7 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
      * A table finished: count each person at it. `holders` is the player sitting at each seat (null
      * for a bot or an empty one), `names` what each seat was called.
      */
-    tableFinished(game: string, summary: unknown, holders: (string | null)[], names: (string | undefined)[]) {
+    tableFinished(game: string, summary: unknown, holders: (string | null)[], names: (string | null | undefined)[]) {
       const finish = finishOf(summary, holders.length);
       if (!finish) return Promise.resolve();
       const people = holders.map((h, i) => (h ? { player: h, name: named(names[i]) } : null));
