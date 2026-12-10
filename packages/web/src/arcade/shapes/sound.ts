@@ -202,6 +202,54 @@ export const shapestormSound = {
     if (!o) return;
     hiss(o, 0.4, 0.18, 400, 6000, "bandpass");
   },
+  /** A shot stopped by a shield, a shell or a snake's tail: a hard metallic tick. */
+  clang(pan = 0) {
+    const o = out();
+    if (!o || !room("clang", 60)) return;
+    tone(o, "square", 2400, 1800, 0.05, 0.03, 0, { type: "highpass", freq: 1500 }, pan);
+    tone(o, "triangle", 3100, 3100, 0.08, 0.02, 0, undefined, pan);
+  },
+  /** A boss arriving: a low swelling drone and a falling siren. */
+  bossIn() {
+    const o = out();
+    if (!o) return;
+    tone(o, "sawtooth", 55, 55, 1.6, 0.18, 0, { type: "lowpass", freq: 400 });
+    tone(o, "square", 880, 220, 1.2, 0.05, 0.2, { type: "lowpass", freq: 2400 });
+    hiss(o, 1.4, 0.18, 200, 2000, "bandpass");
+  },
+  /** A boss brought down: the biggest blast there is, then a run up the scale. */
+  bossDown() {
+    const o = out();
+    if (!o) return;
+    tone(o, "sine", 80, 22, 1.8, 0.6);
+    hiss(o, 2.0, 0.45, 6000, 80);
+    for (let i = 0; i < 8; i++) tone(o, "triangle", runNote(5 + i), runNote(5 + i), 0.2, 0.06, 0.5 + i * 0.07);
+  },
+  /** A boss's ring of bolts going out. */
+  volley(pan = 0) {
+    const o = out();
+    if (!o || !room("volley", 300)) return;
+    tone(o, "square", 300, 900, 0.18, 0.05, 0, { type: "lowpass", freq: 2000 }, pan);
+  },
+  /** A power-up arriving somewhere in the arena: a glint. */
+  powerIn(pan = 0) {
+    const o = out();
+    if (!o) return;
+    [0, 0.06, 0.12].forEach((at, i) => tone(o, "sine", runNote(12 + i * 2), runNote(12 + i * 2), 0.12, 0.04, at, undefined, pan));
+  },
+  /** A power-up taken: a bright rising chord. */
+  power() {
+    const o = out();
+    if (!o) return;
+    tone(o, "sawtooth", 220, 880, 0.35, 0.07, 0, { type: "lowpass", freq: 3000 });
+    [7, 9, 12].forEach((step, i) => tone(o, "triangle", runNote(step), runNote(step), 0.25, 0.06, 0.05 + i * 0.05));
+  },
+  /** A power-up run out: a little falling blip. */
+  powerOut() {
+    const o = out();
+    if (!o) return;
+    tone(o, "triangle", 660, 330, 0.2, 0.05);
+  },
   /** The last one flying. */
   won() {
     const o = out();

@@ -18,6 +18,9 @@ const COLOURS: Record<string, string> = {
   purple: "#c77dff",
   pink: "#ff6ad5",
   orange: "#ffa24a",
+  cyan: "#3ff5e8",
+  yellow: "#fff14d",
+  silver: "#d6e2ff",
   white: "#ffffff",
 };
 const colour = (tone?: string) => (tone && COLOURS[tone]) || "#ffffff";
@@ -223,6 +226,10 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   const DIAMOND: [number, number][] = [[1, 0], [0, 0.7], [-1, 0], [0, -0.7]];
   const SQUARE: [number, number][] = [[0.8, 0.8], [-0.8, 0.8], [-0.8, -0.8], [0.8, -0.8]];
   const PINWHEEL: [number, number][] = [[0, 0], [0.9, -0.3], [0.9, 0.3], [0, 0], [0.3, 0.9], [-0.3, 0.9], [0, 0], [-0.9, 0.3], [-0.9, -0.3], [0, 0], [-0.3, -0.9], [0.3, -0.9]];
+  const RING12: [number, number][] = Array.from({ length: 12 }, (_, i) => [Math.cos((i * Math.PI) / 6), Math.sin((i * Math.PI) / 6)]);
+  const HEX: [number, number][] = Array.from({ length: 6 }, (_, i) => [Math.cos((i * Math.PI) / 3), Math.sin((i * Math.PI) / 3)]);
+  const OCT: [number, number][] = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+  const STAR: [number, number][] = Array.from({ length: 12 }, (_, i) => [Math.cos((i * Math.PI) / 6) * (i % 2 ? 0.45 : 1), Math.sin((i * Math.PI) / 6) * (i % 2 ? 0.45 : 1)]);
   const SHIP: [number, number][] = [[1.1, 0], [-0.5, 0.75], [-0.15, 0.3], [-0.6, 0], [-0.15, -0.3], [-0.5, -0.75]];
   const toRad = (a?: number) => ((a ?? 0) / 100) * (Math.PI / 180);
 
@@ -274,6 +281,24 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
           ctx.globalAlpha = 1;
         }
         glow(SHIP, t.x, t.y, t.r * 1.1, a, t.tone, t.ghost ? fade : 1, true, 0.2);
+        // A power-up working: a ring round the ship in its colour (a bubble for the shield), and the seconds left as an arc.
+        if (t.mark) {
+          const tone = t.mark === "shield" ? "white" : t.mark === "rapid" ? "red" : t.mark === "spread" ? "green" : "blue";
+          const left = Math.min(1, (t.level ?? 0) / 10);
+          const warn = (t.level ?? 0) <= 2 ? 0.4 + 0.6 * Math.abs(Math.sin(frame / 4)) : 1;
+          ctx.strokeStyle = colour(tone);
+          ctx.globalAlpha = (t.mark === "shield" ? 0.55 : 0.35) * warn;
+          ctx.lineWidth = (t.mark === "shield" ? 5 : 3) * dpr;
+          ctx.beginPath();
+          ctx.arc(t.x * scale, t.y * scale, (t.r + 110) * scale, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 0.9 * warn;
+          ctx.lineWidth = 2 * dpr;
+          ctx.beginPath();
+          ctx.arc(t.x * scale, t.y * scale, (t.r + 170) * scale, -Math.PI / 2, -Math.PI / 2 + left * Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
         break;
       }
       case "wreck": {
@@ -343,6 +368,80 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         glow(SQUARE, t.x, t.y, t.r, a, t.tone, fade, true, 0.08);
         glow(SQUARE, t.x, t.y, t.r * 0.55, -a, t.tone, fade, true, 0.15);
         break;
+      case "foe:snake":
+        // The head: an arrowhead with eyes, pointed the way it's going.
+        glow([[1.1, 0], [-0.6, 0.8], [-0.3, 0], [-0.6, -0.8]], t.x, t.y, t.r, a, t.tone, fade, true, 0.3);
+        break;
+      case "foe:snake-tail":
+        glow(RING12, t.x, t.y, t.r, 0, t.tone, fade * 0.8, true, 0.12);
+        break;
+      case "foe:layer":
+        glow(HEX, t.x, t.y, t.r, a + frame * 0.02, t.tone, fade, true, 0.12);
+        glow(HEX, t.x, t.y, t.r * 0.45, -a, t.tone, fade, true, 0.3);
+        break;
+      case "foe:mine": {
+        // A small spiked star, blinking.
+        const blink = 0.55 + 0.45 * Math.abs(Math.sin(frame / 7 + t.id));
+        glow(STAR, t.x, t.y, t.r, frame * 0.04, t.tone, blink, true, 0.25);
+        break;
+      }
+      case "foe:guard": {
+        // A ring, and its shield: a bright arc across its front.
+        glow(RING12, t.x, t.y, t.r * 0.75, 0, t.tone, fade, true, 0.1);
+        ctx.strokeStyle = "#ffffff";
+        ctx.globalAlpha = 0.9 * fade;
+        ctx.lineWidth = 6 * dpr;
+        ctx.beginPath();
+        ctx.arc(t.x * scale, t.y * scale, t.r * scale, a - 1.22, a + 1.22);
+        ctx.stroke();
+        ctx.globalAlpha = 0.3 * fade;
+        ctx.lineWidth = 14 * dpr;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        break;
+      }
+      case "foe:boss": {
+        // A big shell of eight petals: shut tight, or open with its core showing; its health round it.
+        const open = t.mark === "open";
+        const spin = frame * 0.01;
+        for (let i = 0; i < 8; i++) {
+          const ang = spin + (i * Math.PI) / 4;
+          const out = open ? 1.25 : 0.95;
+          glow([[0.35, -0.22], [out, -0.14], [out, 0.14], [0.35, 0.22]], t.x, t.y, t.r, ang, t.tone, fade, true, 0.15);
+        }
+        glow(OCT, t.x, t.y, t.r * 0.45, -spin * 2, open ? "white" : t.tone, fade, true, open ? 0.5 : 0.15);
+        if (open) {
+          const pulse = 0.6 + 0.4 * Math.sin(frame / 4);
+          glow(RING12, t.x, t.y, t.r * 0.2 * (1 + pulse * 0.3), 0, "yellow", 1, true, 0.6);
+        }
+        const health = (t.health ?? 1000) / 1000;
+        ctx.globalAlpha = 0.8;
+        ctx.strokeStyle = colour("red");
+        ctx.lineWidth = 4 * dpr;
+        ctx.beginPath();
+        ctx.arc(t.x * scale, t.y * scale, t.r * 1.45 * scale, -Math.PI / 2, -Math.PI / 2 + health * Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        break;
+      }
+      case "foe:bolt":
+        glow(RING12, t.x, t.y, t.r, 0, t.tone, 1, true, 0.6);
+        break;
+      case "power": {
+        // A turning square, a ring, and what it is: R(apid), S(pread), B(ounce), or the shield's ring.
+        const bob = Math.sin(frame / 10 + t.id) * 30;
+        glow(SQUARE, t.x, t.y + bob, t.r * 0.8, frame * 0.03, t.tone, t.ghost ? fade : 1, true, 0.2);
+        glow(RING12, t.x, t.y + bob, t.r * 1.2, 0, t.tone, (t.ghost ? fade : 1) * 0.5);
+        ctx.globalAlpha = t.ghost ? fade : 1;
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = `800 ${Math.round(11 * dpr)}px ${FONT}`;
+        ctx.fillText({ rapid: "R", spread: "S", bounce: "B", shield: "◎" }[t.mark ?? ""] ?? "?", t.x * scale, (t.y + bob) * scale);
+        ctx.textBaseline = "alphabetic";
+        ctx.globalAlpha = 1;
+        break;
+      }
       case "foe:invader":
         // Sent by a rival in Overflow: an arrowhead, pointed the way it's coming.
         glow([[1, 0], [-0.8, 0.7], [-0.4, 0], [-0.8, -0.7]], t.x, t.y, t.r, a, t.tone, fade, true, 0.15);
@@ -572,6 +671,48 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       case "back":
         rings.push({ x: e.x, y: e.y, r: 600, grow: -18, life: 30, colour: "#ffffff" });
         if (loud && mine) shapestormSound.back();
+        break;
+      case "clang":
+        burst(e.x, e.y, 3, "white", 25);
+        if (loud) shapestormSound.clang(pan);
+        break;
+      case "boss":
+        rings.push({ x: e.x, y: e.y, r: 2400, grow: -70, life: 30, colour: colour("red") });
+        ripples.push({ x: e.x, y: e.y, power: 300, age: 0 });
+        shake = Math.max(shake, 10);
+        if (loud) shapestormSound.bossIn();
+        shapestormBuzz.wellGone();
+        music?.drop();
+        break;
+      case "boss-down":
+        burst(e.x, e.y, 300, "red", 160);
+        burst(e.x, e.y, 150, "yellow", 110);
+        cores.push({ x: e.x, y: e.y, r: 2400, life: 30, of: 30, colour: colour("yellow") });
+        rings.push({ x: e.x, y: e.y, r: 300, grow: 160, life: 40, colour: "#ffffff" });
+        ripples.push({ x: e.x, y: e.y, power: 600, age: 0 });
+        shake = Math.max(shake, 22);
+        flash = Math.max(flash, 0.4);
+        if (e.text) words.push({ x: e.x, y: e.y, text: e.text, life: 80, colour: "#ffffff" });
+        if (loud) shapestormSound.bossDown();
+        shapestormBuzz.down();
+        break;
+      case "volley":
+        if (loud) shapestormSound.volley(pan);
+        break;
+      case "power-in":
+        rings.push({ x: e.x, y: e.y, r: 700, grow: -20, life: 25, colour: "#ffffff" });
+        if (loud) shapestormSound.powerIn(pan);
+        break;
+      case "power":
+        rings.push({ x: e.x, y: e.y, r: 200, grow: 80, life: 20, colour: "#ffffff" });
+        if (mine) {
+          if (e.text) words.push({ x: e.x, y: e.y - 300, text: says(e.text), life: 60, colour: "#ffffff" });
+          if (loud) shapestormSound.power();
+          shapestormBuzz.extra();
+        }
+        break;
+      case "power-out":
+        if (loud && mine) shapestormSound.powerOut();
         break;
       case "won":
         if (loud && mine) shapestormSound.won();

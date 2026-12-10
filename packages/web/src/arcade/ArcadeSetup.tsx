@@ -1,6 +1,7 @@
 // The setup screen for an arcade game: the rules, whether computer players join you, how the
 // controls work, your best score, then Play. An arcade game is played against the game itself, so
 // there is no table to open and nobody to name.
+import { coachAgain } from "./shapes/coach";
 import { arcadeGame, points, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
@@ -305,7 +306,14 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
         id === "skyfire" ? (
           <Toggle label="Guns fire by themselves" description="Off: hold Z or Space to fire. On a touch screen they always fire while your finger is down." checked={autofire} onChange={setAutofire} />
         ) : id === "shapestorm" ? (
-          <Toggle label="Aim assist" description="With a thumb or a controller, your aim bends onto a shape close to where you're pointing. Never with the keys or a mouse." checked={aimAssist} onChange={(on) => (setAimAssist(on), saveAimAssist(on))} />
+          <>
+            <Toggle label="Aim assist" description="With a thumb or a controller, your aim bends onto a shape close to where you're pointing. Never with the keys or a mouse." checked={aimAssist} onChange={(on) => (setAimAssist(on), saveAimAssist(on))} />
+            <p className="fine">
+              <button type="button" className="tool-link" onClick={(e) => (coachAgain(), ((e.currentTarget as HTMLButtonElement).textContent = "The tips will show next game"))}>
+                Show me the controls again
+              </button>
+            </p>
+          </>
         ) : (
           <p className="fine">Sounds follow the switch at the bottom of the game's screen.</p>
         )
