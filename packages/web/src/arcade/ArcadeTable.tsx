@@ -26,6 +26,7 @@ import { createShapestormScreen, holdShapestormMusic, stopShapestormMusic } from
 import { recordShapestormDaily, shapestormStreak } from "./shapes/daily";
 import { createStormTally, settleStormFeats } from "./shapes/feats";
 import { loadShapestormShip } from "./shapes/ships";
+import { loadPaint, PAINTS } from "./shapes/colours";
 import { coachDone as stormCoachDone, coachedAlready as stormCoached, createShapestormCoach } from "./shapes/coach";
 import { ShopIcon } from "./tower/ShopIcon";
 import { RunCounter, tallyLines } from "./tower/looks";
@@ -413,7 +414,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     setChallenged(undefined);
     // Words that name a seat ({0}, as Tower of Ryan's raids and the traitor's reveal do) are written with names.
     const seatNames = (table ?? stream)?.names ?? Array.from({ length: seats }, (_, i) => (i === 0 ? "You" : `Computer ${i}`));
-    const screen = id === "shapestorm" ? createShapestormScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), () => (controls as { pads?: () => ShapestormPads }).pads?.() ?? { move: null, aim: null }, () => mySeat) : createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
+    // Shapestorm: your paint job (a feat's reward), on your screen only.
+    const myPaint = id === "shapestorm" ? loadPaint().colour : "";
+    const screen = id === "shapestorm" ? createShapestormScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), () => (controls as { pads?: () => ShapestormPads }).pads?.() ?? { move: null, aim: null }, () => mySeat, () => myPaint) : createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
     screen.resize();
     gl.current?.reset();
     controls.clear();
@@ -546,6 +549,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           towerNotes = [
             ...daily,
             ...feats.earned.map((f) => `New feat: ${f.label}. ${f.hint}`),
+            ...feats.earned.flatMap((f) => PAINTS.filter((p) => p.feat === f.id).map((p) => `New paint job unlocked: ${p.name}. Pick it on the setup page.`)),
             feats.next ? `Next feat: ${feats.next.feat.label} (${Math.round(feats.next.near * 100)}% there). ${feats.next.feat.hint}` : null,
             `Feats: ${feats.done} of ${feats.of}.`,
           ].filter((x): x is string => !!x);
