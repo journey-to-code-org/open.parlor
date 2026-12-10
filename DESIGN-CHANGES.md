@@ -647,3 +647,9 @@ Asked for: the first three of a list of enhancements, gone through extensively: 
 ## Shapestorm: feats
 
 Fifteen feats, kept on this device as Tower of Ryan's are, so there's always a next goal: levels 5, 10 and 15; ×99; a million and ten million in a run; a boss, three bosses; level 5 without a bomb; five power-ups in a run; ten caught by one gate; level 5 in Pacifism; bringing a crewmate back; winning Overflow; 100,000 in a daily run. They're counted only from what the screen is told (no engine change), only for the pilot at this screen, and not while watching, replaying or streaming. The end of a run lists new feats and the closest next one; the setup line shows how many are done. Decided: "bringing a crewmate back" counts for every pilot flying when the rescue lands, since the engine doesn't say who stood by the wreck.
+
+## Shapestorm: choosing a ship
+
+- A **Ship** choice on Shapestorm's setup (Arrow, Dart, Hammer, Comet), remembered on this device, with a line on what the chosen one does. Computer players in your crew fly the other ships in turn, so a crew shows them off.
+- Decided: the ships go into the rules as flown (`ships`), so **each ship has its own bests and house boards**: a Hammer run isn't ranked against a Dart's. The rules picker still shows the preset you chose, since the ship is picked apart from it, and the rules kept for next time don't carry it.
+- Each ship has its own outline: the Dart a long needle, the Hammer a broad blunt wedge, the Comet a round head with a split tail. A Hammer's heavier shots are fat slugs.

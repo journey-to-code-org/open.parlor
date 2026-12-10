@@ -4,7 +4,8 @@
 import { coachAgain } from "./shapes/coach";
 import { shapestormStreak } from "./shapes/daily";
 import { STORM_FEATS, stormFeatsDone } from "./shapes/feats";
-import { arcadeGame, points, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
+import { crewShips } from "./shapes/ships";
+import { arcadeGame, points, SHAPESTORM_SHIPS, SHAPESTORM_SHIP_IDS, type ShapestormShip, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
 import { KitRulesFields, KitRulesSheet } from "../kit/KitRules";
@@ -43,6 +44,23 @@ interface Props {
 /** The games the computer can be watched playing by itself: the ones it is good enough at to be worth watching. */
 const WATCHABLE: readonly ArcadeGameId[] = ["skyfire", "shapestorm"];
 
+const SHIP_KEY = "cardroom:shapestorm:ship";
+function loadShapestormShip(): ShapestormShip {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SHIP_KEY) ?? "null") as unknown;
+    return SHAPESTORM_SHIP_IDS.includes(saved as ShapestormShip) ? (saved as ShapestormShip) : "arrow";
+  } catch {
+    return "arrow";
+  }
+}
+function saveShapestormShip(ship: ShapestormShip) {
+  try {
+    localStorage.setItem(SHIP_KEY, JSON.stringify(ship));
+  } catch {
+    /* not remembered */
+  }
+}
+
 export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const online = useOnline();
   const game = arcadeGame(id)!;
@@ -50,6 +68,8 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const [crew, setCrew] = useState(() => loadArcadeCrew(id));
   const [autofire, setAutofire] = useState(loadAutofire);
   const [aimAssist, setAimAssist] = useState(loadAimAssist);
+  // Shapestorm: your ship; the computer players fly the others, so a crew shows them off.
+  const [ship, setShip] = useState<ShapestormShip>(loadShapestormShip);
   const [showRules, setShowRules] = useState(false);
   const [together, setTogether] = useState(2);
   const [where, setWhere] = useState("link");
@@ -65,11 +85,14 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
       live = false;
     };
   }, [house?.slug, id]);
+  // The rules as flown: Shapestorm's with the crew's ships in (none when every ship is an Arrow, as the game keeps them).
+  const ships = id === "shapestorm" ? crewShips(ship, crew) : [];
+  const flown: ArcadeRules = ships.some((s) => s !== "arrow") ? ({ ...rules, ships } as ArcadeRules) : rules;
   const start = (rival?: { name: string; score: number; seed: number }, watch?: boolean) => {
     saveArcadeRules(id, rules);
     saveArcadeCrew(id, crew);
     saveAutofire(autofire);
-    onPlay(rules, crew, autofire, rival, watch);
+    onPlay(flown, crew, autofire, rival, watch);
   };
   // Shitstorm has one more set of rules than the game's own: the house's mode, when the host has made one.
   const [houseMode, setHouseMode] = useState(() => (id === "skyfire" ? stormMode() : null));
@@ -102,8 +125,8 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   }, [game, houseMode, id, day]);
   const preset = presets.find((p) => p.id === rules.id && JSON.stringify(p) === JSON.stringify(rules));
   const errors: string[] = game.validate(rules);
-  const best = loadArcadeBest(id, rules, crew);
-  const board = runs.filter((run) => run.board === boardOf(id, rules, crew));
+  const best = loadArcadeBest(id, flown, crew);
+  const board = runs.filter((run) => run.board === boardOf(id, flown, crew));
   // The rules sheet and editor only read a game's fields and its rules in words, which an arcade game has too.
   // They are worded the way the parlor words this game (see flavour.ts).
   const says = (text: string) => arcadeSays(id, text);
@@ -203,6 +226,15 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
                 setRules((e.detail ? { ...rest, map: e.detail } : rest) as ArcadeRules);
               }}
             />
+          )}
+          {id === "shapestorm" && (
+            <>
+              <Choice label="Ship" value={ship} options={SHAPESTORM_SHIP_IDS.map((s) => [s, SHAPESTORM_SHIPS[s].name] as [string, string])} onChange={(v) => (setShip(v as ShapestormShip), saveShapestormShip(v as ShapestormShip))} />
+              <p className="arcade-best-line">
+                {SHAPESTORM_SHIPS[ship].blurb}
+                {crew > 1 ? ` The computer players fly ${ships.slice(1).map((s) => SHAPESTORM_SHIPS[s].name).join(", ")}.` : ""} Each ship has its own best scores.
+              </p>
+            </>
           )}
           {crews.length > 1 && <Choice label={versus ? "Play" : "Crew"} value={crew} options={crews} onChange={(v) => setCrew(Number(v))} />}
           {versus && <p className="arcade-best-line">{crew > 1 ? "Lay the screen flat between you: blue has the near end, red the far end, a finger each." : "You have the near end. The house has the far end."}</p>}
