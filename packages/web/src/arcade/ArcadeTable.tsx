@@ -391,7 +391,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     setChallenged(undefined);
     // Words that name a seat ({0}, as Tower of Ryan's raids and the traitor's reveal do) are written with names.
     const seatNames = (table ?? stream)?.names ?? Array.from({ length: seats }, (_, i) => (i === 0 ? "You" : `Computer ${i}`));
-    const screen = id === "shapestorm" ? createShapestormScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), () => (controls as { pads?: () => ShapestormPads }).pads?.() ?? { move: null, aim: null }) : createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
+    const screen = id === "shapestorm" ? createShapestormScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), () => (controls as { pads?: () => ShapestormPads }).pads?.() ?? { move: null, aim: null }, () => mySeat) : createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
     screen.resize();
     gl.current?.reset();
     controls.clear();

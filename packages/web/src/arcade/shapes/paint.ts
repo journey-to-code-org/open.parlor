@@ -2,7 +2,7 @@
 // out from what blows up, glowing shapes, sparks, the shards, and the thumb pads where a finger is
 // down. Everything is drawn with "lighter" blending (two strokes, a wide faint one under a thin bright
 // one) rather than canvas shadows, which are slow on phones.
-import type { ArcadeEvent, ArcadeThing, ArcadeView } from "@journey-to-code/games";
+import { SHAPESTORM_ARENA_GAP, SHAPESTORM_FIELD, type ArcadeEvent, type ArcadeThing, type ArcadeView } from "@journey-to-code/games";
 import type { ShapestormPads } from "../controls";
 import type { ArcadePointer, ArcadeScreen } from "../screen";
 import { blip, crash, notes } from "../sounds";
@@ -15,6 +15,7 @@ const COLOURS: Record<string, string> = {
   gold: "#ffd54f",
   purple: "#c77dff",
   pink: "#ff6ad5",
+  orange: "#ffa24a",
   white: "#ffffff",
 };
 const colour = (tone?: string) => (tone && COLOURS[tone]) || "#ffffff";
@@ -55,10 +56,24 @@ interface Ripple {
 const GRID = 24;
 const MAX_SPARKS = 900;
 
-export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width: number; height: number }, says: (text: string) => string, pads: () => ShapestormPads): ArcadeScreen {
+/** Overflow lays the arenas side by side: which one a spot across the view's field is in, and where in it. */
+const STRIDE = SHAPESTORM_FIELD.width + SHAPESTORM_ARENA_GAP;
+const arenaAt = (x: number) => Math.max(0, Math.floor(x / STRIDE));
+
+export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width: number; height: number }, says: (text: string) => string, pads: () => ShapestormPads, me: () => number = () => 0): ArcadeScreen {
   const ctx = canvas.getContext("2d", { alpha: false })!;
-  const FW = field.width;
+  /** One arena is drawn big: yours. In Overflow the others are small, along the top. */
+  const FW = SHAPESTORM_FIELD.width;
   const FH = field.height;
+  const ARENAS = Math.max(1, Math.round((field.width + SHAPESTORM_ARENA_GAP) / STRIDE));
+  /** The arena drawn big: your seat's in Overflow (one each), else the only one. */
+  const mine = () => (ARENAS > 1 ? Math.min(ARENAS - 1, me()) : 0);
+  /** A thing or an event in your arena, moved to where it is in it; null when it's in someone else's. */
+  const inMine = <T extends { x: number }>(it: T): T | null => {
+    if (ARENAS === 1) return it;
+    const arena = arenaAt(it.x);
+    return arena === mine() ? { ...it, x: it.x - arena * STRIDE } : null;
+  };
   let dpr = 1;
   let scale = 1;
   let sparks: Spark[] = [];
@@ -70,6 +85,8 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   /** Shots are many: their sound is a soft tick, a few a second at most. */
   let lastShot = 0;
   let wells: ArcadeThing[] = [];
+  /** Overflow: frames left of the "Incoming!" warning. */
+  let incoming = 0;
   const still = () => lookMotion() === 0;
 
   const burst = (x: number, y: number, count: number, tone: string | undefined, speed = 60) => {
@@ -221,6 +238,10 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         glow(SQUARE, t.x, t.y, t.r, a, t.tone, fade);
         glow(SQUARE, t.x, t.y, t.r * 0.55, -a, t.tone, fade);
         break;
+      case "foe:invader":
+        // Sent by a rival in Overflow: an arrowhead, pointed the way it's coming.
+        glow([[1, 0], [-0.8, 0.7], [-0.4, 0], [-0.8, -0.7]], t.x, t.y, t.r, a, t.tone, fade);
+        break;
       case "foe:well": {
         const pulse = 1 + 0.06 * Math.sin(frame / 6);
         const ring = Array.from({ length: 24 }, (_, i) => [Math.cos((i * Math.PI) / 12), Math.sin((i * Math.PI) / 12)] as [number, number]);
@@ -232,6 +253,42 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       default:
         glow(DIAMOND, t.x, t.y, t.r, a, t.tone, fade);
     }
+  }
+
+  /** Overflow: everyone else's arena, small, along the top: their ship, what's after them, and their score. */
+  function drawRivals(whole: ArcadeView, frame: number) {
+    const others = Array.from({ length: ARENAS }, (_, a) => a).filter((a) => a !== mine());
+    const size = Math.min(canvas.width * 0.24, (canvas.width - 8 * dpr * (others.length + 1)) / others.length);
+    const k = size / FW;
+    others.forEach((arena, i) => {
+      const left = 8 * dpr + i * (size + 8 * dpr);
+      const top = 8 * dpr;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = "rgba(4, 5, 13, 0.85)";
+      ctx.fillRect(left, top, size, size);
+      const pilot = whole.pilots[arena];
+      const out = pilot && !pilot.playing;
+      ctx.strokeStyle = out ? "rgba(255, 255, 255, 0.25)" : colour(["blue", "red", "green", "gold"][arena % 4]);
+      ctx.lineWidth = 2 * dpr;
+      ctx.strokeRect(left, top, size, size);
+      ctx.globalCompositeOperation = "lighter";
+      for (const t of whole.things) {
+        if (arenaAt(t.x) !== arena) continue;
+        const x = left + (t.x - arena * STRIDE) * k;
+        const y = top + t.y * k;
+        ctx.fillStyle = colour(t.kind === "shard" ? "gold" : t.tone);
+        const r = t.kind === "ship" ? 3.5 * dpr : t.kind === "shot" ? 0.8 * dpr : t.kind === "foe:well" ? 4 * dpr : 1.8 * dpr;
+        ctx.globalAlpha = t.ghost ? 0.4 : 1;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.textAlign = "left";
+      ctx.font = `700 ${Math.round(9 * dpr)}px ${FONT}`;
+      ctx.fillStyle = out ? "rgba(255, 255, 255, 0.5)" : "#ffffff";
+      ctx.fillText(out ? says("Out") : `${pilot?.score.toLocaleString("en-GB") ?? ""}`, left + 4 * dpr, top + size - 4 * dpr);
+      void frame;
+    });
   }
 
   function drawPads() {
@@ -348,8 +405,15 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       canvas.height = Math.max(1, Math.round(h * dpr));
       scale = canvas.width / FW;
     },
-    hear(events, quiet, me) {
-      for (const e of events) hearOne(e, quiet, me);
+    hear(events, quiet, seat) {
+      for (const e of events) {
+        // A new level is everyone's.
+        const here = e.kind === "level" ? e : inMine(e);
+        if (here) hearOne(here, quiet, seat);
+        // Overflow: a pack sent your way is shouted; one you sent is told.
+        if (ARENAS > 1 && e.kind === "incoming" && e.seat === mine()) incoming = 60;
+        if (ARENAS > 1 && e.kind === "sent" && e.seat === mine()) words.push({ x: FW / 2, y: FH * 0.2, text: says(e.text ?? "Sent!"), life: 50, colour: "#ffb347" });
+      }
     },
     settle() {
       for (const p of sparks) {
@@ -374,8 +438,11 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       ripples = ripples.filter((r) => r.age < 40).slice(-24);
       shake *= 0.85;
       flash *= 0.88;
+      if (incoming > 0) incoming--;
     },
-    draw(view: ArcadeView, frame: number, _pointer?: ArcadePointer) {
+    draw(whole: ArcadeView, frame: number, _pointer?: ArcadePointer) {
+      // Your arena, as if it were the only one; the others are drawn small at the end.
+      const view: ArcadeView = ARENAS === 1 ? whole : { ...whole, things: whole.things.flatMap((t) => inMine(t) ?? []) };
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "source-over";
       ctx.fillStyle = "#04050d";
@@ -416,6 +483,15 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         ctx.fillText(says(view.banner), (FW * scale) / 2, (FH * scale) / 2);
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (ARENAS > 1) drawRivals(whole, frame);
+      if (incoming > 0) {
+        ctx.globalAlpha = Math.min(1, incoming / 20) * (0.6 + 0.4 * Math.sin(frame / 3));
+        ctx.textAlign = "center";
+        ctx.font = `800 ${Math.round(22 * dpr)}px ${FONT}`;
+        ctx.fillStyle = "#ffb347";
+        ctx.fillText(says("Incoming!"), canvas.width / 2, canvas.height * 0.82);
+        ctx.globalAlpha = 1;
+      }
       if (flash > 0.02) {
         ctx.fillStyle = `rgba(255, 255, 255, ${flash})`;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
