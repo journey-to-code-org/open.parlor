@@ -603,3 +603,14 @@ Asked for: a game like Geometry Wars built from Shitstorm's engine, made for pla
 - **Overflow on one screen:** your arena is drawn big, the others small along the top (their ship, what's after them, their score, or "Out"), so a phone in portrait still has a full-size arena to play in. A pack sent at you flashes "Incoming!"; one you send says how many. At a table each device draws its own seat's arena big.
 - **The look:** a light trail behind each ship and sparks off its tail as it moves, a ring closing in on each shape as it warps in, invaders as orange arrowheads pointing the way they're coming, the corners of the arena darkened, and your multiplier popping in the corner as it goes up.
 - **Kept quick:** the screen watches its own frame rate (Tower of Ryan's `FrameWatch`) and, on a device that can't keep up, halves the grid, then stops it bending and drops the trails, and draws fewer sparks; it takes them back when frames come quickly again. Motion turned off stops the sparks, trails and shake.
+
+### Shapestorm: more passes on the look
+
+Asked for: "more passes to improve the visuals". Looked at frames from the real game and screen (computer pilots, early, busy and late, with a well, and with a crew), and changed what they showed:
+
+- **Glow.** The lines were thin and flat. A bloom pass now lays a shrunken, softened copy of the frame back over itself, so everything bright glows into the dark around it. It's done with two small canvases and the browser's own smoothing (no canvas filters, which not every browser has), only at full quality.
+- **Shapes read as things,** not just outlines: a faint fill inside each, a brighter inner square on a splitter, and shards that twinkle now and then.
+- **Blasts:** sparks are streaks along the way they fly instead of dots, with a hot flash at the middle (small for a shape, big for a well, a burst or a lost ship).
+- **Ships:** a flame from the engine while moving, on top of the trail; shots have a hot white head.
+- **Wells** show what they do: motes wheeling in towards the middle.
+- **Calmer:** the floor is a deep blue at the middle fading to black, the grid fainter (the glow brightens it), and the floating points smaller and shorter-lived, the big ones lasting longest.

@@ -38,6 +38,15 @@ interface Ring {
   life: number;
   colour: string;
 }
+/** The flash at the middle of a blast. */
+interface Core {
+  x: number;
+  y: number;
+  r: number;
+  life: number;
+  of: number;
+  colour: string;
+}
 interface Word {
   x: number;
   y: number;
@@ -80,6 +89,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   let sparks: Spark[] = [];
   let rings: Ring[] = [];
   let words: Word[] = [];
+  let cores: Core[] = [];
   let ripples: Ripple[] = [];
   let shake = 0;
   let flash = 0;
@@ -141,7 +151,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   function drawGrid(view: ArcadeView) {
     wells = view.things.filter((t) => t.kind === "foe:well" && !t.ghost);
     ctx.lineWidth = 1.2 * dpr;
-    ctx.strokeStyle = "rgba(70, 110, 255, 0.22)";
+    ctx.strokeStyle = "rgba(70, 110, 255, 0.13)";
     const lines = quality === 2 ? GRID : GRID / 2;
     const step = FW / lines;
     ctx.beginPath();
@@ -165,7 +175,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   }
 
   /** A shape's outline, glowing: wide and faint, then thin and bright. */
-  function glow(points: [number, number][], x: number, y: number, r: number, angle: number, tone: string | undefined, alpha = 1, close = true) {
+  function glow(points: [number, number][], x: number, y: number, r: number, angle: number, tone: string | undefined, alpha = 1, close = true, fill = 0) {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
     const path = () => {
@@ -179,6 +189,13 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       if (close) ctx.closePath();
     };
     ctx.strokeStyle = colour(tone);
+    // A faint fill, so a shape reads as a thing and not only a line.
+    if (fill > 0 && close) {
+      ctx.fillStyle = colour(tone);
+      ctx.globalAlpha = fill * alpha;
+      path();
+      ctx.fill();
+    }
     ctx.globalAlpha = 0.25 * alpha;
     ctx.lineWidth = 7 * dpr;
     path();
@@ -227,7 +244,23 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
           }
           ctx.globalAlpha = 1;
         }
-        glow(SHIP, t.x, t.y, t.r * 1.1, a, t.tone, t.ghost ? fade : 1);
+        // Its engine: a flame out of the back, longer while it moves.
+        const moving = trail && trail.length > 2 ? Math.min(1, Math.hypot(trail[trail.length - 1]![0] - trail[0]![0], trail[trail.length - 1]![1] - trail[0]![1]) / 600) : 0;
+        if (moving > 0.1 && trail) {
+          const [lx, ly] = trail[Math.max(0, trail.length - 3)]!;
+          const back = Math.atan2(ly - t.y, lx - t.x);
+          const len = (120 + 140 * moving + Math.random() * 60) * scale;
+          ctx.globalAlpha = 0.55;
+          ctx.strokeStyle = "#ffd28a";
+          ctx.lineWidth = 4 * dpr;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(t.x * scale, t.y * scale);
+          ctx.lineTo(t.x * scale + Math.cos(back) * len, t.y * scale + Math.sin(back) * len);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        glow(SHIP, t.x, t.y, t.r * 1.1, a, t.tone, t.ghost ? fade : 1, true, 0.2);
         break;
       }
       case "wreck": {
@@ -255,33 +288,68 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       case "shot": {
         const len = 70;
         glow([[1, 0], [-1, 0]], t.x, t.y, len, a, t.tone, 1, false);
+        // A hot white head.
+        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.arc((t.x + Math.cos(a) * len) * scale, (t.y + Math.sin(a) * len) * scale, 1.6 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
         break;
       }
       case "shard":
-        glow(DIAMOND, t.x, t.y, t.r, toRad((frame * 400) % 36000), "gold", t.ghost ? fade : 1);
+        glow(DIAMOND, t.x, t.y, t.r, toRad((frame * 400) % 36000), "gold", t.ghost ? fade : 1, true, 0.25);
+        // A twinkle now and then.
+        if ((frame + t.id * 13) % 40 < 4) {
+          const s2 = t.r * 1.8 * scale;
+          ctx.globalAlpha = 0.8;
+          ctx.strokeStyle = "#fff6c8";
+          ctx.lineWidth = 1.2 * dpr;
+          ctx.beginPath();
+          ctx.moveTo(t.x * scale - s2, t.y * scale);
+          ctx.lineTo(t.x * scale + s2, t.y * scale);
+          ctx.moveTo(t.x * scale, t.y * scale - s2);
+          ctx.lineTo(t.x * scale, t.y * scale + s2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
         break;
       case "foe:drifter":
       case "foe:spinner":
         glow(PINWHEEL, t.x, t.y, t.r, a + frame * 0.05, t.tone, fade, false);
         break;
       case "foe:chaser":
-        glow(DIAMOND, t.x, t.y, t.r, Math.sin(frame / 12) * 0.2, t.tone, fade);
+        glow(DIAMOND, t.x, t.y, t.r, Math.sin(frame / 12) * 0.2, t.tone, fade, true, 0.12);
         break;
       case "foe:dodger":
-        glow(SQUARE, t.x, t.y, t.r, a, t.tone, fade);
+        glow(SQUARE, t.x, t.y, t.r, a, t.tone, fade, true, 0.1);
         glow([[0.8, 0.8], [-0.8, -0.8]], t.x, t.y, t.r, a, t.tone, fade * 0.7, false);
         glow([[-0.8, 0.8], [0.8, -0.8]], t.x, t.y, t.r, a, t.tone, fade * 0.7, false);
         break;
       case "foe:splitter":
-        glow(SQUARE, t.x, t.y, t.r, a, t.tone, fade);
-        glow(SQUARE, t.x, t.y, t.r * 0.55, -a, t.tone, fade);
+        glow(SQUARE, t.x, t.y, t.r, a, t.tone, fade, true, 0.08);
+        glow(SQUARE, t.x, t.y, t.r * 0.55, -a, t.tone, fade, true, 0.15);
         break;
       case "foe:invader":
         // Sent by a rival in Overflow: an arrowhead, pointed the way it's coming.
-        glow([[1, 0], [-0.8, 0.7], [-0.4, 0], [-0.8, -0.7]], t.x, t.y, t.r, a, t.tone, fade);
+        glow([[1, 0], [-0.8, 0.7], [-0.4, 0], [-0.8, -0.7]], t.x, t.y, t.r, a, t.tone, fade, true, 0.15);
         break;
       case "foe:well": {
         const pulse = 1 + 0.06 * Math.sin(frame / 6);
+        // Motes drawn in, wheeling round as they fall: what it pulls, shown.
+        if (!t.ghost && quality > 0 && !still()) {
+          const reach = (t.range ?? 2400) * 0.8;
+          ctx.fillStyle = colour(t.tone);
+          for (let i = 0; i < (quality === 2 ? 28 : 12); i++) {
+            const seed = (t.id * 97 + i * 131) % 360;
+            const fall = ((frame * 1.3 + seed * 7) % 120) / 120;
+            const d = reach * (1 - fall) + t.r;
+            const ang = seed + fall * 4 + frame * 0.01;
+            ctx.globalAlpha = 0.25 + 0.6 * fall;
+            ctx.fillRect((t.x + Math.cos(ang) * d) * scale - dpr, (t.y + Math.sin(ang) * d) * scale - dpr, 2 * dpr, 2 * dpr);
+          }
+          ctx.globalAlpha = 1;
+        }
         const ring = Array.from({ length: 24 }, (_, i) => [Math.cos((i * Math.PI) / 12), Math.sin((i * Math.PI) / 12)] as [number, number]);
         glow(ring, t.x, t.y, t.r * pulse, 0, t.tone, fade);
         glow(ring, t.x, t.y, t.r * 0.6 * pulse, 0, t.tone, fade * 0.8);
@@ -291,6 +359,54 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       default:
         glow(DIAMOND, t.x, t.y, t.r, a, t.tone, fade);
     }
+  }
+
+  /** The arena's floor: deep blue at the middle, near black at the edges. Made once a size. */
+  let floor: CanvasGradient | null = null;
+  let floorFor = 0;
+  function background(): CanvasGradient {
+    if (!floor || floorFor !== canvas.width) {
+      floor = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 0, canvas.width / 2, canvas.height / 2, canvas.width * 0.72);
+      floor.addColorStop(0, "#0b1030");
+      floor.addColorStop(0.6, "#060818");
+      floor.addColorStop(1, "#020208");
+      floorFor = canvas.width;
+    }
+    return floor;
+  }
+
+  /**
+   * Bloom: what's been drawn, shrunk twice and laid back over itself brighter, so the lines glow
+   * into the dark around them. Small canvases and the browser's own smoothing do the blur; only at
+   * full quality.
+   */
+  const small = document.createElement("canvas");
+  const smaller = document.createElement("canvas");
+  function bloom() {
+    if (quality < 2) return;
+    const w = Math.max(1, Math.round(canvas.width / 4));
+    const h = Math.max(1, Math.round(canvas.height / 4));
+    if (small.width !== w) {
+      small.width = w;
+      small.height = h;
+      smaller.width = Math.max(1, Math.round(w / 2));
+      smaller.height = Math.max(1, Math.round(h / 2));
+    }
+    const s1 = small.getContext("2d")!;
+    const s2 = smaller.getContext("2d")!;
+    s1.globalCompositeOperation = "copy";
+    s1.drawImage(canvas, 0, 0, w, h);
+    s2.globalCompositeOperation = "copy";
+    s2.drawImage(small, 0, 0, smaller.width, smaller.height);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(smaller, 0, 0, canvas.width, canvas.height);
+    ctx.globalAlpha = 0.35;
+    ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
   }
 
   /** Overflow: everyone else's arena, small, along the top: their ship, what's after them, and their score. */
@@ -367,12 +483,15 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         break;
       case "boom":
         burst(e.x, e.y, 22, e.tone);
+        cores.push({ x: e.x, y: e.y, r: 320, life: 9, of: 9, colour: colour(e.tone) });
         ripples.push({ x: e.x, y: e.y, power: 60, age: 0 });
-        if (e.text && e.seat === me) words.push({ x: e.x, y: e.y, text: e.text, life: 40, colour: colour(e.tone) });
+        // Points float up from what's brought down: quietly, the big ones a little louder.
+        if (e.text && e.seat === me) words.push({ x: e.x, y: e.y, text: e.text, life: (e.amount ?? 0) >= 2000 ? 34 : 22, colour: colour(e.tone) });
         if (loud) blip(220 + Math.random() * 80, 0.09, "sawtooth", 0.03, -120);
         break;
       case "big-boom":
         burst(e.x, e.y, 120, e.tone, 110);
+        cores.push({ x: e.x, y: e.y, r: 1100, life: 18, of: 18, colour: colour(e.tone) });
         rings.push({ x: e.x, y: e.y, r: 200, grow: 90, life: 30, colour: colour(e.tone) });
         ripples.push({ x: e.x, y: e.y, power: 260, age: 0 });
         shake = Math.max(shake, 10);
@@ -392,12 +511,14 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         break;
       case "burst":
         burst(e.x, e.y, 160, "red", 130);
+        cores.push({ x: e.x, y: e.y, r: 1300, life: 20, of: 20, colour: colour("red") });
         ripples.push({ x: e.x, y: e.y, power: 320, age: 0 });
         shake = Math.max(shake, 14);
         if (loud) crash(0.7, 0.3);
         break;
       case "down":
         burst(e.x, e.y, 200, e.tone, 140);
+        cores.push({ x: e.x, y: e.y, r: 1500, life: 24, of: 24, colour: colour(e.tone) });
         rings.push({ x: e.x, y: e.y, r: 100, grow: 140, life: 35, colour: colour(e.tone) });
         ripples.push({ x: e.x, y: e.y, power: 380, age: 0 });
         shake = Math.max(shake, 18);
@@ -472,6 +593,8 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         w.y -= 12;
         w.life--;
       }
+      for (const c of cores) c.life--;
+      cores = cores.filter((c) => c.life > 0);
       words = words.filter((w) => w.life > 0).slice(-30);
       for (const r of ripples) r.age++;
       ripples = ripples.filter((r) => r.age < 40).slice(-24);
@@ -485,7 +608,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       const view: ArcadeView = ARENAS === 1 ? whole : { ...whole, things: whole.things.flatMap((t) => inMine(t) ?? []) };
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = "#04050d";
+      ctx.fillStyle = background();
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       const jolt = still() ? 0 : shake;
       if (jolt > 0.5) ctx.translate((Math.random() - 0.5) * jolt * dpr, (Math.random() - 0.5) * jolt * dpr);
@@ -510,11 +633,30 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       // Shards and shapes under the shots and the ships.
       const order = (t: ArcadeThing) => (t.kind === "wreck" || t.kind === "shard" ? 0 : t.kind.startsWith("foe:") ? 1 : t.kind === "shot" ? 2 : 3);
       for (const t of [...view.things].sort((a, b) => order(a) - order(b))) drawThing(t, frame);
+      // Sparks as streaks along the way they fly: brighter and longer while they're quick.
+      ctx.lineCap = "round";
       for (const p of sparks) {
         ctx.globalAlpha = Math.min(1, p.life / 25);
-        ctx.fillStyle = p.colour;
-        ctx.fillRect(p.x * scale - dpr, p.y * scale - dpr, 2.5 * dpr, 2.5 * dpr);
+        ctx.strokeStyle = p.colour;
+        ctx.lineWidth = 2 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(p.x * scale, p.y * scale);
+        ctx.lineTo((p.x - p.vx * 2.2) * scale, (p.y - p.vy * 2.2) * scale);
+        ctx.stroke();
       }
+      // The hot middle of what's just gone off.
+      for (const c of cores) {
+        const g = ctx.createRadialGradient(c.x * scale, c.y * scale, 0, c.x * scale, c.y * scale, c.r * scale);
+        g.addColorStop(0, `rgba(255, 255, 255, ${0.45 * (c.life / c.of)})`);
+        g.addColorStop(0.4, c.colour + Math.round(0x80 * (c.life / c.of)).toString(16).padStart(2, "0"));
+        g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(c.x * scale, c.y * scale, c.r * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      bloom();
       for (const r of rings) {
         ctx.globalAlpha = Math.min(1, r.life / 20);
         ctx.strokeStyle = r.colour;
@@ -526,9 +668,9 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
       ctx.textAlign = "center";
-      ctx.font = `700 ${Math.round(12 * dpr)}px ${FONT}`;
+      ctx.font = `700 ${Math.round(10 * dpr)}px ${FONT}`;
       for (const w of words) {
-        ctx.globalAlpha = Math.min(1, w.life / 20);
+        ctx.globalAlpha = Math.min(0.85, w.life / 16);
         ctx.fillStyle = w.colour;
         ctx.fillText(w.text, w.x * scale, w.y * scale);
       }
@@ -575,6 +717,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
     },
     reset() {
       trails.clear();
+      cores = [];
       multPop = { value: 1, life: 0 };
       sparks = [];
       rings = [];
