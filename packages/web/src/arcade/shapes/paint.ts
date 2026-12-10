@@ -118,6 +118,10 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   const trails = new Map<number, [number, number][]>();
   /** Your multiplier going up: it pops in the corner for a moment. */
   let multPop = { value: 1, life: 0 };
+  /** Played with thumbs (pads have been seen): what sits in the bottom corners moves up. */
+  let touched = false;
+  /** Drawn small (a phone held upright): the busiest things are toned down. */
+  let narrow = false;
   /** How much to draw, by how well the device keeps up: 2 all of it, 1 a lighter grid and fewer sparks, 0 no grid bending or trails. */
   const frames = new FrameWatch();
   let quality: Quality = 2;
@@ -245,8 +249,10 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
     const a = toRad(t.angle);
     // A shape warping in: a ring closing on where it will be, and the shape faint inside it.
     if (t.ghost && t.kind.startsWith("foe:") && t.kind !== "foe:well") {
-      const closing = 1 + ((frame + t.id * 7) % 24) / 12;
-      ctx.globalAlpha = 0.35;
+      // Closing in, brighter as it lands; fainter on a small screen, where a wave of them would fill it.
+      const phase = ((frame + t.id * 7) % 24) / 24;
+      const closing = 1 + 0.9 * (1 - phase);
+      ctx.globalAlpha = (0.12 + 0.22 * phase) * (narrow ? 0.7 : 1);
       ctx.strokeStyle = colour(t.tone);
       ctx.lineWidth = 1.5 * dpr;
       ctx.beginPath();
@@ -655,26 +661,28 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
 
   function drawPads() {
     const now = pads();
+    if (now.move || now.aim) touched = true;
     const box = canvas.getBoundingClientRect();
     const at = (x: number, y: number): [number, number] => [(x - box.left) * dpr, (y - box.top) * dpr];
     for (const [pad, tone] of [[now.move, "#7fb3ff"], [now.aim, "#ff8fb1"]] as const) {
       if (!pad) continue;
       const [cx, cy] = at(pad.x, pad.y);
       const [nx, ny] = at(pad.nowX, pad.nowY);
-      ctx.globalAlpha = 0.35;
+      // Faint, so what's under a thumb still shows round it.
+      ctx.globalAlpha = 0.2;
       ctx.strokeStyle = tone;
       ctx.lineWidth = 2 * dpr;
       ctx.beginPath();
       ctx.arc(cx, cy, 56 * dpr, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 0.6;
+      ctx.globalAlpha = 0.35;
       ctx.fillStyle = tone;
       const dx = nx - cx;
       const dy = ny - cy;
       const far = Math.hypot(dx, dy);
       const k = far > 56 * dpr ? (56 * dpr) / far : 1;
       ctx.beginPath();
-      ctx.arc(cx + dx * k, cy + dy * k, 20 * dpr, 0, Math.PI * 2);
+      ctx.arc(cx + dx * k, cy + dy * k, 16 * dpr, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     }
@@ -864,6 +872,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       canvas.width = Math.max(1, Math.round(w * dpr));
       canvas.height = Math.max(1, Math.round(h * dpr));
       scale = canvas.width / FW;
+      narrow = w < 520;
     },
     hear(events, quiet) {
       // Whose these are: this device's seat (at a table it isn't always the first).
@@ -1013,7 +1022,8 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         ctx.textAlign = "right";
         ctx.font = `800 ${Math.round(20 * grow * dpr)}px ${FONT}`;
         ctx.fillStyle = "#ffd54f";
-        ctx.fillText(`×${multPop.value}`, canvas.width - 10 * dpr, canvas.height - 12 * dpr);
+        // Out from under the right thumb on a touch screen: the top corner.
+        ctx.fillText(`×${multPop.value}`, canvas.width - 10 * dpr, touched ? 28 * dpr * grow : canvas.height - 12 * dpr);
         ctx.globalAlpha = 1;
       }
       if (ARENAS > 1) drawRivals(whole, frame);
