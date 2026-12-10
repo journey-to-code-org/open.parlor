@@ -218,6 +218,21 @@ export const shapestormSound = {
     const top = Math.min(12, 3 + Math.floor(caught / 2));
     [0, 2, 4].forEach((step, i) => tone(o, "triangle", runNote(top + step), runNote(top + step), 0.3, 0.06, 0.04 * i, undefined, pan));
   },
+  /** The Lance taking aim: a rising whine for the second and a half before it fires. */
+  beamAim(pan = 0) {
+    const o = out();
+    if (!o) return;
+    tone(o, "sawtooth", 180, 1400, 1.5, 0.05, 0, { type: "bandpass", freq: 900 }, pan);
+    tone(o, "sine", 90, 360, 1.5, 0.08, 0, undefined, pan);
+  },
+  /** The Lance firing: a searing buzz that holds while it sweeps. */
+  beam(pan = 0) {
+    const o = out();
+    if (!o) return;
+    tone(o, "sawtooth", 70, 66, 3, 0.12, 0, { type: "lowpass", freq: 900 }, pan);
+    tone(o, "square", 140, 132, 3, 0.04, 0, { type: "lowpass", freq: 1600 }, pan);
+    hiss(o, 3, 0.1, 3000, 1500, "bandpass", 0, pan);
+  },
   /** A boss arriving: a low swelling drone and a falling siren. */
   bossIn() {
     const o = out();
