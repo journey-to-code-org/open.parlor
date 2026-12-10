@@ -16,7 +16,8 @@ describe("which games have a scene", () => {
   it("every game played at the arcade table has one", () => {
     // Road to the Shootout is a game of its own, compiled to WebAssembly (drive/Shootout.tsx).
     // Air hockey has a table of its own too (arcade/AirHockeyTable.tsx), seen from straight above.
-    for (const g of ARCADE_GAMES.filter((a) => a.id !== "pinkslips" && a.id !== "airhockey" && a.id !== "zubraquest" && a.id !== "counter")) expect(hasArcade3d(g.id), g.id).toBe(true);
+    // Shapestorm is drawn flat on purpose: a neon arena seen from above, by a screen of its own (arcade/shapes/paint.ts).
+    for (const g of ARCADE_GAMES.filter((a) => a.id !== "pinkslips" && a.id !== "airhockey" && a.id !== "shapestorm" && a.id !== "zubraquest" && a.id !== "counter")) expect(hasArcade3d(g.id), g.id).toBe(true);
   });
   it("every board of squares has one, and a card game never asks for one", () => {
     for (const id of ["chess", "checkers", "reversi", "go", "tictactoe", "dropfour", "combat"]) expect(hasBoard3d(id), id).toBe(true);

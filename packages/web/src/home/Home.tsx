@@ -175,6 +175,8 @@ const SCREENS: Record<string, MiniScreen> = {
   // A row of drones, a fan of bullets on its way down, and a gap to fly through.
   skyfire: { ship: [50, 82], foes: [[22, 18], [50, 12], [78, 18]], bullets: [[30, 44], [44, 52], [62, 40], [72, 58], [18, 64]] },
 };
+// A ship in the middle of the arena, shapes closing in from every side, and its shots going out to meet them.
+SCREENS.shapestorm = { ship: [50, 55], foes: [[18, 20], [82, 24], [14, 78], [86, 80], [50, 12]], bullets: [[58, 46], [66, 37], [74, 30]] };
 // A road winding down the field, three towers beside it, and a few on their way along it.
 SCREENS.bulwark = { ship: [0, 0], foes: [], road: "M34 3 V26 H74 V54 H24 V78 H62 V97", towers: [[54, 40], [44, 66], [78, 68]], bullets: [[34, 14], [50, 26], [74, 40]] };
 SCREENS.chipstack = { ship: [0, 0], foes: [], bullets: [[20, 80], [34, 86], [70, 84], [82, 76]], chip: true };

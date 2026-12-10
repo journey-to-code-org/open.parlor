@@ -38,7 +38,7 @@ interface Props {
 }
 
 /** The games the computer can be watched playing by itself: the ones it is good enough at to be worth watching. */
-const WATCHABLE: readonly ArcadeGameId[] = ["skyfire"];
+const WATCHABLE: readonly ArcadeGameId[] = ["skyfire", "shapestorm"];
 
 export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const online = useOnline();

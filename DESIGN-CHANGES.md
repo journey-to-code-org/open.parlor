@@ -582,3 +582,24 @@ Asked for: "add the copyright notice to the parlor then start wrapping it with b
   - The signing key is made on your machine and never committed.
 - **The site vouches for the app:** `/.well-known/assetlinks.json` (server `android.ts`), from `CARDROOM_ANDROID_PACKAGE` and `CARDROOM_ANDROID_FINGERPRINTS`; a 404 until both are set.
 - **The web manifest:** an `id`, the icons split into `any`, `maskable` and a new `monochrome` one (the spade alone, for Android 13's themed icons), categories, and the shortcuts.
+## Shapestorm in the parlor (step 1 of 4)
+
+Asked for: a game like Geometry Wars built from Shitstorm's engine, made for playing together, called Shapestorm. The game is open.games 0.1.54's `shapestorm`; this is its screen and controls. Step 1 is the game alone (and with computer pilots); co-op at live tables, Overflow versus and the full neon look come next.
+
+- **Controls** (`arcade/controls.ts`, `shapestormControls`): WASD moves and the arrow keys aim; a mouse aims from your ship at the pointer, firing while the button's held (or always, with autofire on); on a touch screen the left half of the field is a move pad and the right half an aim pad, each from wherever the thumb goes down. Aiming is firing. Space, X or B, or the Bomb button, for a bomb. A controller (gamepad) is left for the co-op step, where couch play needs it.
+- **The screen** (`arcade/shapes/paint.ts`) is its own, not Shitstorm's: a dark arena under a grid of light that bends towards the wells and ripples out from what blows up, glowing outlines for the ships and shapes, sparks, rings, floating points, and the thumb pads drawn where a thumb is down. The glow is two strokes with "lighter" blending, not canvas shadows, which are slow on phones. Motion turned off (or reduced) stops the sparks and the shake.
+- **On the shelf** with the other arcade games, with its own little screen on its tile; its runs go on the leaderboard and can be raced and watched like the rest, and the setup page offers to watch the computer play it.
+- Needs games 0.1.54 published, then `@journey-to-code/games` raised to `^0.1.54`.
+
+### Shapestorm step 2: together, at a table and on the sofa
+
+- **At a table on the server.** Shapestorm is played live like Shitstorm: the server flies the one real game and every page at the table is told each tick's controls (`flight.ts`'s `FLIGHT_GAMES`, and the web's `LIVE_ARCADE`). So it can be opened from the lobby, a house or a link, with computer pilots in the empty seats.
+- **Flying together** is the game's (open.games): one multiplier for the crew, and a wreck a crewmate can bring back. The screen draws the wreck faint inside a dashed circle, filling in as a crewmate stays beside it.
+- **Controllers.** Shapestorm takes a gamepad: the left stick moves, the right stick aims and fires, a bumper, a trigger or A bombs. The first controller is yours alongside the keys and the screen. **Couch co-op:** playing here with a crew, each controller after the first flies the next ship, from the moment it's touched; ships with no controller are computer pilots. A controller lying on the sofa untouched isn't counted as a pilot.
+- Not yet: a live table with controllers at more than one seat on one device; at a table, each device flies its own seat.
+
+### Shapestorm steps 3 and 4: Overflow on screen, and the look
+
+- **Overflow on one screen:** your arena is drawn big, the others small along the top (their ship, what's after them, their score, or "Out"), so a phone in portrait still has a full-size arena to play in. A pack sent at you flashes "Incoming!"; one you send says how many. At a table each device draws its own seat's arena big.
+- **The look:** a light trail behind each ship and sparks off its tail as it moves, a ring closing in on each shape as it warps in, invaders as orange arrowheads pointing the way they're coming, the corners of the arena darkened, and your multiplier popping in the corner as it goes up.
+- **Kept quick:** the screen watches its own frame rate (Tower of Ryan's `FrameWatch`) and, on a device that can't keep up, halves the grid, then stops it bending and drops the trails, and draws fewer sparks; it takes them back when frames come quickly again. Motion turned off stops the sparks, trails and shake.
