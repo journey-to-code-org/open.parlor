@@ -660,3 +660,8 @@ Fifteen feats, kept on this device as Tower of Ryan's are, so there's always a n
 - **The daily run is one board for the whole parlor**, whichever ship each pilot flies: the ship goes in with the controls rather than the rules, so every daily run's rules are the same. With the daily run picked, the setup page shows today's top five from the parlor's leaderboard, your own place if you're further down, and how many have flown it.
 - **The leaderboard keeps every board's top ten**, however full it is. Before, it kept the 400 best runs of a game across all its boards, so a daily board's scores (small next to a long Standard run) could be pushed off as soon as they were sent. Daily boards are let go a fortnight after their day.
 - A ship changed at the start flashes, with its name over it.
+
+## Shapestorm: drawing the Hydra and the Lance
+
+- **The Hydra** is a pulsing spiked star round an orange core, with fewer spikes each time it breaks; breaking is a big orange burst with a buzz.
+- **The Lance** is a heavy ring round a turning hexagon and a yellow core. Its beam is a flickering dashed red line while it aims (with a rising whine), and a blazing red-and-white bar while it sweeps (a searing buzz held for the sweep, a shake and a buzz on the phone).

@@ -410,6 +410,35 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         break;
       }
       case "foe:boss": {
+        if (t.mark === "hydra" || t.mark === "lance") {
+          const spin = frame * 0.012;
+          if (t.mark === "hydra") {
+            // A spiked many-headed blob, its spikes pulsing: fewer spikes the more it has broken.
+            const spikes = [9, 7, 5][t.level ?? 0] ?? 5;
+            const pulse = 1 + 0.08 * Math.sin(frame / 5 + t.id);
+            const star: [number, number][] = Array.from({ length: spikes * 2 }, (_, i) => {
+              const ang = (i * Math.PI) / spikes;
+              const out = i % 2 ? 0.62 : 1.12 * pulse;
+              return [Math.cos(ang) * out, Math.sin(ang) * out];
+            });
+            glow(star, t.x, t.y, t.r, spin * 1.5, t.tone, fade, true, 0.18);
+            glow(OCT, t.x, t.y, t.r * 0.42, -spin * 3, "orange", fade, true, 0.35);
+          } else {
+            // A heavy ring with a cannon that turns with the beam (drawn below, as its own thing).
+            glow(RING12, t.x, t.y, t.r, spin, t.tone, fade, true, 0.15);
+            glow(HEX, t.x, t.y, t.r * 0.62, -spin * 2, "silver", fade, true, 0.2);
+            glow(RING12, t.x, t.y, t.r * 0.25, 0, "yellow", fade, true, 0.6);
+          }
+          const health = (t.health ?? 1000) / 1000;
+          ctx.globalAlpha = 0.8;
+          ctx.strokeStyle = colour("red");
+          ctx.lineWidth = 4 * dpr;
+          ctx.beginPath();
+          ctx.arc(t.x * scale, t.y * scale, t.r * 1.3 * scale, -Math.PI / 2, -Math.PI / 2 + health * Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          break;
+        }
         // A big shell of eight petals: shut tight, or open with its core showing; its health round it.
         const open = t.mark === "open";
         const spin = frame * 0.01;
@@ -457,6 +486,38 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
         for (const sign of [1, -1]) glow(RING12, t.x + (sign * Math.cos(a) * (t.range ?? 450)), t.y + (sign * Math.sin(a) * (t.range ?? 450)), t.r, 0, "orange", live, true, 0.45);
+        break;
+      }
+      case "beam": {
+        // The Lance's beam: a thin flickering dashed line while it aims, a blazing bar while it sweeps.
+        const reach = (t.range ?? 5200) * scale;
+        const x0 = t.x * scale;
+        const y0 = t.y * scale;
+        const x1 = x0 + Math.cos(a) * reach;
+        const y1 = y0 + Math.sin(a) * reach;
+        ctx.lineCap = "round";
+        if (t.mark === "fire") {
+          for (const [width, alpha, tone] of [[t.r * 4, 0.18, colour("red")], [t.r * 2, 0.45, colour("red")], [t.r * 0.7, 0.95, "#ffffff"]] as const) {
+            ctx.globalAlpha = alpha * (0.85 + 0.15 * Math.sin(frame * 1.7));
+            ctx.strokeStyle = tone;
+            ctx.lineWidth = Math.max(1, width * scale);
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
+          }
+        } else {
+          ctx.globalAlpha = 0.35 + 0.35 * Math.abs(Math.sin(frame / 3));
+          ctx.strokeStyle = colour("red");
+          ctx.lineWidth = 2 * dpr;
+          ctx.setLineDash([14 * dpr, 10 * dpr]);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.globalAlpha = 1;
         break;
       }
       case "foe:bolt":
@@ -735,6 +796,25 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         if (loud) shapestormSound.bossIn();
         shapestormBuzz.wellGone();
         music?.drop();
+        break;
+      case "boss-split":
+        burst(e.x, e.y, 80, "red", 120);
+        burst(e.x, e.y, 40, "orange", 80);
+        rings.push({ x: e.x, y: e.y, r: 200, grow: 90, life: 22, colour: colour("orange") });
+        ripples.push({ x: e.x, y: e.y, power: 300, age: 0 });
+        shake = Math.max(shake, 12);
+        if (e.text && e.seat === me) words.push({ x: e.x, y: e.y, text: e.text, life: 40, colour: "#ffffff" });
+        if (loud) shapestormSound.wellGone(false, pan);
+        shapestormBuzz.bomb();
+        break;
+      case "beam-aim":
+        if (loud) shapestormSound.beamAim(pan);
+        break;
+      case "beam":
+        shake = Math.max(shake, 6);
+        flash = Math.max(flash, 0.12);
+        if (loud) shapestormSound.beam(pan);
+        shapestormBuzz.incoming();
         break;
       case "boss-down":
         burst(e.x, e.y, 300, "red", 160);
