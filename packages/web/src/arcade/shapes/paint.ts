@@ -231,6 +231,13 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   const OCT: [number, number][] = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
   const STAR: [number, number][] = Array.from({ length: 12 }, (_, i) => [Math.cos((i * Math.PI) / 6) * (i % 2 ? 0.45 : 1), Math.sin((i * Math.PI) / 6) * (i % 2 ? 0.45 : 1)]);
   const SHIP: [number, number][] = [[1.1, 0], [-0.5, 0.75], [-0.15, 0.3], [-0.6, 0], [-0.15, -0.3], [-0.5, -0.75]];
+  // The other ships: the Dart a long thin needle, the Hammer a broad blunt wedge, the Comet a round head with a split tail.
+  const HULLS: Record<string, [number, number][]> = {
+    arrow: SHIP,
+    dart: [[1.35, 0], [-0.45, 0.42], [-0.2, 0.12], [-0.7, 0], [-0.2, -0.12], [-0.45, -0.42]],
+    hammer: [[0.75, 0.35], [0.95, 0.15], [0.95, -0.15], [0.75, -0.35], [-0.55, -0.85], [-0.4, -0.25], [-0.6, 0], [-0.4, 0.25], [-0.55, 0.85]],
+    comet: [[1.0, 0], [0.7, 0.55], [0.1, 0.75], [-0.25, 0.35], [-0.8, 0.55], [-0.5, 0], [-0.8, -0.55], [-0.25, -0.35], [0.1, -0.75], [0.7, -0.55]],
+  };
   const toRad = (a?: number) => ((a ?? 0) / 100) * (Math.PI / 180);
 
   function drawThing(t: ArcadeThing, frame: number) {
@@ -280,7 +287,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
           ctx.stroke();
           ctx.globalAlpha = 1;
         }
-        glow(SHIP, t.x, t.y, t.r * 1.1, a, t.tone, t.ghost ? fade : 1, true, 0.2);
+        glow(HULLS[t.label ?? "arrow"] ?? SHIP, t.x, t.y, t.r * 1.1, a, t.tone, t.ghost ? fade : 1, true, 0.2);
         // A power-up working: a ring round the ship in its colour (a bubble for the shield), and the seconds left as an arc.
         if (t.mark) {
           const tone = t.mark === "shield" ? "white" : t.mark === "rapid" ? "red" : t.mark === "spread" ? "green" : "blue";
@@ -324,8 +331,10 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         break;
       }
       case "shot": {
-        const len = 70;
-        glow([[1, 0], [-1, 0]], t.x, t.y, len, a, t.tone, 1, false);
+        // A Hammer's shots (drawn bigger by the game) are fat slugs.
+        const heavy = t.r > 40;
+        const len = heavy ? 60 : 70;
+        glow(heavy ? [[1, 0], [0.2, 0.45], [-1, 0], [0.2, -0.45]] : [[1, 0], [-1, 0]], t.x, t.y, len, a, t.tone, 1, heavy);
         // A hot white head.
         ctx.fillStyle = "#ffffff";
         ctx.globalAlpha = 0.9;
