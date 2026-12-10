@@ -1,14 +1,14 @@
 // Keys and fingers turned into a pilot's controls for a tick. Each arcade game has its own idea
 // of an input, so each has its own controls here; the arcade table asks for the ones that go with
 // its game.
-import { SKYFIRE_SPEED, type ArcadeGameId, type BulwarkInput, type ChipStackInput, type SkyfireInput, type TowerKind } from "@journey-to-code/games";
+import { SHAPESTORM_FIELD, SHAPESTORM_NO_AIM, SHAPESTORM_SPEED, SKYFIRE_SPEED, type ArcadeGameId, type BulwarkInput, type ChipStackInput, type ShapestormInput, type SkyfireInput, type TowerKind } from "@journey-to-code/games";
 
 export interface ArcadeControls<I> {
   /** What the controls are doing now. Called once a tick: it uses up what a finger has moved since the last. */
   read(): I;
   key(key: string, down: boolean): void;
-  /** A finger (or the mouse) on the field: `scale` is field units to a CSS pixel. */
-  pointerDown(id: number, x: number, y: number): void;
+  /** A finger (or the mouse) on the field: `scale` is field units to a CSS pixel. `kind` is the pointer's type ("mouse", "touch", "pen"). */
+  pointerDown(id: number, x: number, y: number, kind?: string): void;
   pointerMove(id: number, x: number, y: number, scale: number): void;
   pointerUp(id: number): void;
   /** A button on the screen for the game's special move. */
@@ -99,6 +99,137 @@ export function skyfireControls(options: { autofire: () => boolean }): ArcadeCon
   };
 }
 
+/** Where Shapestorm's thumb pads are, for the screen to draw: where each went down, and where it is now (CSS pixels on the page). */
+export interface ShapestormPads {
+  move: { x: number; y: number; nowX: number; nowY: number } | null;
+  aim: { x: number; y: number; nowX: number; nowY: number } | null;
+}
+
+/** How far a thumb goes from where it went down for full speed, in CSS pixels. */
+const PAD_FULL = 56;
+/** How far before a thumb counts as moved at all. */
+const PAD_DEAD = 8;
+/** An angle in hundredths of a degree, 0 along +x and 9000 down the screen: only a way of saying where the guns point. */
+const angleOf = (dx: number, dy: number) => (Math.round((Math.atan2(dy, dx) * 18000) / Math.PI) + 36000) % 36000;
+
+/**
+ * Shapestorm: twin sticks. WASD moves and the arrow keys aim; a mouse aims at the pointer (with the
+ * button held, or always with autofire on); on a touch screen, a thumb on the left half moves and a
+ * thumb on the right half aims, each from wherever it went down. Aiming is firing. Space, X or B
+ * (or the Bomb button) for a bomb.
+ */
+export function shapestormControls(options: {
+  autofire: () => boolean;
+  /** The field's box on the page, to put a pointer on the field. */
+  bounds: () => DOMRect | null;
+  /** Where your ship is on the field, to aim from it at the mouse. */
+  ship: () => [number, number] | null;
+}): ArcadeControls<ShapestormInput> & { pads(): ShapestormPads } {
+  const keys = new Set<string>();
+  let move: { id: number; x: number; y: number; nowX: number; nowY: number } | null = null;
+  let aim: { id: number; x: number; y: number; nowX: number; nowY: number; angle: number } | null = null;
+  let mouse: { x: number; y: number; held: boolean } | null = null;
+  let lastAim = 27000;
+  let bomb = false;
+  const onLeft = (x: number) => {
+    const box = options.bounds();
+    return box ? x < box.left + box.width / 2 : true;
+  };
+  /** The mouse, on the field: where it is in field units. */
+  const fieldAt = (x: number, y: number): [number, number] | null => {
+    const box = options.bounds();
+    if (!box || !box.width || !box.height) return null;
+    return [((x - box.left) / box.width) * SHAPESTORM_FIELD.width, ((y - box.top) / box.height) * SHAPESTORM_FIELD.height];
+  };
+  return {
+    specialLabel: "Bomb",
+    pads: () => ({ move: move && { x: move.x, y: move.y, nowX: move.nowX, nowY: move.nowY }, aim: aim && { x: aim.x, y: aim.y, nowX: aim.nowX, nowY: aim.nowY } }),
+    read() {
+      // Moving: the keys, or the left thumb's pad (further from where it went down is faster).
+      let dx = 0;
+      let dy = 0;
+      if (keys.has("a")) dx -= 1;
+      if (keys.has("d")) dx += 1;
+      if (keys.has("w")) dy -= 1;
+      if (keys.has("s")) dy += 1;
+      if (dx || dy) {
+        const len = Math.hypot(dx, dy);
+        dx = Math.trunc((dx / len) * SHAPESTORM_SPEED);
+        dy = Math.trunc((dy / len) * SHAPESTORM_SPEED);
+      } else if (move) {
+        const ox = move.nowX - move.x;
+        const oy = move.nowY - move.y;
+        const far = Math.hypot(ox, oy);
+        if (far > PAD_DEAD) {
+          const pace = Math.min(1, (far - PAD_DEAD) / (PAD_FULL - PAD_DEAD)) * SHAPESTORM_SPEED;
+          dx = Math.trunc((ox / far) * pace);
+          dy = Math.trunc((oy / far) * pace);
+        }
+      }
+      // Aiming: the arrow keys, the right thumb's pad, or the mouse.
+      let angle = SHAPESTORM_NO_AIM;
+      let ax = 0;
+      let ay = 0;
+      if (keys.has("arrowleft")) ax -= 1;
+      if (keys.has("arrowright")) ax += 1;
+      if (keys.has("arrowup")) ay -= 1;
+      if (keys.has("arrowdown")) ay += 1;
+      if (ax || ay) angle = angleOf(ax, ay);
+      else if (aim) angle = aim.angle;
+      else if (mouse && (mouse.held || options.autofire())) {
+        const ship = options.ship();
+        const at = fieldAt(mouse.x, mouse.y);
+        if (ship && at && Math.hypot(at[0] - ship[0], at[1] - ship[1]) > 60) angle = angleOf(at[0] - ship[0], at[1] - ship[1]);
+        else angle = lastAim;
+      }
+      if (angle !== SHAPESTORM_NO_AIM) lastAim = angle;
+      const input = { dx, dy, aim: angle, bomb: bomb || keys.has(" ") || keys.has("x") || keys.has("b") };
+      bomb = false;
+      return input;
+    },
+    key(key, down) {
+      if (down) keys.add(key.toLowerCase());
+      else keys.delete(key.toLowerCase());
+    },
+    pointerDown(id, x, y, kind) {
+      if (kind === "mouse") {
+        mouse = { x, y, held: true };
+        return;
+      }
+      if (onLeft(x)) {
+        if (!move) move = { id, x, y, nowX: x, nowY: y };
+      } else if (!aim) aim = { id, x, y, nowX: x, nowY: y, angle: lastAim };
+    },
+    pointerMove(id, x, y) {
+      if (move?.id === id) {
+        move.nowX = x;
+        move.nowY = y;
+      } else if (aim?.id === id) {
+        aim.nowX = x;
+        aim.nowY = y;
+        const ox = x - aim.x;
+        const oy = y - aim.y;
+        if (Math.hypot(ox, oy) > PAD_DEAD) aim.angle = angleOf(ox, oy);
+      } else if (!move && !aim) mouse = { x, y, held: mouse?.held ?? false };
+    },
+    pointerUp(id) {
+      if (move?.id === id) move = null;
+      else if (aim?.id === id) aim = null;
+      else if (mouse) mouse.held = false;
+    },
+    special() {
+      bomb = true;
+    },
+    clear() {
+      keys.clear();
+      move = null;
+      aim = null;
+      mouse = null;
+      bomb = false;
+    },
+  };
+}
+
 /**
  * Tower of Ryan (bulwark): nothing is steered. Orders wait in a line and go out one a tick, each with the next
  * number, which is how the game knows an order from the same order still being held.
@@ -177,10 +308,12 @@ export function chipStackControls(): ArcadeControls<ChipStackInput> {
   };
 }
 
-export function controlsFor(game: ArcadeGameId, options: { autofire: () => boolean }): ArcadeControls<unknown> {
+export function controlsFor(game: ArcadeGameId, options: { autofire: () => boolean; bounds?: () => DOMRect | null; ship?: () => [number, number] | null }): ArcadeControls<unknown> {
   switch (game) {
     case "skyfire":
       return skyfireControls(options);
+    case "shapestorm":
+      return shapestormControls({ autofire: options.autofire, bounds: options.bounds ?? (() => null), ship: options.ship ?? (() => null) });
     case "bulwark":
       return bulwarkControls();
     case "chipstack":

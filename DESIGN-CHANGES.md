@@ -569,3 +569,12 @@ Asked for: "what else keep going". Picked from the ideas not yet built, for comi
 
 - The server's new parts ran under bun with the rooms module stubbed (and its tests were added); no notice was sent to a real phone.
 - Nothing was looked at in a browser.
+
+## Shapestorm in the parlor (step 1 of 4)
+
+Asked for: a game like Geometry Wars built from Shitstorm's engine, made for playing together, called Shapestorm. The game is open.games 0.1.54's `shapestorm`; this is its screen and controls. Step 1 is the game alone (and with computer pilots); co-op at live tables, Overflow versus and the full neon look come next.
+
+- **Controls** (`arcade/controls.ts`, `shapestormControls`): WASD moves and the arrow keys aim; a mouse aims from your ship at the pointer, firing while the button's held (or always, with autofire on); on a touch screen the left half of the field is a move pad and the right half an aim pad, each from wherever the thumb goes down. Aiming is firing. Space, X or B, or the Bomb button, for a bomb. A controller (gamepad) is left for the co-op step, where couch play needs it.
+- **The screen** (`arcade/shapes/paint.ts`) is its own, not Shitstorm's: a dark arena under a grid of light that bends towards the wells and ripples out from what blows up, glowing outlines for the ships and shapes, sparks, rings, floating points, and the thumb pads drawn where a thumb is down. The glow is two strokes with "lighter" blending, not canvas shadows, which are slow on phones. Motion turned off (or reduced) stops the sparks and the shake.
+- **On the shelf** with the other arcade games, with its own little screen on its tile; its runs go on the leaderboard and can be raced and watched like the rest, and the setup page offers to watch the computer play it.
+- Needs games 0.1.54 published, then `@journey-to-code/games` raised to `^0.1.54`.

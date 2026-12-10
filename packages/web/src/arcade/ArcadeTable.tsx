@@ -15,13 +15,14 @@ import { loadArcadeBest, loadArcadeHouse, loadAutofire, loadName, saveArcadeBest
 import { boardOf, OFF_THE_BOARD, sendRun, sendToLeaders, type HouseRun } from "./scores";
 import { leadersHere, raceUrl, sendOn } from "../leaders";
 import { wants3d } from "../display";
-import { controlsFor } from "./controls";
+import { controlsFor, type ShapestormPads } from "./controls";
 import { createPredictor, type Frame } from "./predict";
 import { mountArcadeSheets, type SheetsProps } from "../solid/arcade/Sheets";
 import { LiveSolidIsland } from "../wifi/island";
 import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
 import { createArcadeScreen, toneOf, type ArcadePointer } from "./screen";
+import { createShapestormScreen } from "./shapes/paint";
 import { ShopIcon } from "./tower/ShopIcon";
 import { RunCounter, tallyLines } from "./tower/looks";
 import { bestKey, bestLine, bestWave, reachWave, settleFeats } from "./tower/feats";
@@ -232,7 +233,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [best, setBest] = useState(() => loadArcadeBest(id, rules, seats));
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  const controls = useMemo(() => controlsFor(id, { autofire: () => autofire }), [id, autofire]);
+  // Shapestorm aims at the mouse from your ship: where the field is on the page, and where the ship is on it.
+  const shipAt = useRef<[number, number] | null>(null);
+  const controls = useMemo(() => controlsFor(id, { autofire: () => autofire, bounds: () => canvas.current?.getBoundingClientRect() ?? null, ship: () => shipAt.current }), [id, autofire]);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -388,7 +391,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     setChallenged(undefined);
     // Words that name a seat ({0}, as Tower of Ryan's raids and the traitor's reveal do) are written with names.
     const seatNames = (table ?? stream)?.names ?? Array.from({ length: seats }, (_, i) => (i === 0 ? "You" : `Computer ${i}`));
-    const screen = createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
+    const screen = id === "shapestorm" ? createShapestormScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), () => (controls as { pads?: () => ShapestormPads }).pads?.() ?? { move: null, aim: null }) : createArcadeScreen(el, game.view(state).field, (text) => roomNamed(says(text), seatNames), id);
     screen.resize();
     gl.current?.reset();
     controls.clear();
@@ -595,6 +598,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       }
       // In three dimensions where the scene is up and wanted: its canvas has the field and what is
       // on it, and this one only what is written over it. Everywhere else it is drawn flat as ever.
+      const mine = view.things.find((t) => t.kind === "ship" && t.seat === mySeat);
+      shipAt.current = mine ? [mine.x, mine.y] : null;
       const scene = gl.current;
       const glEl = glCanvas.current;
       if (glEl && glEl.style.width !== el.style.width) {
@@ -764,7 +769,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         }
         return;
       }
-      controls.pointerDown(e.pointerId, e.clientX, e.clientY);
+      controls.pointerDown(e.pointerId, e.clientX, e.clientY, e.pointerType);
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
