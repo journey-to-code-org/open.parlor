@@ -643,3 +643,7 @@ Asked for: the first three of a list of enhancements, gone through extensively: 
 - **Gates** are two orange posts with a shimmering dashed yellow beam between them, turning as the engine turns them. Setting one off sends a yellow wave out to the edge of its blast, with a rushing sweep and a chord that climbs with how many it took; a big catch (six or more) buzzes.
 - **The daily run** is offered on Shapestorm's setup as "Today's run", as Tower of Ryan's is, with its own streak and today's best kept on this device (`arcade.shapestormDays`); the end of a daily run says whether it beat the day's best and how long the streak is.
 - The first-flight coach isn't shown in Pacifism (its tips are about firing and bombs).
+
+## Shapestorm: feats
+
+Fifteen feats, kept on this device as Tower of Ryan's are, so there's always a next goal: levels 5, 10 and 15; ×99; a million and ten million in a run; a boss, three bosses; level 5 without a bomb; five power-ups in a run; ten caught by one gate; level 5 in Pacifism; bringing a crewmate back; winning Overflow; 100,000 in a daily run. They're counted only from what the screen is told (no engine change), only for the pilot at this screen, and not while watching, replaying or streaming. The end of a run lists new feats and the closest next one; the setup line shows how many are done. Decided: "bringing a crewmate back" counts for every pilot flying when the rescue lands, since the engine doesn't say who stood by the wreck.

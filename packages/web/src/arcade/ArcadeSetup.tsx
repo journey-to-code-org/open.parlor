@@ -3,6 +3,7 @@
 // there is no table to open and nobody to name.
 import { coachAgain } from "./shapes/coach";
 import { shapestormStreak } from "./shapes/daily";
+import { STORM_FEATS, stormFeatsDone } from "./shapes/feats";
 import { arcadeGame, points, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
@@ -177,6 +178,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
                 ) : (
                   "Play today's run every day for a daily streak."
                 )}
+                {" · "}Feats: <strong>{stormFeatsDone().length} of {STORM_FEATS.length}</strong>
               </p>
             );
           })()}
