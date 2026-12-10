@@ -71,6 +71,8 @@ const cardRoom = createCardRoom({
   // Words that names on open tables may not contain, on top of the built-in list.
   // "Report a problem" opens an issue on GitHub when the server has a token that may (see the README).
   bugs: { token: setting("GITHUB_TOKEN"), repo: setting("GITHUB_REPO"), version: setting("VERSION") ?? process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7) },
+  // The Android app (android/ at the repo's root): its package and signing keys, for /.well-known/assetlinks.json.
+  android: { package: setting("ANDROID_PACKAGE"), fingerprints: (setting("ANDROID_FINGERPRINTS") ?? "").split(",").filter(Boolean) },
   lobby: { blockedNames: (setting("BLOCKED_NAMES") ?? "").split(",").map((w) => w.trim()).filter(Boolean) },
   // Houses can connect their own AI key for their bots' table talk; this seals those keys at rest.
   // CARDROOM_AI_KEY is the parlor's own key: with it, every table's bots talk through a model.

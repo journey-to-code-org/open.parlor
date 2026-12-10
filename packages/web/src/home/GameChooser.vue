@@ -545,7 +545,7 @@ async function toShelf(id: string) {
       <span class="dot" aria-hidden="true">·</span>
       <a href="https://github.com/mnichols08">@mnichols08</a>
       <span class="dot dot-before-repo" aria-hidden="true">·</span>
-      <a href="https://github.com/journey-to-code-org/open.parlor">Open source on GitHub</a>
+      <a href="https://github.com/journey-to-code-org/open.parlor">Source on GitHub</a>
     </footer>
   </div>
 </template>
