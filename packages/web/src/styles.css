@@ -2803,6 +2803,10 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 .arcade-controls { margin: 0; padding-left: 1.1rem; display: grid; gap: 5px; font-size: 0.88rem; color: #aab6d6; line-height: 1.35; }
 .arcade-how { margin: 14px 0 6px; font-size: 1rem; color: var(--gold); }
 .arcade-best-line { margin: 0; color: #d6e6dc; font-size: 0.95rem; }
+.arcade-daily-board { display: grid; gap: 0.35rem; }
+.arcade-daily-rows { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.15rem; font-size: 0.95rem; color: #d6e6dc; }
+.arcade-daily-rows li { display: grid; grid-template-columns: 2ch 1fr auto; gap: 0.5rem; padding: 0.15rem 0.4rem; border-radius: 6px; }
+.arcade-daily-rows li.me { background: rgba(255, 241, 77, 0.12); color: #fff; }
 /* A game with a market: a short field, and everything on offer in a list that scrolls under it. */
 .arcade-stage.short { flex: none; aspect-ratio: 5 / 3; max-height: 42%; width: 100%; }
 .arcade-market { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0e1530; border-top: 1px solid var(--arc-line); }

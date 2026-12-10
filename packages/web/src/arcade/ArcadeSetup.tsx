@@ -4,7 +4,7 @@
 import { coachAgain } from "./shapes/coach";
 import { shapestormStreak } from "./shapes/daily";
 import { STORM_FEATS, stormFeatsDone } from "./shapes/feats";
-import { crewShips } from "./shapes/ships";
+import { crewShips, fetchDailyBoard, loadShapestormShip, saveShapestormShip, type DailyRow } from "./shapes/ships";
 import { arcadeGame, points, SHAPESTORM_SHIPS, SHAPESTORM_SHIP_IDS, type ShapestormShip, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
@@ -44,23 +44,6 @@ interface Props {
 /** The games the computer can be watched playing by itself: the ones it is good enough at to be worth watching. */
 const WATCHABLE: readonly ArcadeGameId[] = ["skyfire", "shapestorm"];
 
-const SHIP_KEY = "cardroom:shapestorm:ship";
-function loadShapestormShip(): ShapestormShip {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SHIP_KEY) ?? "null") as unknown;
-    return SHAPESTORM_SHIP_IDS.includes(saved as ShapestormShip) ? (saved as ShapestormShip) : "arrow";
-  } catch {
-    return "arrow";
-  }
-}
-function saveShapestormShip(ship: ShapestormShip) {
-  try {
-    localStorage.setItem(SHIP_KEY, JSON.stringify(ship));
-  } catch {
-    /* not remembered */
-  }
-}
-
 export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const online = useOnline();
   const game = arcadeGame(id)!;
@@ -87,7 +70,20 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   }, [house?.slug, id]);
   // The rules as flown: Shapestorm's with the crew's ships in (none when every ship is an Arrow, as the game keeps them).
   const ships = id === "shapestorm" ? crewShips(ship, crew) : [];
-  const flown: ArcadeRules = ships.some((s) => s !== "arrow") ? ({ ...rules, ships } as ArcadeRules) : rules;
+  // A daily run is one board for everyone, whatever they fly: the ship goes in with the controls at the start instead (see ArcadeTable).
+  const daily = (rules as { id?: string }).id === "daily";
+  const flown: ArcadeRules = !daily && ships.some((s) => s !== "arrow") ? ({ ...rules, ships } as ArcadeRules) : rules;
+  // Today's board on the parlor's leaderboard, while the daily run is picked.
+  const [dailyBoard, setDailyBoard] = useState<{ rows: DailyRow[]; mine: DailyRow | null; people: number } | null>(null);
+  const dailyKey = daily && id === "shapestorm" ? boardOf(id, flown, crew) : "";
+  useEffect(() => {
+    if (!dailyKey || !online) return setDailyBoard(null);
+    let live = true;
+    void fetchDailyBoard(dailyKey).then((b) => live && setDailyBoard(b));
+    return () => {
+      live = false;
+    };
+  }, [dailyKey, online]);
   const start = (rival?: { name: string; score: number; seed: number }, watch?: boolean) => {
     saveArcadeRules(id, rules);
     saveArcadeCrew(id, crew);
@@ -188,7 +184,27 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
               Today's run · {day}
             </button>
           )}
-          {id === "shapestorm" && rules.id === "daily" && <p className="arcade-best-line">The same shapes for everyone who plays today. Post it to a house to see who scored most.</p>}
+          {id === "shapestorm" && rules.id === "daily" && (
+            <div className="arcade-daily-board">
+              <p className="arcade-best-line">The same shapes for everyone who plays today, on one board for the whole parlor, whichever ship they fly.</p>
+              {dailyBoard && (
+                <ol className="arcade-daily-rows" aria-label="Today's best">
+                  {dailyBoard.rows.length === 0 && <li className="fine">Nobody's flown it yet today: be the first.</li>}
+                  {dailyBoard.rows.map((row) => (
+                    <li key={row.place} className={row.me ? "me" : undefined}>
+                      <span>{row.place + 1}.</span> <span>{row.name}</span> <strong>{points(row.score)}</strong>
+                    </li>
+                  ))}
+                  {dailyBoard.mine && dailyBoard.mine.place >= dailyBoard.rows.length && (
+                    <li className="me">
+                      <span>{dailyBoard.mine.place + 1}.</span> <span>{dailyBoard.mine.name}</span> <strong>{points(dailyBoard.mine.score)}</strong>
+                    </li>
+                  )}
+                </ol>
+              )}
+              {dailyBoard && dailyBoard.people > 0 && <p className="fine">{dailyBoard.people} {dailyBoard.people === 1 ? "pilot has" : "pilots have"} flown it today.</p>}
+            </div>
+          )}
           {id === "shapestorm" && (() => {
             const streak = shapestormStreak(day);
             return (
@@ -232,7 +248,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
               <Choice label="Ship" value={ship} options={SHAPESTORM_SHIP_IDS.map((s) => [s, SHAPESTORM_SHIPS[s].name] as [string, string])} onChange={(v) => (setShip(v as ShapestormShip), saveShapestormShip(v as ShapestormShip))} />
               <p className="arcade-best-line">
                 {SHAPESTORM_SHIPS[ship].blurb}
-                {crew > 1 ? ` The computer players fly ${ships.slice(1).map((s) => SHAPESTORM_SHIPS[s].name).join(", ")}.` : ""} Each ship has its own best scores.
+                {crew > 1 ? ` The computer players fly ${ships.slice(1).map((s) => SHAPESTORM_SHIPS[s].name).join(", ")}.` : ""}{daily ? "" : " Each ship has its own best scores."}
               </p>
             </>
           )}
@@ -348,7 +364,8 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
                 onClick={() => {
                   saveArcadeRules(id, rules);
                   setOpening("");
-                  onTogether(rules, together, where).catch((e: Error) => setOpening(e.message || "The table could not be opened."));
+                  // The computer players at the table fly the other ships; each person flies the one they chose (sent with their controls at the start).
+                  onTogether(id === "shapestorm" ? ({ ...rules, ships: crewShips(ship, together) } as ArcadeRules) : rules, together, where).catch((e: Error) => setOpening(e.message || "The table could not be opened."));
                 }}
               >
                 {opening === "" ? "Opening a table…" : where === "lobby" ? "Find players" : "Open a table"}

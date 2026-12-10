@@ -132,3 +132,18 @@ describe("the parlor's leaderboard", () => {
     expect((await ann("/leaders")).body.overall).toHaveLength(1);
   }, 60_000);
 });
+
+describe("keeping arcade runs", () => {
+  const run = (board: string, score: number, day?: string) => ({ player: `p${board}${score}`, name: "x", score, board, rules: day ? { day } : {}, seats: 1, seed: 1, stage: "", at: 0 });
+  it("keeps every board's best few however full, and lets old daily boards go", async () => {
+    const { keepRuns } = await import("../src/standings.js");
+    const big = Array.from({ length: 450 }, (_, i) => run("big", 1_000_000 + i));
+    const today = run("daily-today", 5, "2026-12-10");
+    const old = run("daily-old", 9_999_999, "2026-11-01");
+    const kept = keepRuns([...big, today, old], Date.UTC(2026, 11, 10));
+    expect(kept).toContain(today);
+    expect(kept).not.toContain(old);
+    expect(kept.length).toBe(400);
+    expect(kept[0]!.score).toBe(1_000_449);
+  });
+});
