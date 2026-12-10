@@ -23,6 +23,7 @@ import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
 import { createArcadeScreen, toneOf, type ArcadePointer } from "./screen";
 import { createShapestormScreen, holdShapestormMusic, stopShapestormMusic } from "./shapes/paint";
+import { coachDone as stormCoachDone, coachedAlready as stormCoached, createShapestormCoach } from "./shapes/coach";
 import { ShopIcon } from "./tower/ShopIcon";
 import { RunCounter, tallyLines } from "./tower/looks";
 import { bestKey, bestLine, bestWave, reachWave, settleFeats } from "./tower/feats";
@@ -215,6 +216,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [keysShown, setKeysShown] = useState(false);
   // On a touchscreen, where a tower would go and what it'd reach, before it's built: a second tap on the same hex builds it.
   const [aimed, setAimed] = useState<[number, number] | null>(null);
+  // Shapestorm's first flight on this device: a tip at a time (shapes/coach.ts).
+  const [stormTip, setStormTip] = useState<string | null>(null);
   const aimedRef = useRef<[number, number] | null>(null);
   aimedRef.current = aimed;
   useEffect(() => setAimed(null), [pick]);
@@ -364,6 +367,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       : null;
     // The run is written down as it is played, for the house to play back.
     const rec = recorder(game, seats);
+    // Shapestorm, flown here for the first time: the controls, a tip at a time.
+    const coachStorm = id === "shapestorm" && run === 0 && !watch && !replay && !table && !stream && !stormCoached() ? createShapestormCoach(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) : null;
+    let stormTipNow: string | null = null;
     // A run left part-way: played up to where it was before the first frame (and written down again as it goes).
     const resuming = run === 0 && resume && !table && !stream ? resume.log : null;
     if (resuming) {
@@ -465,6 +471,13 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         keepNow();
       }
       const view = game.view(state);
+      if (coachStorm) {
+        const tip = coachStorm.see((inputs[mySeat] ?? null) as { dx: number; dy: number; aim: number } | null, view.events, mySeat);
+        if (tip !== stormTipNow) {
+          stormTipNow = tip;
+          setStormTip(tip);
+        }
+      }
       if (id === "bulwark") {
         const wave = Number(/Wave (\d+)/.exec(view.stage ?? "")?.[1] ?? 0);
         runCounter.current.see(view.things, view.events, wave);
@@ -1214,6 +1227,22 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         {aimed && pick && build && !ending && (
           <p className="arcade-tip" role="note">
             <b>👆 Tap again</b> on the same hex to build it there, or tap another hex to look there instead.
+          </p>
+        )}
+        {/* Shapestorm's first flight: the controls, a tip at a time. */}
+        {stormTip && !ending && (
+          <p className="arcade-tip arcade-coach" role="note">
+            <b>💡</b> {stormTip}{" "}
+            <button
+              type="button"
+              className="arcade-link"
+              onClick={() => {
+                stormCoachDone();
+                setStormTip(null);
+              }}
+            >
+              Skip
+            </button>
           </p>
         )}
         {/* The keys (?), for anyone at a keyboard. */}
