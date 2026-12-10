@@ -4,6 +4,7 @@
 import { coachAgain } from "./shapes/coach";
 import { shapestormStreak } from "./shapes/daily";
 import { STORM_FEATS, stormFeatsDone } from "./shapes/feats";
+import { crewShips } from "./shapes/ships";
 import { arcadeGame, points, SHAPESTORM_SHIPS, SHAPESTORM_SHIP_IDS, type ShapestormShip, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
@@ -59,11 +60,6 @@ function saveShapestormShip(ship: ShapestormShip) {
     /* not remembered */
   }
 }
-/** Your ship first, then the computer players' in turn from the others. */
-export const crewShips = (mine: ShapestormShip, crew: number): ShapestormShip[] => {
-  const others = SHAPESTORM_SHIP_IDS.filter((s) => s !== mine);
-  return Array.from({ length: crew }, (_, seat) => (seat === 0 ? mine : others[(seat - 1) % others.length]!));
-};
 
 export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const online = useOnline();

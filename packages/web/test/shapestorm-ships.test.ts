@@ -1,6 +1,6 @@
 // Shapestorm's crew of ships: yours first, the computer players flying the others in turn.
 import { describe, expect, it } from "vitest";
-import { crewShips } from "../src/arcade/ArcadeSetup";
+import { crewShips } from "../src/arcade/shapes/ships";
 
 describe("Shapestorm crew ships", () => {
   it("puts your ship first and gives the computer players the others", () => {
