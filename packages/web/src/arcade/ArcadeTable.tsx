@@ -15,7 +15,7 @@ import { loadArcadeBest, loadArcadeHouse, loadAutofire, loadName, saveArcadeBest
 import { boardOf, OFF_THE_BOARD, sendRun, sendToLeaders, type HouseRun } from "./scores";
 import { leadersHere, raceUrl, sendOn } from "../leaders";
 import { wants3d } from "../display";
-import { controlsFor, type ShapestormPads } from "./controls";
+import { controlsFor, shapestormPad, type ShapestormPads } from "./controls";
 import { createPredictor, type Frame } from "./predict";
 import { mountArcadeSheets, type SheetsProps } from "../solid/arcade/Sheets";
 import { LiveSolidIsland } from "../wifi/island";
@@ -454,7 +454,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         inputs = [...replayHeld];
       } else {
         inputs = [watch ? game.bot(state, 0, ACE) : controls.read()];
-        for (let seat = 1; seat < seats; seat++) inputs.push(game.bot(state, seat, WINGMAN));
+        // Shapestorm on the sofa: each controller picked up after the first flies the next ship; the rest are computer pilots.
+        for (let seat = 1; seat < seats; seat++) inputs.push((id === "shapestorm" && !watch ? shapestormPad(seat) : null) ?? game.bot(state, seat, WINGMAN));
       }
       game.step(state, rec.tick(inputs));
       if (keepsGoing && rec.log.ticks - keptAt >= game.rate * 5) {

@@ -3,5 +3,5 @@
 import type { ArcadeGameId } from "@journey-to-code/games";
 
 /** The arcade games that can be played live at a table on the server: by giving orders through the room, or (Shitstorm) flown over a socket. */
-export const LIVE_ARCADE: ArcadeGameId[] = ["skyfire", "bulwark", "chipstack"];
+export const LIVE_ARCADE: ArcadeGameId[] = ["skyfire", "shapestorm", "bulwark", "chipstack"];
 export const isLiveArcade = (id: unknown): id is ArcadeGameId => LIVE_ARCADE.includes(id as ArcadeGameId);

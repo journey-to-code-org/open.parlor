@@ -578,3 +578,10 @@ Asked for: a game like Geometry Wars built from Shitstorm's engine, made for pla
 - **The screen** (`arcade/shapes/paint.ts`) is its own, not Shitstorm's: a dark arena under a grid of light that bends towards the wells and ripples out from what blows up, glowing outlines for the ships and shapes, sparks, rings, floating points, and the thumb pads drawn where a thumb is down. The glow is two strokes with "lighter" blending, not canvas shadows, which are slow on phones. Motion turned off (or reduced) stops the sparks and the shake.
 - **On the shelf** with the other arcade games, with its own little screen on its tile; its runs go on the leaderboard and can be raced and watched like the rest, and the setup page offers to watch the computer play it.
 - Needs games 0.1.54 published, then `@journey-to-code/games` raised to `^0.1.54`.
+
+### Shapestorm step 2: together, at a table and on the sofa
+
+- **At a table on the server.** Shapestorm is played live like Shitstorm: the server flies the one real game and every page at the table is told each tick's controls (`flight.ts`'s `FLIGHT_GAMES`, and the web's `LIVE_ARCADE`). So it can be opened from the lobby, a house or a link, with computer pilots in the empty seats.
+- **Flying together** is the game's (open.games): one multiplier for the crew, and a wreck a crewmate can bring back. The screen draws the wreck faint inside a dashed circle, filling in as a crewmate stays beside it.
+- **Controllers.** Shapestorm takes a gamepad: the left stick moves, the right stick aims and fires, a bumper, a trigger or A bombs. The first controller is yours alongside the keys and the screen. **Couch co-op:** playing here with a crew, each controller after the first flies the next ship, from the moment it's touched; ships with no controller are computer pilots. A controller lying on the sofa untouched isn't counted as a pilot.
+- Not yet: a live table with controllers at more than one seat on one device; at a table, each device flies its own seat.

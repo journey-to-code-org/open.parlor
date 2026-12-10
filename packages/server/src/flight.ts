@@ -1,4 +1,4 @@
-// Shitstorm at a table, live: the arcade game that is steered every tick.
+// Shitstorm and Shapestorm at a table, live: the arcade games that are steered every tick.
 //
 // A room's moves are requests, and a ship can't be flown by request. So the table is two things.
 // The room does what rooms do: seats, invitations, computer players, the start, and at the end the
@@ -15,7 +15,7 @@ import { arcadeGame, type ArcadeGame } from "@journey-to-code/games";
 import { personaFor, styleFor, type TableSettings } from "@journey-to-code/rules";
 import { RefusedMove, type RoomDefinition } from "@journey-to-code/rooms/server";
 
-export const FLIGHT_GAMES = ["skyfire"] as const;
+export const FLIGHT_GAMES = ["skyfire", "shapestorm"] as const;
 export type FlightGameId = (typeof FLIGHT_GAMES)[number];
 export const isFlight = (id: unknown): id is FlightGameId => FLIGHT_GAMES.includes(id as FlightGameId);
 

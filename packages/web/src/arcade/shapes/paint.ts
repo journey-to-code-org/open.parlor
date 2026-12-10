@@ -175,6 +175,28 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       case "ship":
         glow(SHIP, t.x, t.y, t.r * 1.1, a, t.tone, t.ghost ? fade : 1);
         break;
+      case "wreck": {
+        // A crewmate's wreck: the ship faint and still, the reach to stand in, and how far a rescue has got.
+        glow(SHIP, t.x, t.y, 165, -Math.PI / 2, t.tone, 0.3 + 0.15 * Math.sin(frame / 8));
+        ctx.globalAlpha = 0.35;
+        ctx.setLineDash([6 * dpr, 8 * dpr]);
+        ctx.strokeStyle = colour(t.tone);
+        ctx.lineWidth = 2 * dpr;
+        ctx.beginPath();
+        ctx.arc(t.x * scale, t.y * scale, t.r * scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const got = (t.health ?? 0) / 1000;
+        if (got > 0) {
+          ctx.globalAlpha = 0.9;
+          ctx.lineWidth = 5 * dpr;
+          ctx.beginPath();
+          ctx.arc(t.x * scale, t.y * scale, t.r * scale, -Math.PI / 2, -Math.PI / 2 + got * Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        break;
+      }
       case "shot": {
         const len = 70;
         glow([[1, 0], [-1, 0]], t.x, t.y, len, a, t.tone, 1, false);
@@ -301,6 +323,12 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         if (e.text && e.seat === me) words.push({ x: e.x, y: e.y - 300, text: says(e.text), life: 70, colour: "#ffd54f" });
         if (loud && e.seat === me) notes([784, 988, 1175]);
         break;
+      case "rescued":
+        rings.push({ x: e.x, y: e.y, r: 100, grow: 70, life: 25, colour: colour(e.tone) });
+        burst(e.x, e.y, 60, e.tone, 80);
+        if (e.text) words.push({ x: e.x, y: e.y - 300, text: says(e.text), life: 60, colour: colour(e.tone) });
+        if (loud) notes([523, 784, 1046]);
+        break;
       case "back":
         rings.push({ x: e.x, y: e.y, r: 600, grow: -18, life: 30, colour: "#ffffff" });
         break;
@@ -357,7 +385,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       ctx.globalCompositeOperation = "lighter";
       drawGrid(view);
       // Shards and shapes under the shots and the ships.
-      const order = (t: ArcadeThing) => (t.kind === "shard" ? 0 : t.kind.startsWith("foe:") ? 1 : t.kind === "shot" ? 2 : 3);
+      const order = (t: ArcadeThing) => (t.kind === "wreck" || t.kind === "shard" ? 0 : t.kind.startsWith("foe:") ? 1 : t.kind === "shot" ? 2 : 3);
       for (const t of [...view.things].sort((a, b) => order(a) - order(b))) drawThing(t, frame);
       for (const p of sparks) {
         ctx.globalAlpha = Math.min(1, p.life / 25);

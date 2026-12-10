@@ -112,6 +112,39 @@ const PAD_DEAD = 8;
 /** An angle in hundredths of a degree, 0 along +x and 9000 down the screen: only a way of saying where the guns point. */
 const angleOf = (dx: number, dy: number) => (Math.round((Math.atan2(dy, dx) * 18000) / Math.PI) + 36000) % 36000;
 
+/** How far a controller's stick has to go before it counts. */
+const STICK_DEAD = 0.25;
+
+/**
+ * A controller (gamepad) as Shapestorm's controls: the left stick moves, the right stick aims (and
+ * so fires), and a bumper, a trigger or A is a bomb. Null when there's no controller in that place,
+ * or it hasn't been touched since it was plugged in (a controller lying on the sofa isn't a pilot).
+ */
+export function shapestormPad(index: number): ShapestormInput | null {
+  if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return null;
+  const pad = navigator.getGamepads()[index];
+  if (!pad || !pad.connected) return null;
+  const ax = pad.axes[0] ?? 0;
+  const ay = pad.axes[1] ?? 0;
+  const rx = pad.axes[2] ?? 0;
+  const ry = pad.axes[3] ?? 0;
+  const pressed = (i: number) => !!pad.buttons[i]?.pressed;
+  const bomb = pressed(0) || pressed(4) || pressed(5) || pressed(6) || pressed(7);
+  const moving = Math.hypot(ax, ay) > STICK_DEAD;
+  const aiming = Math.hypot(rx, ry) > STICK_DEAD;
+  if (moving || aiming || bomb) touchedPads.add(index);
+  if (!touchedPads.has(index)) return null;
+  const far = Math.min(1, Math.hypot(ax, ay));
+  return {
+    dx: moving ? Math.trunc((ax / Math.hypot(ax, ay)) * far * SHAPESTORM_SPEED) : 0,
+    dy: moving ? Math.trunc((ay / Math.hypot(ax, ay)) * far * SHAPESTORM_SPEED) : 0,
+    aim: aiming ? angleOf(rx, ry) : SHAPESTORM_NO_AIM,
+    bomb,
+  };
+}
+/** The controllers someone has picked up. */
+const touchedPads = new Set<number>();
+
 /**
  * Shapestorm: twin sticks. WASD moves and the arrow keys aim; a mouse aims at the pointer (with the
  * button held, or always with autofire on); on a touch screen, a thumb on the left half moves and a
@@ -182,8 +215,17 @@ export function shapestormControls(options: {
         if (ship && at && Math.hypot(at[0] - ship[0], at[1] - ship[1]) > 60) angle = angleOf(at[0] - ship[0], at[1] - ship[1]);
         else angle = lastAim;
       }
+      // The first controller is yours too, when the keys and the screen are left alone.
+      const pad = shapestormPad(0);
+      if (pad) {
+        if (!dx && !dy) {
+          dx = pad.dx;
+          dy = pad.dy;
+        }
+        if (angle === SHAPESTORM_NO_AIM) angle = pad.aim;
+      }
       if (angle !== SHAPESTORM_NO_AIM) lastAim = angle;
-      const input = { dx, dy, aim: angle, bomb: bomb || keys.has(" ") || keys.has("x") || keys.has("b") };
+      const input = { dx, dy, aim: angle, bomb: bomb || !!pad?.bomb || keys.has(" ") || keys.has("x") || keys.has("b") };
       bomb = false;
       return input;
     },
