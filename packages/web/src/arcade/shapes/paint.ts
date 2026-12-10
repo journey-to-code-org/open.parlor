@@ -424,6 +424,32 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         ctx.globalAlpha = 1;
         break;
       }
+      case "foe:gate": {
+        // Two posts and the beam between them, shimmering; set it off by flying through the beam.
+        const half = (t.range ?? 450) * scale;
+        const cx = t.x * scale;
+        const cy = t.y * scale;
+        const ux = Math.cos(a) * half;
+        const uy = Math.sin(a) * half;
+        const live = t.ghost ? fade : 1;
+        const shimmer = 0.55 + 0.25 * Math.sin(frame / 3 + t.id);
+        ctx.strokeStyle = colour(t.tone);
+        ctx.globalAlpha = 0.25 * live;
+        ctx.lineWidth = 12 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(cx - ux, cy - uy);
+        ctx.lineTo(cx + ux, cy + uy);
+        ctx.stroke();
+        ctx.globalAlpha = shimmer * live;
+        ctx.lineWidth = 2.5 * dpr;
+        ctx.setLineDash([10 * dpr, 6 * dpr]);
+        ctx.lineDashOffset = -frame * 2 * dpr;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        for (const sign of [1, -1]) glow(RING12, t.x + (sign * Math.cos(a) * (t.range ?? 450)), t.y + (sign * Math.sin(a) * (t.range ?? 450)), t.r, 0, "orange", live, true, 0.45);
+        break;
+      }
       case "foe:bolt":
         glow(RING12, t.x, t.y, t.r, 0, t.tone, 1, true, 0.6);
         break;
@@ -609,6 +635,18 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         if (e.text) words.push({ x: e.x, y: e.y, text: e.text, life: 60, colour: "#ffffff" });
         if (loud) shapestormSound.wellGone(false, pan);
         if (mine) shapestormBuzz.wellGone();
+        break;
+      case "gate":
+        // A gate gone off: a wave out to the edge of its blast.
+        rings.push({ x: e.x, y: e.y, r: 200, grow: 75, life: 18, colour: colour("yellow") });
+        rings.push({ x: e.x, y: e.y, r: 100, grow: 55, life: 22, colour: "#ffffff" });
+        cores.push({ x: e.x, y: e.y, r: 900, life: 12, of: 12, colour: colour("yellow") });
+        burst(e.x, e.y, 40, "yellow", 90);
+        ripples.push({ x: e.x, y: e.y, power: 200 + 20 * (e.amount ?? 0), age: 0 });
+        shake = Math.max(shake, Math.min(12, 3 + (e.amount ?? 0)));
+        if (e.text && mine) words.push({ x: e.x, y: e.y - 200, text: e.text, life: 40, colour: "#ffffff" });
+        if (loud) shapestormSound.gate(e.amount ?? 0, pan);
+        if (mine && (e.amount ?? 0) >= 6) shapestormBuzz.wellGone();
         break;
       case "hit":
         burst(e.x, e.y, 4, e.tone, 30);
