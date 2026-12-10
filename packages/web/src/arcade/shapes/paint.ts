@@ -7,6 +7,7 @@ import type { ShapestormPads } from "../controls";
 import type { ArcadePointer, ArcadeScreen } from "../screen";
 import { blip, crash, notes } from "../sounds";
 import { lookMotion } from "../bulwark-look";
+import { FrameWatch, type Quality } from "../tower/quality";
 
 const COLOURS: Record<string, string> = {
   blue: "#4fc3ff",
@@ -87,11 +88,19 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   let wells: ArcadeThing[] = [];
   /** Overflow: frames left of the "Incoming!" warning. */
   let incoming = 0;
+  /** Each ship's last few places, for the light it trails. */
+  const trails = new Map<number, [number, number][]>();
+  /** Your multiplier going up: it pops in the corner for a moment. */
+  let multPop = { value: 1, life: 0 };
+  /** How much to draw, by how well the device keeps up: 2 all of it, 1 a lighter grid and fewer sparks, 0 no grid bending or trails. */
+  const frames = new FrameWatch();
+  let quality: Quality = 2;
+  const sparkCap = () => (quality === 2 ? MAX_SPARKS : quality === 1 ? 400 : 150);
   const still = () => lookMotion() === 0;
 
   const burst = (x: number, y: number, count: number, tone: string | undefined, speed = 60) => {
     if (still()) return;
-    for (let i = 0; i < count && sparks.length < MAX_SPARKS; i++) {
+    for (let i = 0; i < count && sparks.length < sparkCap(); i++) {
       const a = Math.random() * Math.PI * 2;
       const v = speed * (0.3 + Math.random());
       sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 25 + Math.random() * 25, colour: colour(tone) });
@@ -100,6 +109,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
 
   /** Where a point of the grid is drawn: pulled towards the wells, pushed out by what's gone off. */
   const bend = (x: number, y: number): [number, number] => {
+    if (quality === 0) return [x, y];
     let ox = 0;
     let oy = 0;
     for (const w of wells) {
@@ -132,16 +142,17 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
     wells = view.things.filter((t) => t.kind === "foe:well" && !t.ghost);
     ctx.lineWidth = 1.2 * dpr;
     ctx.strokeStyle = "rgba(70, 110, 255, 0.22)";
-    const step = FW / GRID;
+    const lines = quality === 2 ? GRID : GRID / 2;
+    const step = FW / lines;
     ctx.beginPath();
-    for (let i = 0; i <= GRID; i++) {
-      for (let j = 0; j <= GRID; j++) {
-        const [x, y] = bend(i * step, (j * FH) / GRID);
+    for (let i = 0; i <= lines; i++) {
+      for (let j = 0; j <= lines; j++) {
+        const [x, y] = bend(i * step, (j * FH) / lines);
         if (j === 0) ctx.moveTo(x * scale, y * scale);
         else ctx.lineTo(x * scale, y * scale);
       }
-      for (let j = 0; j <= GRID; j++) {
-        const [x, y] = bend((j * FW) / GRID, i * (FH / GRID));
+      for (let j = 0; j <= lines; j++) {
+        const [x, y] = bend((j * FW) / lines, i * (FH / lines));
         if (j === 0) ctx.moveTo(x * scale, y * scale);
         else ctx.lineTo(x * scale, y * scale);
       }
@@ -188,10 +199,37 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   function drawThing(t: ArcadeThing, frame: number) {
     const fade = t.ghost ? 0.35 + 0.25 * Math.sin(frame / 3) : 1;
     const a = toRad(t.angle);
+    // A shape warping in: a ring closing on where it will be, and the shape faint inside it.
+    if (t.ghost && t.kind.startsWith("foe:") && t.kind !== "foe:well") {
+      const closing = 1 + ((frame + t.id * 7) % 24) / 12;
+      ctx.globalAlpha = 0.35;
+      ctx.strokeStyle = colour(t.tone);
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      ctx.arc(t.x * scale, t.y * scale, t.r * closing * scale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     switch (t.kind) {
-      case "ship":
+      case "ship": {
+        // The light it trails, then the ship.
+        const trail = trails.get(t.id);
+        if (trail && trail.length > 1 && quality > 0) {
+          ctx.strokeStyle = colour(t.tone);
+          ctx.lineCap = "round";
+          for (let i = 1; i < trail.length; i++) {
+            ctx.globalAlpha = (i / trail.length) * 0.35;
+            ctx.lineWidth = (2 + (i / trail.length) * 8) * dpr;
+            ctx.beginPath();
+            ctx.moveTo(trail[i - 1]![0] * scale, trail[i - 1]![1] * scale);
+            ctx.lineTo(trail[i]![0] * scale, trail[i]![1] * scale);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
         glow(SHIP, t.x, t.y, t.r * 1.1, a, t.tone, t.ghost ? fade : 1);
         break;
+      }
       case "wreck": {
         // A crewmate's wreck: the ship faint and still, the reach to stand in, and how far a rescue has got.
         glow(SHIP, t.x, t.y, 165, -Math.PI / 2, t.tone, 0.3 + 0.15 * Math.sin(frame / 8));
@@ -346,6 +384,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         if (loud) blip(520, 0.03, "triangle", 0.02);
         break;
       case "shard":
+        if (e.seat === me) multPop = { value: e.amount ?? 1, life: 30 };
         if (loud && e.seat === me) blip(660 + Math.min(40, e.amount ?? 1) * 18, 0.05, "sine", 0.03);
         break;
       case "swallow":
@@ -439,6 +478,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       shake *= 0.85;
       flash *= 0.88;
       if (incoming > 0) incoming--;
+      if (multPop.life > 0) multPop.life--;
     },
     draw(whole: ArcadeView, frame: number, _pointer?: ArcadePointer) {
       // Your arena, as if it were the only one; the others are drawn small at the end.
@@ -451,6 +491,22 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       if (jolt > 0.5) ctx.translate((Math.random() - 0.5) * jolt * dpr, (Math.random() - 0.5) * jolt * dpr);
       ctx.globalCompositeOperation = "lighter";
       drawGrid(view);
+      quality = frames.frame(performance.now());
+      // Where each ship has been, and a spark or two from behind it while it moves.
+      for (const t of view.things) {
+        if (t.kind !== "ship") continue;
+        const trail = trails.get(t.id) ?? [];
+        const last = trail[trail.length - 1];
+        if (!last || Math.hypot(last[0] - t.x, last[1] - t.y) > 30) {
+          trail.push([t.x, t.y]);
+          if (trail.length > 10) trail.shift();
+          if (last && !still() && quality > 0 && sparks.length < sparkCap()) {
+            const away = Math.atan2(last[1] - t.y, last[0] - t.x) + (Math.random() - 0.5) * 0.6;
+            sparks.push({ x: t.x, y: t.y, vx: Math.cos(away) * 30, vy: Math.sin(away) * 30, life: 12, colour: colour(t.tone) });
+          }
+        } else if (trail.length > 1) trail.shift();
+        trails.set(t.id, trail);
+      }
       // Shards and shapes under the shots and the ships.
       const order = (t: ArcadeThing) => (t.kind === "wreck" || t.kind === "shard" ? 0 : t.kind.startsWith("foe:") ? 1 : t.kind === "shot" ? 2 : 3);
       for (const t of [...view.things].sort((a, b) => order(a) - order(b))) drawThing(t, frame);
@@ -483,6 +539,22 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         ctx.fillText(says(view.banner), (FW * scale) / 2, (FH * scale) / 2);
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      // The arena's corners darker, so what's in the middle stands out.
+      const v = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, canvas.width * 0.35, canvas.width / 2, canvas.height / 2, canvas.width * 0.75);
+      v.addColorStop(0, "rgba(0, 0, 0, 0)");
+      v.addColorStop(1, "rgba(0, 0, 0, 0.45)");
+      ctx.fillStyle = v;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Your multiplier, popping as it goes up.
+      if (multPop.life > 0) {
+        const grow = 1 + (multPop.life / 30) * 0.5;
+        ctx.globalAlpha = Math.min(1, multPop.life / 10);
+        ctx.textAlign = "right";
+        ctx.font = `800 ${Math.round(20 * grow * dpr)}px ${FONT}`;
+        ctx.fillStyle = "#ffd54f";
+        ctx.fillText(`×${multPop.value}`, canvas.width - 10 * dpr, canvas.height - 12 * dpr);
+        ctx.globalAlpha = 1;
+      }
       if (ARENAS > 1) drawRivals(whole, frame);
       if (incoming > 0) {
         ctx.globalAlpha = Math.min(1, incoming / 20) * (0.6 + 0.4 * Math.sin(frame / 3));
@@ -502,6 +574,8 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       // Shapestorm has no 3-D scene: it's drawn whole by `draw`.
     },
     reset() {
+      trails.clear();
+      multPop = { value: 1, life: 0 };
       sparks = [];
       rings = [];
       words = [];

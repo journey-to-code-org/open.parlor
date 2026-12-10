@@ -585,3 +585,9 @@ Asked for: a game like Geometry Wars built from Shitstorm's engine, made for pla
 - **Flying together** is the game's (open.games): one multiplier for the crew, and a wreck a crewmate can bring back. The screen draws the wreck faint inside a dashed circle, filling in as a crewmate stays beside it.
 - **Controllers.** Shapestorm takes a gamepad: the left stick moves, the right stick aims and fires, a bumper, a trigger or A bombs. The first controller is yours alongside the keys and the screen. **Couch co-op:** playing here with a crew, each controller after the first flies the next ship, from the moment it's touched; ships with no controller are computer pilots. A controller lying on the sofa untouched isn't counted as a pilot.
 - Not yet: a live table with controllers at more than one seat on one device; at a table, each device flies its own seat.
+
+### Shapestorm steps 3 and 4: Overflow on screen, and the look
+
+- **Overflow on one screen:** your arena is drawn big, the others small along the top (their ship, what's after them, their score, or "Out"), so a phone in portrait still has a full-size arena to play in. A pack sent at you flashes "Incoming!"; one you send says how many. At a table each device draws its own seat's arena big.
+- **The look:** a light trail behind each ship and sparks off its tail as it moves, a ring closing in on each shape as it warps in, invaders as orange arrowheads pointing the way they're coming, the corners of the arena darkened, and your multiplier popping in the corner as it goes up.
+- **Kept quick:** the screen watches its own frame rate (Tower of Ryan's `FrameWatch`) and, on a device that can't keep up, halves the grid, then stops it bending and drops the trails, and draws fewer sparks; it takes them back when frames come quickly again. Motion turned off stops the sparks, trails and shake.
