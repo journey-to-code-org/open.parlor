@@ -665,3 +665,13 @@ Fifteen feats, kept on this device as Tower of Ryan's are, so there's always a n
 
 - **The Hydra** is a pulsing spiked star round an orange core, with fewer spikes each time it breaks; breaking is a big orange burst with a buzz.
 - **The Lance** is a heavy ring round a turning hexagon and a yellow core. Its beam is a flickering dashed red line while it aims (with a rising whine), and a blazing red-and-white bar while it sweeps (a searing buzz held for the sweep, a shake and a buzz on the phone).
+
+## Shapestorm on a phone
+
+A film of the game at a phone's width (390 points, two pixels each) with a crew of three and both new bosses showed three things in the way:
+
+- **Shapes warping in drew rings up to three times their size**, growing outward over and over: at level 15 a new wave filled a phone screen with overlapping circles. The ring now closes in on where the shape will land (from just under twice its size), brighter as it lands, and fainter still on a small screen.
+- **The thumb pads hid what was under them**: their rings and knobs are fainter and the knob smaller, so shapes under a thumb show round it.
+- **The multiplier sat under the right thumb** (bottom right). Once the pads have been used it pops in the top right instead.
+
+Also measured, with the computer's processor slowed fourfold and no graphics chip (so slower than a real phone's drawing): a busy level-15 frame takes about 48 ms at full effects, and the screen already steps its effects down when frames come slowly, to about 26 ms and then 24 ms. That stepping-down is what a slow phone will lean on; nothing further was changed for it without a real phone to measure on.
