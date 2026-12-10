@@ -432,6 +432,12 @@
       "blurb": "It's raining you-know-what. Fly the plunger through the storm, wave after wave, with the fan every fifth and a score to beat.",
       "solo": true
     },
+    "shapestorm": {
+      "name": "Shapestorm",
+      "emoji": "💠",
+      "blurb": "Move with one stick, aim with the other. Shapes warp in from everywhere; what you bring down leaves a shard, and every shard puts your multiplier up. Alone or with up to four.",
+      "solo": true
+    },
     "bulwark": {
       "name": "Tower of Ryan",
       "emoji": "🏯",
