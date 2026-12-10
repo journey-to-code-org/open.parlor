@@ -1,0 +1,16 @@
+Copyright (c) 2026 Mikey Nichols. All rights reserved.
+
+open.parlor, its source code, artwork, sounds, text and designs are the property of Mikey Nichols.
+No licence is granted to copy, modify, publish, distribute, sublicense or sell any part of it, in
+whole or in part, except with Mikey Nichols's written permission. Being able to see this repository
+or the site's code in a browser does not grant any of those rights.
+
+Not covered by this notice, and offered under their own licences:
+
+- packages/wasm: the WebAssembly games, including a shooter on the open-source Doom engine, under
+  the GNU General Public License, version 2 or later (GPL-2.0-or-later).
+- The @journey-to-code packages the parlor uses (games, rules, decks, palace, physics), published
+  under the MIT licence from journey-to-code-org/open.games.
+- Other third-party packages, each under the licence it is published with.
+
+For permission or questions: https://mnix.dev

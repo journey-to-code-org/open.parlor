@@ -569,3 +569,16 @@ Asked for: "what else keep going". Picked from the ideas not yet built, for comi
 
 - The server's new parts ran under bun with the rooms module stubbed (and its tests were added); no notice was sent to a real phone.
 - Nothing was looked at in a browser.
+
+## Copyright, and the Android app
+
+Asked for: "add the copyright notice to the parlor then start wrapping it with bubblewrap".
+
+- **Copyright.** `LICENSE` at the root: all rights reserved to Mikey Nichols, no licence granted to copy, change, publish or sell. Left out of it, under their own licences: `packages/wasm` (GPL-2.0-or-later, because of the Doom engine), the MIT `@journey-to-code` packages from open.games, and other third-party packages. The root `package.json` points at it. The front page's footer said "Open source on GitHub"; it now says "Source on GitHub", since it no longer is.
+- **The Android app is a Trusted Web Activity** (`android/`): the live site, full-screen in Chrome's engine. Bubblewrap couldn't run here (no network), so what's committed is what it builds from: `twa-manifest.json`, `configure.mjs` to point it at the parlor's address, and the steps in `android/README.md`. Calls made:
+  - Package `dev.mnix.parlor` (from mnix.dev, the site in the footer). It can be changed with `configure.mjs --package` until the first upload to Google Play, never after.
+  - The address is left as `YOUR-PARLOR-DOMAIN`: the repository doesn't say where the parlor is deployed, and the app is tied to it for good.
+  - Notifications on (the parlor's web push, through Chrome); three shortcuts on a long press of the icon: Tower of Ryan, open tables, the leaderboard; orientation left to each game.
+  - The signing key is made on your machine and never committed.
+- **The site vouches for the app:** `/.well-known/assetlinks.json` (server `android.ts`), from `CARDROOM_ANDROID_PACKAGE` and `CARDROOM_ANDROID_FINGERPRINTS`; a 404 until both are set.
+- **The web manifest:** an `id`, the icons split into `any`, `maskable` and a new `monochrome` one (the spade alone, for Android 13's themed icons), categories, and the shortcuts.
