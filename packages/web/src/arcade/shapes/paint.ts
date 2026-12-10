@@ -23,7 +23,10 @@ const COLOURS: Record<string, string> = {
   silver: "#d6e2ff",
   white: "#ffffff",
 };
-const colour = (tone?: string) => (tone && COLOURS[tone]) || "#ffffff";
+/** Where the rainbow paint has got to (turned each frame drawn). */
+let rainbowHue = 0;
+/** A tone by name, a paint job's own colour ("#…"), or the rainbow. */
+const colour = (tone?: string) => (tone === "rainbow" ? `hsl(${rainbowHue}, 100%, 65%)` : tone?.startsWith("#") ? tone : (tone && COLOURS[tone]) || "#ffffff");
 const FONT = "'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
 
 interface Spark {
@@ -84,7 +87,7 @@ export function stopShapestormMusic() {
 const STRIDE = SHAPESTORM_FIELD.width + SHAPESTORM_ARENA_GAP;
 const arenaAt = (x: number) => Math.max(0, Math.floor(x / STRIDE));
 
-export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width: number; height: number }, says: (text: string) => string, pads: () => ShapestormPads, me: () => number = () => 0): ArcadeScreen {
+export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width: number; height: number }, says: (text: string) => string, pads: () => ShapestormPads, me: () => number = () => 0, paint: () => string = () => ""): ArcadeScreen {
   const ctx = canvas.getContext("2d", { alpha: false })!;
   /** One arena is drawn big: yours. In Overflow the others are small, along the top. */
   const FW = SHAPESTORM_FIELD.width;
@@ -960,7 +963,11 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       }
       // Shards and shapes under the shots and the ships.
       const order = (t: ArcadeThing) => (t.kind === "wreck" || t.kind === "shard" ? 0 : t.kind.startsWith("foe:") ? 1 : t.kind === "shot" ? 2 : 3);
-      for (const t of [...view.things].sort((a, b) => order(a) - order(b))) drawThing(t, frame);
+      // Your own paint job, on your ship and your shots.
+      rainbowHue = (frame * 3) % 360;
+      const mine = paint();
+      const things = mine ? view.things.map((t) => (t.seat === me() && (t.kind === "ship" || t.kind === "shot") ? { ...t, tone: mine } : t)) : view.things;
+      for (const t of [...things].sort((a, b) => order(a) - order(b))) drawThing(t, frame);
       // Sparks as streaks along the way they fly: brighter and longer while they're quick.
       ctx.lineCap = "round";
       for (const p of sparks) {

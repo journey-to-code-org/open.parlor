@@ -675,3 +675,7 @@ A film of the game at a phone's width (390 points, two pixels each) with a crew 
 - **The multiplier sat under the right thumb** (bottom right). Once the pads have been used it pops in the top right instead.
 
 Also measured, with the computer's processor slowed fourfold and no graphics chip (so slower than a real phone's drawing): a busy level-15 frame takes about 48 ms at full effects, and the screen already steps its effects down when frames come slowly, to about 26 ms and then 24 ms. That stepping-down is what a slow phone will lean on; nothing further was changed for it without a real phone to measure on.
+
+## Shapestorm: paint jobs
+
+Feats now unlock paint jobs for your own ship, its trail and its shots: Ice (level 5), Ember (a boss), Violet (five power-ups), Ghost (level 5 without a bomb), Jade (level 5 in Pacifism), Gold (a million), Crimson (three bosses) and Rainbow (ten million), which turns through every colour. Picked on the setup page under the ship, with what's still to unlock and how; the end of a run says when one has been unlocked. Decided: a paint job shows on your own screen only. At a table everyone else still sees you in your seat's colour, which is how they tell the ships apart.

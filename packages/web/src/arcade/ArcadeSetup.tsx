@@ -4,6 +4,7 @@
 import { coachAgain } from "./shapes/coach";
 import { shapestormStreak } from "./shapes/daily";
 import { STORM_FEATS, stormFeatsDone } from "./shapes/feats";
+import { loadPaint, PAINTS, paintsOpen, savePaint } from "./shapes/colours";
 import { crewShips, fetchDailyBoard, loadShapestormShip, saveShapestormShip, type DailyRow } from "./shapes/ships";
 import { arcadeGame, points, SHAPESTORM_SHIPS, SHAPESTORM_SHIP_IDS, type ShapestormShip, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
@@ -53,6 +54,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const [aimAssist, setAimAssist] = useState(loadAimAssist);
   // Shapestorm: your ship; the computer players fly the others, so a crew shows them off.
   const [ship, setShip] = useState<ShapestormShip>(loadShapestormShip);
+  const [paint, setPaint] = useState(() => loadPaint().id);
   const [showRules, setShowRules] = useState(false);
   const [together, setTogether] = useState(2);
   const [where, setWhere] = useState("link");
@@ -250,6 +252,21 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
                 {SHAPESTORM_SHIPS[ship].blurb}
                 {crew > 1 ? ` The computer players fly ${ships.slice(1).map((s) => SHAPESTORM_SHIPS[s].name).join(", ")}.` : ""}{daily ? "" : " Each ship has its own best scores."}
               </p>
+              {(() => {
+                const open = paintsOpen();
+                const locked = PAINTS.filter((p) => !open.includes(p));
+                const featOf = (id: string | null) => STORM_FEATS.find((f) => f.id === id);
+                return (
+                  <>
+                    <Choice label="Paint" value={paint} options={open.map((p) => [p.id, p.name] as [string, string])} onChange={(v) => (setPaint(v), savePaint(v))} />
+                    {locked.length > 0 && (
+                      <p className="fine">
+                        Still to unlock: {locked.map((p) => `${p.name} (${featOf(p.feat)?.hint.replace(/\.$/, "").toLowerCase() ?? "a feat"})`).join(", ")}.
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
             </>
           )}
           {crews.length > 1 && <Choice label={versus ? "Play" : "Crew"} value={crew} options={crews} onChange={(v) => setCrew(Number(v))} />}
