@@ -209,6 +209,15 @@ export const shapestormSound = {
     tone(o, "square", 2400, 1800, 0.05, 0.03, 0, { type: "highpass", freq: 1500 }, pan);
     tone(o, "triangle", 3100, 3100, 0.08, 0.02, 0, undefined, pan);
   },
+  /** A gate set off: a rushing sweep, and a chord that climbs with how many it took. */
+  gate(caught = 0, pan = 0) {
+    const o = out();
+    if (!o) return;
+    hiss(o, 0.5, 0.25, 800, 5000, "bandpass");
+    tone(o, "sawtooth", 110, 440, 0.3, 0.08, 0, { type: "lowpass", freq: 2200 }, pan);
+    const top = Math.min(12, 3 + Math.floor(caught / 2));
+    [0, 2, 4].forEach((step, i) => tone(o, "triangle", runNote(top + step), runNote(top + step), 0.3, 0.06, 0.04 * i, undefined, pan));
+  },
   /** A boss arriving: a low swelling drone and a falling siren. */
   bossIn() {
     const o = out();

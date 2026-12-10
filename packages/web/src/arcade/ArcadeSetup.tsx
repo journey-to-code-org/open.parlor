@@ -2,6 +2,7 @@
 // controls work, your best score, then Play. An arcade game is played against the game itself, so
 // there is no table to open and nobody to name.
 import { coachAgain } from "./shapes/coach";
+import { shapestormStreak } from "./shapes/daily";
 import { arcadeGame, points, type ArcadeGameId, type ArcadeLog, type TableGame } from "@journey-to-code/games";
 import SelectField from "@open-parlor/ui/zubra-ui/select-field.zb";
 import { useEffect, useMemo, useState } from "react";
@@ -92,6 +93,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const day = today();
   const presets: ArcadeRules[] = useMemo(() => {
     if (id === "bulwark") return [...game.presets, (game.normalize(dailyRules(day)) as ArcadeRules)];
+    if (id === "shapestorm") return [...game.presets, (game.normalize({ id: "daily", name: `Daily ${day}`, day }) as ArcadeRules)];
     if (!houseMode) return game.presets;
     const mode = game.normalize(houseMode.rules) as ArcadeRules;
     // A mode that changes the game needs a game that can be changed: one from before that drops what it is told, and the mode would be offered as something it isn't.
@@ -154,6 +156,27 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
                   "Play today's run every day for a daily streak."
                 )}
                 {" · "}Feats: <strong>{featsDone().length} of {FEATS.length}</strong>
+              </p>
+            );
+          })()}
+          {id === "shapestorm" && rules.id !== "daily" && (
+            <button type="button" className="secondary arcade-daily" onClick={() => (setRules(game.normalize({ id: "daily", name: `Daily ${day}`, day }) as ArcadeRules), setCrew(1))}>
+              Today's run · {day}
+            </button>
+          )}
+          {id === "shapestorm" && rules.id === "daily" && <p className="arcade-best-line">The same shapes for everyone who plays today. Post it to a house to see who scored most.</p>}
+          {id === "shapestorm" && (() => {
+            const streak = shapestormStreak(day);
+            return (
+              <p className="arcade-best-line">
+                {streak.streak > 0 ? (
+                  <>
+                    Daily streak: <strong>{streak.streak} day{streak.streak === 1 ? "" : "s"}</strong>
+                    {streak.today > 0 ? <> · today's best: <strong>{points(streak.today)}</strong></> : " · play today's run to keep it going"}
+                  </>
+                ) : (
+                  "Play today's run every day for a daily streak."
+                )}
               </p>
             );
           })()}

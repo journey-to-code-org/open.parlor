@@ -23,6 +23,7 @@ import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
 import { createArcadeScreen, toneOf, type ArcadePointer } from "./screen";
 import { createShapestormScreen, holdShapestormMusic, stopShapestormMusic } from "./shapes/paint";
+import { recordShapestormDaily, shapestormStreak } from "./shapes/daily";
 import { coachDone as stormCoachDone, coachedAlready as stormCoached, createShapestormCoach } from "./shapes/coach";
 import { ShopIcon } from "./tower/ShopIcon";
 import { RunCounter, tallyLines } from "./tower/looks";
@@ -368,7 +369,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     // The run is written down as it is played, for the house to play back.
     const rec = recorder(game, seats);
     // Shapestorm, flown here for the first time: the controls, a tip at a time.
-    const coachStorm = id === "shapestorm" && run === 0 && !watch && !replay && !table && !stream && !stormCoached() ? createShapestormCoach(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) : null;
+    const coachStorm = id === "shapestorm" && run === 0 && !watch && !replay && !table && !stream && !stormCoached() && !(rules as { pacifism?: boolean }).pacifism ? createShapestormCoach(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) : null;
     let stormTipNow: string | null = null;
     // A run left part-way: played up to where it was before the first frame (and written down again as it goes).
     const resuming = run === 0 && resume && !table && !stream ? resume.log : null;
@@ -517,6 +518,13 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
             `Feats: ${feats.done} of ${feats.of}.`,
             kept ? "Kept as your best run here: watch it again from the setup page." : null,
           ].filter((x): x is string => !!x);
+        }
+        // Shapestorm's daily run: the day's best and the streak.
+        if (id === "shapestorm" && !watch && (rules as { id?: string; day?: string }).id === "daily" && (rules as { day?: string }).day) {
+          const day = (rules as { day?: string }).day!;
+          const beat = recordShapestormDaily(day, sum.score);
+          const streak = shapestormStreak(day);
+          towerNotes = [beat ? `Your best for ${day} so far.` : `Today's best stays at ${points(streak.today)}.`, `Daily streak: ${streak.streak} day${streak.streak === 1 ? "" : "s"}.`];
         }
         setEnding({ score: sum.score, best: now, isBest, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores, ...(towerNotes ? { notes: towerNotes } : {}) });
         if (isBest && sum.score > 0) notes([523, 659, 784, 1046, 1318]);

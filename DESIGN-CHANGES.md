@@ -637,3 +637,9 @@ Asked for: the first three of a list of enhancements, gone through extensively: 
 - **Power-ups** bob and turn, with a letter for what they are (R, S, B, ◎). A ship with one working gets a ring in the power's colour and an arc for the seconds left, blinking for the last two.
 - **Sounds**: clang (shots off shields, shells and tails, rate-limited), boss arrival drone and siren, boss-down blast and run up the scale, volley, glint for a power-up arriving, a rising chord for taking one, a blip when it runs out.
 - **First-flight coach**: on your first solo Shapestorm, four short tips (move, fire, collect shards, bombs) step forward as you do each thing, with a Skip. It never shows when watching, replaying, streaming or at a table, and only once per device; "Show me the controls again" on the setup screen brings it back. Decided tips by doing, not a separate tutorial level, so a new player is flying from the first second.
+
+## Shapestorm: Pacifism and the daily run on screen
+
+- **Gates** are two orange posts with a shimmering dashed yellow beam between them, turning as the engine turns them. Setting one off sends a yellow wave out to the edge of its blast, with a rushing sweep and a chord that climbs with how many it took; a big catch (six or more) buzzes.
+- **The daily run** is offered on Shapestorm's setup as "Today's run", as Tower of Ryan's is, with its own streak and today's best kept on this device (`arcade.shapestormDays`); the end of a daily run says whether it beat the day's best and how long the streak is.
+- The first-flight coach isn't shown in Pacifism (its tips are about firing and bombs).
