@@ -645,6 +645,11 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         if (loud) shapestormSound.wellGone(false, pan);
         if (mine) shapestormBuzz.wellGone();
         break;
+      case "ship":
+        // A ship changed at the start: a flash round it and its name.
+        rings.push({ x: e.x, y: e.y, r: 150, grow: 40, life: 16, colour: "#ffffff" });
+        if (mine && e.text) words.push({ x: e.x, y: e.y - 300, text: e.text, life: 50, colour: "#ffffff" });
+        break;
       case "gate":
         // A gate gone off: a wave out to the edge of its blast.
         rings.push({ x: e.x, y: e.y, r: 200, grow: 75, life: 18, colour: colour("yellow") });

@@ -653,3 +653,10 @@ Fifteen feats, kept on this device as Tower of Ryan's are, so there's always a n
 - A **Ship** choice on Shapestorm's setup (Arrow, Dart, Hammer, Comet), remembered on this device, with a line on what the chosen one does. Computer players in your crew fly the other ships in turn, so a crew shows them off.
 - Decided: the ships go into the rules as flown (`ships`), so **each ship has its own bests and house boards**: a Hammer run isn't ranked against a Dart's. The rules picker still shows the preset you chose, since the ship is picked apart from it, and the rules kept for next time don't carry it.
 - Each ship has its own outline: the Dart a long needle, the Hammer a broad blunt wedge, the Comet a round head with a split tail. A Hammer's heavier shots are fat slugs.
+
+## Shapestorm: your own ship at a live table, and the daily board
+
+- **Live tables**: each person flies the ship chosen on their own device: it goes in with their controls in the game's opening two seconds (games 0.1.59), so everyone at the table sees the same thing. The computer players at a table fly the other ships, as in a crew.
+- **The daily run is one board for the whole parlor**, whichever ship each pilot flies: the ship goes in with the controls rather than the rules, so every daily run's rules are the same. With the daily run picked, the setup page shows today's top five from the parlor's leaderboard, your own place if you're further down, and how many have flown it.
+- **The leaderboard keeps every board's top ten**, however full it is. Before, it kept the 400 best runs of a game across all its boards, so a daily board's scores (small next to a long Standard run) could be pushed off as soon as they were sent. Daily boards are let go a fortnight after their day.
+- A ship changed at the start flashes, with its name over it.

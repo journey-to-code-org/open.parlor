@@ -97,6 +97,29 @@ export interface Finish {
 /** The most people kept, the most runs kept for a game, how many places on a board score. */
 const PEOPLE = 5000;
 const RUNS = 400;
+/** However full the list, each board keeps its top this many, so a board of small scores (a daily run's) isn't pushed off by big ones. */
+const BOARD_KEEPS = 10;
+/** A daily run's board is kept this many days after its day. */
+const DAILY_DAYS = 14;
+
+/**
+ * The runs worth keeping, best first: daily boards past their fortnight let go, every board's top
+ * `BOARD_KEEPS` kept whatever, and the rest by score up to `RUNS` all told.
+ */
+export function keepRuns(list: KeptRun[], now: number): KeptRun[] {
+  const oldest = new Date(now - DAILY_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const fresh = list.filter((r) => typeof r.rules.day !== "string" || r.rules.day >= oldest);
+  const byScore = [...fresh].sort((a, b) => b.score - a.score || a.at - b.at);
+  const seen = new Map<string, number>();
+  const kept = new Set<KeptRun>();
+  for (const run of byScore) {
+    const n = seen.get(run.board) ?? 0;
+    if (n < BOARD_KEEPS) kept.add(run);
+    seen.set(run.board, n + 1);
+  }
+  for (const run of byScore) if (kept.size < RUNS) kept.add(run);
+  return byScore.filter((r) => kept.has(r));
+}
 const TOP = 10;
 /** Parlor points. */
 export const POINTS = { win: 3, beat: 1, arcade: (place: number) => Math.max(0, TOP - place) };
@@ -520,14 +543,14 @@ export function createStandings(sync: Sync, { blockedWords = [] as string[], now
           const best = !mine || mine.score < checked.score;
           // Its moves are kept with it, to be watched.
           if (weekBest || best) await sync.write("standings", `log/${game}/${run.id}`, { logz: packLog(checked.log), deleted: false });
-          const weekNext = weekBest ? [...weekRuns.filter((r) => r !== weekMine), run].sort((a, b) => b.score - a.score).slice(0, RUNS) : weekRuns;
+          const weekNext = weekBest ? keepRuns([...weekRuns.filter((r) => r !== weekMine), run], now()) : weekRuns;
           if (weekBest) await sync.write("standings", `arcade-week/${game}`, { week, runs: weekNext, deleted: false });
           if (!best) {
             await forget(game, weekRuns.filter((r) => !weekNext.includes(r)), [weekNext, runs]);
             return { kept: false, best: mine!.score, id: runIdOf(mine!) };
           }
           // Keep the best of every board, most recent first among the rest.
-          const next = [...runs.filter((r) => r !== mine), run].sort((a, b) => b.score - a.score).slice(0, RUNS);
+          const next = keepRuns([...runs.filter((r) => r !== mine), run], now());
           // Someone passed on this board hears about it, with a link to race the run that did it.
           const order = (list: KeptRun[]) => list.filter((r) => r.board === board).sort((a, b) => b.score - a.score || a.at - b.at).map((r) => r.player);
           const after = order(next);

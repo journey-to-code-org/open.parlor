@@ -8,7 +8,7 @@
 // with things to buy that are built nowhere (Chip Stack) says so too (`market`): its field is
 // shorter, a tap on it is a tap, and everything on offer is listed underneath.
 import { gridOf, onRoad } from "./tower/hexgrid";
-import { arcadeGame, points, recorder, shortly, type ArcadeBuild, type ArcadeGameId, type ArcadeLog, type ArcadeMarket, type ArcadeView } from "@journey-to-code/games";
+import { arcadeGame, points, recorder, SHAPESTORM_SHIP_PICK_TICKS, shortly, type ArcadeBuild, type ArcadeGameId, type ArcadeLog, type ArcadeMarket, type ArcadeView } from "@journey-to-code/games";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { loadFeedbackSettings, saveFeedbackSettings } from "../feedback/sounds";
 import { loadAimAssist, loadArcadeBest, loadArcadeHouse, loadAutofire, loadName, saveArcadeBest, saveName, type ArcadeRules } from "../storage";
@@ -25,6 +25,7 @@ import { createArcadeScreen, toneOf, type ArcadePointer } from "./screen";
 import { createShapestormScreen, holdShapestormMusic, stopShapestormMusic } from "./shapes/paint";
 import { recordShapestormDaily, shapestormStreak } from "./shapes/daily";
 import { createStormTally, settleStormFeats } from "./shapes/feats";
+import { loadShapestormShip } from "./shapes/ships";
 import { coachDone as stormCoachDone, coachedAlready as stormCoached, createShapestormCoach } from "./shapes/coach";
 import { ShopIcon } from "./tower/ShopIcon";
 import { RunCounter, tallyLines } from "./tower/looks";
@@ -294,10 +295,19 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         again = setTimeout(connect, 1000);
       };
     }
+    /**
+     * Shapestorm: the ship chosen on this device goes in with the controls for the game's opening
+     * moments, so a live table or a daily run (whose rules don't say it) flies it too.
+     */
+    const myShip = id === "shapestorm" ? loadShapestormShip() : null;
+    function withShip(input: unknown): unknown {
+      if (!myShip || !input || typeof input !== "object") return input;
+      return ((state as { tick?: number }).tick ?? 0) <= SHAPESTORM_SHIP_PICK_TICKS ? { ...(input as object), ship: myShip } : input;
+    }
     /** One frame of a game that is flown: my controls out, the server's ticks in, and the game to draw. */
     function fly() {
       // As the server will take them: the same controls, said the same way.
-      const out = flight!.frame(game.input(controls.read()));
+      const out = flight!.frame(game.input(withShip(controls.read())));
       if (out.send && socket?.readyState === 1) socket.send(out.send);
       state = out.state;
       for (let i = 0; i < out.played; i++) {
@@ -465,7 +475,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         replayTick++;
         inputs = [...replayHeld];
       } else {
-        inputs = [watch ? game.bot(state, 0, ACE) : controls.read()];
+        inputs = [watch ? game.bot(state, 0, ACE) : withShip(controls.read())];
         // Shapestorm on the sofa: each controller picked up after the first flies the next ship; the rest are computer pilots.
         for (let seat = 1; seat < seats; seat++) inputs.push((id === "shapestorm" && !watch ? shapestormPad(seat) : null) ?? game.bot(state, seat, WINGMAN));
       }
