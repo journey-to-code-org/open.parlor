@@ -5,7 +5,8 @@
 import { SHAPESTORM_ARENA_GAP, SHAPESTORM_FIELD, type ArcadeEvent, type ArcadeThing, type ArcadeView } from "@journey-to-code/games";
 import type { ShapestormPads } from "../controls";
 import type { ArcadePointer, ArcadeScreen } from "../screen";
-import { blip, crash, notes } from "../sounds";
+import { shapestormBuzz, shapestormSound, panOf } from "./sound";
+import { createShapestormMusic, type ShapestormMusic } from "./music";
 import { lookMotion } from "../bulwark-look";
 import { FrameWatch, type Quality } from "../tower/quality";
 
@@ -66,6 +67,16 @@ interface Ripple {
 const GRID = 24;
 const MAX_SPARKS = 900;
 
+/** The music playing now, if any: one screen's at a time. */
+let activeMusic: ShapestormMusic | null = null;
+/** The game paused, or carrying on. */
+export const holdShapestormMusic = (paused: boolean) => activeMusic?.hold(paused);
+/** The game left: the music stops. */
+export function stopShapestormMusic() {
+  activeMusic?.stop();
+  activeMusic = null;
+}
+
 /** Overflow lays the arenas side by side: which one a spot across the view's field is in, and where in it. */
 const STRIDE = SHAPESTORM_FIELD.width + SHAPESTORM_ARENA_GAP;
 const arenaAt = (x: number) => Math.max(0, Math.floor(x / STRIDE));
@@ -93,11 +104,13 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
   let ripples: Ripple[] = [];
   let shake = 0;
   let flash = 0;
-  /** Shots are many: their sound is a soft tick, a few a second at most. */
-  let lastShot = 0;
   let wells: ArcadeThing[] = [];
   /** Overflow: frames left of the "Incoming!" warning. */
   let incoming = 0;
+  /** The music, made as it plays (music.ts): one for this screen. */
+  const music: ShapestormMusic | null = typeof window !== "undefined" ? createShapestormMusic() : null;
+  activeMusic?.stop();
+  activeMusic = music;
   /** Each ship's last few places, for the light it trails. */
   const trails = new Map<number, [number, number][]>();
   /** Your multiplier going up: it pops in the corner for a moment. */
@@ -474,12 +487,11 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
 
   function hearOne(e: ArcadeEvent, quiet: boolean, me?: number) {
     const loud = !quiet;
+    const pan = panOf(e.x, FW);
+    const mine = e.seat === me;
     switch (e.kind) {
       case "shoot":
-        if (loud && e.seat === me && performance.now() - lastShot > 110) {
-          lastShot = performance.now();
-          blip(880 + Math.random() * 60, 0.03, "square", 0.012);
-        }
+        if (loud && mine) shapestormSound.shoot();
         break;
       case "boom":
         burst(e.x, e.y, 22, e.tone);
@@ -487,7 +499,7 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         ripples.push({ x: e.x, y: e.y, power: 60, age: 0 });
         // Points float up from what's brought down: quietly, the big ones a little louder.
         if (e.text && e.seat === me) words.push({ x: e.x, y: e.y, text: e.text, life: (e.amount ?? 0) >= 2000 ? 34 : 22, colour: colour(e.tone) });
-        if (loud) blip(220 + Math.random() * 80, 0.09, "sawtooth", 0.03, -120);
+        if (loud) shapestormSound.boom(mine ? 1 : 0.6, pan);
         break;
       case "big-boom":
         burst(e.x, e.y, 120, e.tone, 110);
@@ -496,25 +508,27 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         ripples.push({ x: e.x, y: e.y, power: 260, age: 0 });
         shake = Math.max(shake, 10);
         if (e.text) words.push({ x: e.x, y: e.y, text: e.text, life: 60, colour: "#ffffff" });
-        if (loud) crash(0.5, 0.25);
+        if (loud) shapestormSound.wellGone(false, pan);
+        if (mine) shapestormBuzz.wellGone();
         break;
       case "hit":
         burst(e.x, e.y, 4, e.tone, 30);
-        if (loud) blip(520, 0.03, "triangle", 0.02);
+        if (loud) shapestormSound.hit(pan);
         break;
       case "shard":
         if (e.seat === me) multPop = { value: e.amount ?? 1, life: 30 };
-        if (loud && e.seat === me) blip(660 + Math.min(40, e.amount ?? 1) * 18, 0.05, "sine", 0.03);
+        if (loud && mine) shapestormSound.shard(e.amount ?? 1);
         break;
       case "swallow":
-        if (loud) blip(110, 0.08, "sine", 0.04, -40);
+        if (loud) shapestormSound.swallow(pan);
         break;
       case "burst":
         burst(e.x, e.y, 160, "red", 130);
         cores.push({ x: e.x, y: e.y, r: 1300, life: 20, of: 20, colour: colour("red") });
         ripples.push({ x: e.x, y: e.y, power: 320, age: 0 });
         shake = Math.max(shake, 14);
-        if (loud) crash(0.7, 0.3);
+        if (loud) shapestormSound.wellGone(true, pan);
+        shapestormBuzz.wellGone();
         break;
       case "down":
         burst(e.x, e.y, 200, e.tone, 140);
@@ -523,31 +537,44 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
         ripples.push({ x: e.x, y: e.y, power: 380, age: 0 });
         shake = Math.max(shake, 18);
         flash = Math.max(flash, 0.35);
-        if (loud) crash(0.9, 0.35);
+        if (mine) {
+          if (loud) shapestormSound.down();
+          shapestormBuzz.down();
+          music?.drop();
+        } else if (loud) shapestormSound.boom(1.4, pan);
         break;
       case "bomb":
         rings.push({ x: e.x, y: e.y, r: 200, grow: 260, life: 30, colour: "#ffffff" });
         ripples.push({ x: e.x, y: e.y, power: 500, age: 0 });
         flash = Math.max(flash, 0.5);
         shake = Math.max(shake, 12);
-        if (loud) crash(0.8, 0.3);
+        if (loud) shapestormSound.bomb();
+        if (mine) shapestormBuzz.bomb();
         break;
       case "level":
-        if (loud) notes([523, 659, 784]);
+        if (loud) shapestormSound.level();
         break;
       case "extend":
       case "bomb-up":
         if (e.text && e.seat === me) words.push({ x: e.x, y: e.y - 300, text: says(e.text), life: 70, colour: "#ffd54f" });
-        if (loud && e.seat === me) notes([784, 988, 1175]);
+        if (mine) {
+          if (loud) shapestormSound.extra();
+          shapestormBuzz.extra();
+        }
         break;
       case "rescued":
         rings.push({ x: e.x, y: e.y, r: 100, grow: 70, life: 25, colour: colour(e.tone) });
         burst(e.x, e.y, 60, e.tone, 80);
         if (e.text) words.push({ x: e.x, y: e.y - 300, text: says(e.text), life: 60, colour: colour(e.tone) });
-        if (loud) notes([523, 784, 1046]);
+        if (loud) shapestormSound.rescued();
+        if (mine) shapestormBuzz.rescued();
         break;
       case "back":
         rings.push({ x: e.x, y: e.y, r: 600, grow: -18, life: 30, colour: "#ffffff" });
+        if (loud && mine) shapestormSound.back();
+        break;
+      case "won":
+        if (loud && mine) shapestormSound.won();
         break;
     }
   }
@@ -565,13 +592,20 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       canvas.height = Math.max(1, Math.round(h * dpr));
       scale = canvas.width / FW;
     },
-    hear(events, quiet, seat) {
+    hear(events, quiet) {
+      // Whose these are: this device's seat (at a table it isn't always the first).
+      const seat = me();
       for (const e of events) {
         // A new level is everyone's.
         const here = e.kind === "level" ? e : inMine(e);
         if (here) hearOne(here, quiet, seat);
         // Overflow: a pack sent your way is shouted; one you sent is told.
-        if (ARENAS > 1 && e.kind === "incoming" && e.seat === mine()) incoming = 60;
+        if (ARENAS > 1 && e.kind === "incoming" && e.seat === mine()) {
+          incoming = 60;
+          if (!quiet) shapestormSound.incoming();
+          shapestormBuzz.incoming();
+        }
+        if (ARENAS > 1 && e.kind === "sent" && e.seat === mine() && !quiet) shapestormSound.sent();
         if (ARENAS > 1 && e.kind === "sent" && e.seat === mine()) words.push({ x: FW / 2, y: FH * 0.2, text: says(e.text ?? "Sent!"), life: 50, colour: "#ffb347" });
       }
     },
@@ -615,6 +649,18 @@ export function createShapestormScreen(canvas: HTMLCanvasElement, field: { width
       ctx.globalCompositeOperation = "lighter";
       drawGrid(view);
       quality = frames.frame(performance.now());
+      // The music follows the game: the level, and how close the danger is to you.
+      const ship = view.things.find((t) => t.kind === "ship" && t.seat === me());
+      let near = 0;
+      if (ship)
+        for (const t of view.things) {
+          if (!t.kind.startsWith("foe:") || t.ghost) continue;
+          const d = Math.hypot(t.x - ship.x, t.y - ship.y);
+          if (d < 1800) near += t.kind === "foe:well" ? 4 : 1;
+          // Something about to land on you: the faintest tick on a phone.
+          if (d < t.r + ship.r + 120) shapestormBuzz.close();
+        }
+      music?.set({ level: Number(/Level (\d+)/.exec(view.stage ?? "")?.[1] ?? 1), heat: Math.min(1, near / 14), playing: !view.over });
       // Where each ship has been, and a spark or two from behind it while it moves.
       for (const t of view.things) {
         if (t.kind !== "ship") continue;

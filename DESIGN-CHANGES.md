@@ -614,3 +614,18 @@ Asked for: "more passes to improve the visuals". Looked at frames from the real 
 - **Ships:** a flame from the engine while moving, on top of the trail; shots have a hot white head.
 - **Wells** show what they do: motes wheeling in towards the middle.
 - **Calmer:** the floor is a deep blue at the middle fading to black, the grid fainter (the glow brightens it), and the floating points smaller and shorter-lived, the big ones lasting longest.
+
+### Shapestorm: its own sound, phone buzzes, and aim assist
+
+Asked for: the first three of a list of enhancements, gone through extensively: its own sound, phone vibration, and aim assist on touch.
+
+**Sound** (`arcade/shapes/sound.ts`, `arcade/shapes/music.ts`). Shapestorm was using the arcade's shared blips. Now everything is its own, made on the spot with the Web Audio API (nothing to fetch, so it works offline), under the table's sound switch:
+
+- **Music** made as it plays: a driving synth loop in A minor (Am, F, C, G) that builds with the level (the kick from the start, the bass line at level 2, hi-hats at 3, a pad at 4, faster hats at 5, a lead at 6) and gets a little quicker every level, 121 to 152 beats a minute. The bass's filter opens with how close the danger is to your ship (a well counts four), so a crowded moment sounds harder. Losing a ship drops it out for a bar. It's scheduled a fifth of a second ahead on the audio clock so the beat holds however busy the page, stops while paused, and picks up on a bar after the tab's been hidden.
+- **Sounds**, all through one compressor so thirty blasts in a second get louder without breaking up: a soft zap for your shots (a few a second at most, whatever the fire rate); a thump and crackle for each shape, quieter for a crewmate's; a gulp when a well swallows something; a deep drop and roar when a well goes or bursts; a long crash with everything falling away when you lose a ship; a rush and white-out for a bomb; calls for a new level, an extra, a rescue, a win; and in Overflow a two-tone alarm for a pack sent at you and a whoosh for one you send. Blasts are placed left to right in the speakers by where they happened.
+- **The shards play a tune:** each one picked up is the next note up a pentatonic scale from your multiplier, so stacking them climbs, and the run starts lower again when it's halved.
+- **Checked** by recording everything through the browser (every sound, the music at five levels, and thirty blasts at once): nothing clips (the loudest peak is 0.7), every sound is there, and the music grows layer by layer.
+
+**Buzzes** on a phone, under the parlor's vibration setting: a long heavy one when you lose a ship, two knocks for a bomb, a jolt when a well goes, a pattern for a pack sent at you, a little one when you're rescued or get an extra, and the faintest tick when a shape is about to land on you (no more than one every 0.7 seconds).
+
+**Aim assist** (`assistAim` in `arcade/controls.ts`): with a thumb or a controller, a shape within 12° of where you're aiming (and within 3,600 of your ship) bends the aim onto it, fully within 6° and less further out; of two the same way off, the nearer. Never with the keys or a mouse, which can be exact. It's on unless turned off on the setup page ("Aim assist"). It only changes what the controls send, so the game and the computer pilots know nothing of it and recorded runs play back the same. The screen's ship and shapes are handed to the controls each frame for it.

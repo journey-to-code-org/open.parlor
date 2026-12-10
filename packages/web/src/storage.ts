@@ -197,6 +197,9 @@ export const loadArcadeCrew = (game: ArcadeGameId): number => {
 export const saveArcadeCrew = (game: ArcadeGameId, crew: number) => write(`cardroom:${game}:crew`, crew);
 export const loadAutofire = () => read<boolean>("cardroom:arcade:autofire", true) !== false;
 export const saveAutofire = (on: boolean) => write("cardroom:arcade:autofire", on);
+/** Shapestorm's aim assist, for thumbs and controllers (on unless turned off). */
+export const loadAimAssist = () => read<boolean>("cardroom:arcade:aimassist", true) !== false;
+export const saveAimAssist = (on: boolean) => write("cardroom:arcade:aimassist", on);
 /** The rules a score was made under, as far as they change the game: two presets with the same numbers share a best. */
 const bestKey = (game: ArcadeGameId, rules: ArcadeRules, crew: number) => {
   const { id: _id, name: _name, ...numbers } = rules;

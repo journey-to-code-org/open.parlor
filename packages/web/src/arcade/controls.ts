@@ -112,6 +112,37 @@ const PAD_DEAD = 8;
 /** An angle in hundredths of a degree, 0 along +x and 9000 down the screen: only a way of saying where the guns point. */
 const angleOf = (dx: number, dy: number) => (Math.round((Math.atan2(dy, dx) * 18000) / Math.PI) + 36000) % 36000;
 
+/** Aim assist: a shape within this many degrees of where a thumb or a stick points pulls the aim onto it. */
+const ASSIST_DEGREES = 12;
+/** And it has to be within this far of the ship, in field units. */
+const ASSIST_REACH = 3600;
+
+/**
+ * Aim assist, for a thumb or a stick (never the keys or a mouse, which can be exact): if a shape is
+ * close to the line you're aiming along, the aim bends towards it, fully when it's within half the
+ * window and less the further out, so it helps without taking over. The nearer of two equally
+ * close shapes wins. It only changes the input the controls give; the game and the computer pilots
+ * know nothing of it, so a recorded run plays back the same.
+ */
+export function assistAim(angle: number, ship: [number, number] | null, targets: readonly { x: number; y: number }[]): number {
+  if (angle === SHAPESTORM_NO_AIM || !ship) return angle;
+  let best: { off: number; score: number } | null = null;
+  for (const t of targets) {
+    const dx = t.x - ship[0];
+    const dy = t.y - ship[1];
+    const d = Math.hypot(dx, dy);
+    if (d > ASSIST_REACH || d < 1) continue;
+    let off = (angleOf(dx, dy) - angle) / 100;
+    off = ((off + 540) % 360) - 180;
+    if (Math.abs(off) > ASSIST_DEGREES) continue;
+    const score = Math.abs(off) + d / 600;
+    if (!best || score < best.score) best = { off, score };
+  }
+  if (!best) return angle;
+  const pull = Math.min(1, 2 - (2 * Math.abs(best.off)) / ASSIST_DEGREES);
+  return (Math.round(angle + best.off * 100 * Math.max(0, pull)) % 36000 + 36000) % 36000;
+}
+
 /** How far a controller's stick has to go before it counts. */
 const STICK_DEAD = 0.25;
 
@@ -157,6 +188,9 @@ export function shapestormControls(options: {
   bounds: () => DOMRect | null;
   /** Where your ship is on the field, to aim from it at the mouse. */
   ship: () => [number, number] | null;
+  /** The shapes on the field (yours, in Overflow), for aim assist; and whether it's on. */
+  targets?: () => readonly { x: number; y: number }[];
+  assist?: () => boolean;
 }): ArcadeControls<ShapestormInput> & { pads(): ShapestormPads } {
   const keys = new Set<string>();
   let move: { id: number; x: number; y: number; nowX: number; nowY: number } | null = null;
@@ -208,7 +242,7 @@ export function shapestormControls(options: {
       if (keys.has("arrowup")) ay -= 1;
       if (keys.has("arrowdown")) ay += 1;
       if (ax || ay) angle = angleOf(ax, ay);
-      else if (aim) angle = aim.angle;
+      else if (aim) angle = options.assist?.() !== false ? assistAim(aim.angle, options.ship(), options.targets?.() ?? []) : aim.angle;
       else if (mouse && (mouse.held || options.autofire())) {
         const ship = options.ship();
         const at = fieldAt(mouse.x, mouse.y);
@@ -222,7 +256,7 @@ export function shapestormControls(options: {
           dx = pad.dx;
           dy = pad.dy;
         }
-        if (angle === SHAPESTORM_NO_AIM) angle = pad.aim;
+        if (angle === SHAPESTORM_NO_AIM) angle = options.assist?.() !== false ? assistAim(pad.aim, options.ship(), options.targets?.() ?? []) : pad.aim;
       }
       if (angle !== SHAPESTORM_NO_AIM) lastAim = angle;
       const input = { dx, dy, aim: angle, bomb: bomb || !!pad?.bomb || keys.has(" ") || keys.has("x") || keys.has("b") };
@@ -350,12 +384,12 @@ export function chipStackControls(): ArcadeControls<ChipStackInput> {
   };
 }
 
-export function controlsFor(game: ArcadeGameId, options: { autofire: () => boolean; bounds?: () => DOMRect | null; ship?: () => [number, number] | null }): ArcadeControls<unknown> {
+export function controlsFor(game: ArcadeGameId, options: { autofire: () => boolean; bounds?: () => DOMRect | null; ship?: () => [number, number] | null; targets?: () => readonly { x: number; y: number }[]; assist?: () => boolean }): ArcadeControls<unknown> {
   switch (game) {
     case "skyfire":
       return skyfireControls(options);
     case "shapestorm":
-      return shapestormControls({ autofire: options.autofire, bounds: options.bounds ?? (() => null), ship: options.ship ?? (() => null) });
+      return shapestormControls({ autofire: options.autofire, bounds: options.bounds ?? (() => null), ship: options.ship ?? (() => null), targets: options.targets, assist: options.assist });
     case "bulwark":
       return bulwarkControls();
     case "chipstack":

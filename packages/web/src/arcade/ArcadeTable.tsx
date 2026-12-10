@@ -11,7 +11,7 @@ import { gridOf, onRoad } from "./tower/hexgrid";
 import { arcadeGame, points, recorder, shortly, type ArcadeBuild, type ArcadeGameId, type ArcadeLog, type ArcadeMarket, type ArcadeView } from "@journey-to-code/games";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { loadFeedbackSettings, saveFeedbackSettings } from "../feedback/sounds";
-import { loadArcadeBest, loadArcadeHouse, loadAutofire, loadName, saveArcadeBest, saveName, type ArcadeRules } from "../storage";
+import { loadAimAssist, loadArcadeBest, loadArcadeHouse, loadAutofire, loadName, saveArcadeBest, saveName, type ArcadeRules } from "../storage";
 import { boardOf, OFF_THE_BOARD, sendRun, sendToLeaders, type HouseRun } from "./scores";
 import { leadersHere, raceUrl, sendOn } from "../leaders";
 import { wants3d } from "../display";
@@ -22,7 +22,7 @@ import { LiveSolidIsland } from "../wifi/island";
 import { arcadeSays } from "./flavour";
 import { hasArcade3d, loadArcade3d, type Arcade3d } from "./scene3d";
 import { createArcadeScreen, toneOf, type ArcadePointer } from "./screen";
-import { createShapestormScreen } from "./shapes/paint";
+import { createShapestormScreen, holdShapestormMusic, stopShapestormMusic } from "./shapes/paint";
 import { ShopIcon } from "./tower/ShopIcon";
 import { RunCounter, tallyLines } from "./tower/looks";
 import { bestKey, bestLine, bestWave, reachWave, settleFeats } from "./tower/feats";
@@ -235,7 +235,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   pausedRef.current = paused;
   // Shapestorm aims at the mouse from your ship: where the field is on the page, and where the ship is on it.
   const shipAt = useRef<[number, number] | null>(null);
-  const controls = useMemo(() => controlsFor(id, { autofire: () => autofire, bounds: () => canvas.current?.getBoundingClientRect() ?? null, ship: () => shipAt.current }), [id, autofire]);
+  // ...and the shapes on it, for aim assist on a thumb or a controller.
+  const targetsAt = useRef<{ x: number; y: number }[]>([]);
+  const controls = useMemo(() => controlsFor(id, { autofire: () => autofire, bounds: () => canvas.current?.getBoundingClientRect() ?? null, ship: () => shipAt.current, targets: () => targetsAt.current, assist: loadAimAssist }), [id, autofire]);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -601,6 +603,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       // on it, and this one only what is written over it. Everywhere else it is drawn flat as ever.
       const mine = view.things.find((t) => t.kind === "ship" && t.seat === mySeat);
       shipAt.current = mine ? [mine.x, mine.y] : null;
+      if (id === "shapestorm") targetsAt.current = view.things.filter((t) => t.kind.startsWith("foe:") && !t.ghost);
       const scene = gl.current;
       const glEl = glCanvas.current;
       if (glEl && glEl.style.width !== el.style.width) {
@@ -800,6 +803,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       keepNow();
       live = false;
       if (id === "skyfire") stormMusic(null);
+      if (id === "shapestorm") stopShapestormMusic();
       if (post) clearInterval(post);
       clearTimeout(again);
       socket?.close();
@@ -930,6 +934,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     if (paused) uiSound?.play("ui");
     if (id !== "skyfire") return;
     holdStormMusic(paused);
+    holdShapestormMusic(paused);
     if (paused) sample("pause", 0.35, { jitter: 0 });
   }, [paused, id]);
 
