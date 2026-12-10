@@ -9,7 +9,7 @@ import { Choice, Toggle } from "../RulesEditor";
 import { SetupLayout } from "../SetupLayout";
 import { OFFLINE_LINE, useOnline } from "../offline";
 import { arcadeSays, arcadeTagline } from "./flavour";
-import { loadArcadeBest, loadArcadeCrew, loadArcadeHouse, loadArcadeRules, loadAutofire, loadMyHouses, saveArcadeCrew, saveArcadeHouse, saveArcadeRules, saveAutofire, type ArcadeRules } from "../storage";
+import { loadAimAssist, loadArcadeBest, loadArcadeCrew, loadArcadeHouse, loadArcadeRules, loadAutofire, loadMyHouses, saveArcadeCrew, saveArcadeHouse, saveAimAssist, saveArcadeRules, saveAutofire, type ArcadeRules } from "../storage";
 import { boardOf, fetchRuns, OFF_THE_BOARD, type HouseRun } from "./scores";
 import { HOUSE_MODE, loadStormMode, stormMode } from "./storm/mode";
 import { ascensionCleared, ascensionOpen, dailyRules, today } from "./tower/climb";
@@ -46,6 +46,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const [rules, setRules] = useState<ArcadeRules>(() => loadArcadeRules(id));
   const [crew, setCrew] = useState(() => loadArcadeCrew(id));
   const [autofire, setAutofire] = useState(loadAutofire);
+  const [aimAssist, setAimAssist] = useState(loadAimAssist);
   const [showRules, setShowRules] = useState(false);
   const [together, setTogether] = useState(2);
   const [where, setWhere] = useState("link");
@@ -303,6 +304,8 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
       table={
         id === "skyfire" ? (
           <Toggle label="Guns fire by themselves" description="Off: hold Z or Space to fire. On a touch screen they always fire while your finger is down." checked={autofire} onChange={setAutofire} />
+        ) : id === "shapestorm" ? (
+          <Toggle label="Aim assist" description="With a thumb or a controller, your aim bends onto a shape close to where you're pointing. Never with the keys or a mouse." checked={aimAssist} onChange={(on) => (setAimAssist(on), saveAimAssist(on))} />
         ) : (
           <p className="fine">Sounds follow the switch at the bottom of the game's screen.</p>
         )
