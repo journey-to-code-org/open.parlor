@@ -1,6 +1,6 @@
 {
   "packageId": "dev.mnix.parlor",
-  "host": "YOUR-PARLOR-DOMAIN",
+  "host": "openparlor.journeytocode.io",
   "name": "open.parlor",
   "launcherName": "open.parlor",
   "display": "standalone",
@@ -14,9 +14,9 @@
   "backgroundColor": "#1F4D3A",
   "enableNotifications": true,
   "startUrl": "/",
-  "iconUrl": "https://YOUR-PARLOR-DOMAIN/icons/icon-512.png",
-  "maskableIconUrl": "https://YOUR-PARLOR-DOMAIN/icons/icon-512.png",
-  "monochromeIconUrl": "https://YOUR-PARLOR-DOMAIN/icons/icon-monochrome-512.png",
+  "iconUrl": "https://openparlor.journeytocode.io/icons/icon-512.png",
+  "maskableIconUrl": "https://openparlor.journeytocode.io/icons/icon-512.png",
+  "monochromeIconUrl": "https://openparlor.journeytocode.io/icons/icon-monochrome-512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./parlor-upload.keystore",
@@ -25,19 +25,36 @@
   "appVersionName": "1.0.0",
   "appVersionCode": 1,
   "shortcuts": [
-    { "name": "Tower of Ryan", "shortName": "Tower", "url": "/?game=bulwark", "chosenIconUrl": "https://YOUR-PARLOR-DOMAIN/icons/icon-192.png" },
-    { "name": "Open tables", "shortName": "Lobby", "url": "/?lobby=1", "chosenIconUrl": "https://YOUR-PARLOR-DOMAIN/icons/icon-192.png" },
-    { "name": "The leaderboard", "shortName": "Leaderboard", "url": "/?leaders=1", "chosenIconUrl": "https://YOUR-PARLOR-DOMAIN/icons/icon-192.png" }
+    {
+      "name": "Tower of Ryan",
+      "shortName": "Tower",
+      "url": "/?game=bulwark",
+      "chosenIconUrl": "https://openparlor.journeytocode.io/icons/icon-192.png"
+    },
+    {
+      "name": "Open tables",
+      "shortName": "Lobby",
+      "url": "/?lobby=1",
+      "chosenIconUrl": "https://openparlor.journeytocode.io/icons/icon-192.png"
+    },
+    {
+      "name": "The leaderboard",
+      "shortName": "Leaderboard",
+      "url": "/?leaders=1",
+      "chosenIconUrl": "https://openparlor.journeytocode.io/icons/icon-192.png"
+    }
   ],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://YOUR-PARLOR-DOMAIN/manifest.webmanifest",
+  "webManifestUrl": "https://openparlor.journeytocode.io/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {},
-  "alphaDependencies": { "enabled": false },
+  "alphaDependencies": {
+    "enabled": false
+  },
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://YOUR-PARLOR-DOMAIN/",
+  "fullScopeUrl": "https://openparlor.journeytocode.io/",
   "minSdkVersion": 21,
   "additionalTrustedOrigins": [],
   "retainedBundles": [],
