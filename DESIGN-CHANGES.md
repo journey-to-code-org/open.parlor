@@ -679,3 +679,12 @@ Also measured, with the computer's processor slowed fourfold and no graphics chi
 ## Shapestorm: paint jobs
 
 Feats now unlock paint jobs for your own ship, its trail and its shots: Ice (level 5), Ember (a boss), Violet (five power-ups), Ghost (level 5 without a bomb), Jade (level 5 in Pacifism), Gold (a million), Crimson (three bosses) and Rainbow (ten million), which turns through every colour. Picked on the setup page under the ship, with what's still to unlock and how; the end of a run says when one has been unlocked. Decided: a paint job shows on your own screen only. At a table everyone else still sees you in your seat's colour, which is how they tell the ships apart.
+
+## Arcade runs count when they're left part-way
+
+Reported: Tower of Ryan's score wasn't kept, and in other games a run left early didn't count. A run only counted once the game said it was over. Left before then, by the Leave button, by going back or by closing the page, it was never a best on the device, never went on the leaderboard or to the house, and the name to put it under was never asked for. Tower of Ryan runs are long, so most were left part-way (kept only to carry on later).
+
+- **The server takes a run that was left** (`left: true` with the run): it plays the run back to where it was left and keeps the score it had earned there, marked "left early" after how far it got. Leaving can't earn more than playing on would, so there's nothing to gain by it, and the score is still checked move by move.
+- **The pause sheet has "End the run here"**: the run ends where it is, the end card ("Run ended") shows the score, the best, the feats and the daily run as a finished one would, and asks for a name for the leaderboard if there isn't one yet.
+- **Leaving part-way counts it too, quietly**: as a best on the device, and on the leaderboard and the house's board where there's a name. On closing the page it's sent so it outlives the page, where the run is small enough to (most are). Tower of Ryan still keeps the run to carry on later as well; carried on and finished, the finished run counts as usual.
+- Not counted: a run of under five seconds or with no score, a run watched or played back, and a shared table's.

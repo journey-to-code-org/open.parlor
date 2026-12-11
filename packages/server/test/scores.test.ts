@@ -1,7 +1,7 @@
 // A house's arcade scores: a run is played again on the server, and only what it really earns is
 // kept, one best for each member for each set of rules and crew.
 import { memoryLog } from "@zubra/sync/server";
-import { ARCADE_GAMES, arcadeGame, recorder, type ArcadeGameId } from "@journey-to-code/games";
+import { ARCADE_GAMES, arcadeGame, recorder, replay, type ArcadeGameId } from "@journey-to-code/games";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCardRoom } from "../src/app.js";
@@ -84,6 +84,26 @@ describe("a house's arcade scores", () => {
     expect((await owner(`/houses/${slug}/scores?game=delbies`)).status).toBe(400);
     expect((await owner(`/houses/${slug}/scores?game=skyfire`)).body.runs).toHaveLength(1);
   }, 120_000);
+
+  it("counts a run left part-way as it stood when it was left, and no more", async () => {
+    const { slug, owner } = await house();
+    const run = play("skyfire", 5);
+    const ticks = Math.min(run.log.ticks - 1, 60 * 30);
+    const cut = { changes: run.log.changes.filter((c) => c[0] < ticks), ticks };
+    const game = arcadeGame("skyfire")!;
+    const there = replay(game, game.normalize(run.rules), run.seats, run.seed, cut, ticks + 1);
+    const score = game.summary(there as never).score;
+    expect(game.view(there as never).over).toBe(false);
+    // Not over and not said to be left: refused, as before.
+    expect((await owner(`/houses/${slug}/scores`, { ...run, log: cut, score })).body.error).toBe("That run is not over.");
+    // Left: kept at what it had earned, and said so.
+    const left = await owner(`/houses/${slug}/scores`, { ...run, log: cut, score, left: true });
+    expect(left.status).toBe(200);
+    expect(left.body).toMatchObject({ kept: true, best: score });
+    expect(left.body.runs[0].stage).toMatch(/left early$/);
+    // It can't claim more than it had.
+    expect((await owner(`/houses/${slug}/scores`, { ...run, log: cut, score: score + 10, left: true })).body.error).toBe("That run does not earn that score.");
+  }, 60_000);
 
   it("keeps each member's best for a set of rules, best first, with the seed to take it on", async () => {
     const { slug, owner, friend } = await house();

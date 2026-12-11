@@ -13,6 +13,8 @@ export interface SheetsProps {
   controls: string[];
   ending: null | {
     final: string;
+    /** Ended part-way (it still counts). */
+    early: boolean;
     /** Your best, or that it's a new one; for a shared table, that it was everyone's. */
     best: string;
     rival: string | null;
@@ -34,6 +36,8 @@ export interface SheetsProps {
   /** The play-again button's words; none at a shared table. */
   again: string;
   onCarryOn: () => void;
+  /** End the run here, part-way, and count it as it stands (shows the end card). */
+  onEnd?: () => void;
   /** Send the run on as a picture (Tower of Ryan), where there is one to send. */
   onShare?: () => void;
   /** Send a friend a link to race this very run (its place on the parlor's leaderboard), once it's there. */
@@ -64,10 +68,18 @@ function Sheets(props: { now: () => SheetsProps }) {
               <button type="button" class="primary" ref={focused} onClick={() => p().onCarryOn()}>
                 Carry on
               </button>
+              <Show when={p().onEnd}>
+                <button type="button" class="secondary" onClick={() => p().onEnd?.()}>
+                  End the run here
+                </button>
+              </Show>
               <button type="button" class="secondary" onClick={() => p().onLeave()}>
                 Leave the game
               </button>
             </div>
+            <Show when={p().onEnd}>
+              <p class="arcade-note">End the run here to see your score and put it on the leaderboard. Leaving keeps it as a best on this device too.</p>
+            </Show>
           </div>
         </section>
       </Show>
@@ -75,7 +87,7 @@ function Sheets(props: { now: () => SheetsProps }) {
         {(ending) => (
           <section class="arcade-sheet" aria-label="Game over">
             <div class="arcade-card">
-              <h2>Game over</h2>
+              <h2>{ending().early ? "Run ended" : "Game over"}</h2>
               <div class="arcade-final">{ending().final}</div>
               <p>{ending().best}</p>
               <Show when={ending().rival}>

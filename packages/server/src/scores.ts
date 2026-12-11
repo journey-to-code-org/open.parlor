@@ -55,8 +55,8 @@ export type CheckedRun = { ok: true; game: ArcadeGameId; rules: Record<string, u
 export const packLog = (log: ArcadeLog<unknown>) => gzipSync(Buffer.from(JSON.stringify(log), "utf8")).toString("base64");
 
 /**
- * A finished run as sent (`{ game, rules, seats, seed, log | logz, score }`), played again here: kept
- * only if it is over and earns the score it claims. Used by a house's scores and the parlor's
+ * A finished run as sent (`{ game, rules, seats, seed, log | logz, score, left? }`), played again here: kept
+ * only if it is over (or was left part-way, `left`) and earns the score it claims. Used by a house's scores and the parlor's
  * leaderboard (standings.ts) alike.
  */
 export function checkRun(input: Record<string, unknown>): CheckedRun {
@@ -81,9 +81,13 @@ export function checkRun(input: Record<string, unknown>): CheckedRun {
   }
   const view = game.view(state as never);
   const summary = game.summary(state as never);
-  if (!view.over) return { ok: false, error: "That run is not over." };
+  // A run left part-way (`left: true`) counts as it stood when it was left: played back to there, it
+  // earns what it earned. Leaving can't earn more than playing on would have, so there's nothing to game.
+  const left = !view.over && input.left === true;
+  if (!view.over && !left) return { ok: false, error: "That run is not over." };
   if (summary.score !== input.score) return { ok: false, error: "That run does not earn that score." };
-  return { ok: true, game: input.game, rules, seats: seats as number, seed: seed as number, score: summary.score, stage: view.stage, ticks: summary.ticks, log: log! };
+  const stage = left ? `${view.stage ? `${view.stage} · ` : ""}left early` : view.stage;
+  return { ok: true, game: input.game, rules, seats: seats as number, seed: seed as number, score: summary.score, stage, ticks: summary.ticks, log: log! };
 }
 
 export function createScores(sync: Sync) {
