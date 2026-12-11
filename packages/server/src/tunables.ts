@@ -18,6 +18,8 @@ export type Shape =
   | { type: "enum"; of: readonly string[]; /** "cards" draws one card per choice instead of a menu. */ control?: "cards"; cards?: readonly { id: string; title: string; detail?: string }[]; fallback?: string; label?: string; hint?: string }
   /** A short line of words: a name. Trimmed; never empty when it is there. */
   | { type: "text"; max: number; fallback?: string; label?: string; hint?: string }
+  /** A colour, as `#rrggbb`. */
+  | { type: "colour"; fallback?: string; label?: string; hint?: string }
   /** Any number of entries, keyed by names that look like `key`. */
   | { type: "record"; key: RegExp; value: Shape; max: number }
   /** Named fields, each optional unless `required`. Anything else is refused. */
@@ -104,6 +106,57 @@ const BULWARK: Shape = {
         { id: "blast", title: "Blast", detail: "Fire, smoke and a ring of air, as Over the Hill does." },
         { id: "inferno", title: "Inferno", detail: "The same blast, larger, with more fire." },
       ],
+    },
+  },
+};
+
+/**
+ * How Iceberg Ahead!, the pinball table, looks (packages/web/src/arcade/pinball/theme.ts reads it,
+ * over theme.json). Only the look and the words: the table, its shots and its scoring are the game's.
+ * A theme is a whole look the parlor has; the rest changes any part of it.
+ */
+const colour = (label: string, hint: string): Shape => ({ type: "colour", label, hint });
+const PINBALL: Shape = {
+  type: "object",
+  fields: {
+    theme: {
+      type: "enum",
+      of: ["titanic", "wizard", "space", "neon"],
+      control: "cards",
+      fallback: "titanic",
+      label: "Theme",
+      hint: "The table's whole look. Anything set below is laid over it.",
+      cards: [
+        { id: "titanic", title: "Iceberg Ahead!", detail: "The night sea, the Titanic steaming across it, ice floes for bumpers." },
+        { id: "wizard", title: "The Wizard's Tower", detail: "A violet night sky, a crescent moon, rune circles and crystal bumpers." },
+        { id: "space", title: "Deep Space", detail: "Stars and a ringed planet, a rocket for the ship, glowing moons for bumpers." },
+        { id: "neon", title: "Neon Night", detail: "A synthwave grid running to a striped sun, hot pink and cyan." },
+      ],
+    },
+    words: {
+      type: "object",
+      fields: {
+        title: { type: "text", max: 14, label: "Name on the table", hint: "The big words over the flippers: the first line." },
+        subtitle: { type: "text", max: 14, label: "Its second line", hint: "Under it, a little smaller." },
+        ship: { type: "text", max: 14, label: "What's being sunk", hint: "Said wherever the game says the Titanic." },
+        targets: { type: "text", max: 7, label: "The drop targets' word", hint: "Seven letters, one on each target, said wherever the game says ICEBERG." },
+        multiball: { type: "text", max: 22, label: "The multiball's name", hint: "Said wherever the game says Sink the Titanic!" },
+      },
+    },
+    colours: {
+      type: "object",
+      fields: {
+        sky: colour("Playfield, far end", "The top of the playfield."),
+        sea: colour("Playfield, near end", "Down by the flippers."),
+        bumpers: colour("Pop bumpers", "Their caps, and the light they give off."),
+        targets: colour("Drop targets", "The plates the letters are on."),
+        leftRamp: colour("Left ramp", "Its plastic."),
+        rightRamp: colour("Right ramp", "Its plastic."),
+        slings: colour("Slingshots", "Their plastics."),
+        logo: colour("Name on the table", "The big words over the flippers."),
+        display: colour("Score display", "The dot-matrix display along the top (amber on a real machine)."),
+        cabinet: colour("Cabinet", "The wooden sides."),
+      },
     },
   },
 };
@@ -248,6 +301,7 @@ export const TUNABLE_GAMES: Readonly<Record<string, { name: string; shape: Shape
   sudoku: { name: "The daily sudoku", shape: SUDOKU, promoted: "packages/server/src/promoted/sudoku.json" },
   bulwark: { name: "Tower of Ryan", shape: BULWARK, promoted: "packages/web/src/arcade/bulwark-look.json" },
   skyfire: { name: "Shitstorm: the house's mode", shape: SKYFIRE, promoted: "packages/web/src/arcade/storm/mode.json" },
+  pinball: { name: "Iceberg Ahead!: the table's look", shape: PINBALL, promoted: "packages/web/src/arcade/pinball/theme.json" },
 };
 
 /** What one game's overrides may weigh as JSON. A whole table of cards and foes is about 2,000. */
@@ -267,6 +321,8 @@ export function check(shape: Shape, value: unknown, path = ""): string[] {
       // (Nothing that isn't a letter, a digit, a space or plain punctuation: it is shown on a page.)
       if (value.length > shape.max || !/^[\p{L}\p{N} .,'!?&()-]+$/u.test(value)) return [`${at} must be at most ${shape.max} letters, digits, spaces and plain punctuation.`];
       return [];
+    case "colour":
+      return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? [] : [`${at} must be a colour, as #rrggbb.`];
     case "list": {
       if (!Array.isArray(value)) return [`${at} must be a list.`];
       if (value.length < shape.min || value.length > shape.max) return [`${at} must have ${shape.min === shape.max ? shape.min : `${shape.min} to ${shape.max}`} entries.`];

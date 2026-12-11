@@ -8,6 +8,7 @@ export type Shape =
   | { type: "int"; min: number; max: number; control?: "slider" | "stepper"; unit?: string; fallback?: number; label?: string; hint?: string }
   | { type: "enum"; of: string[]; control?: "cards"; cards?: { id: string; title: string; detail?: string }[]; fallback?: string; label?: string; hint?: string }
   | { type: "text"; max: number; fallback?: string; label?: string; hint?: string }
+  | { type: "colour"; fallback?: string; label?: string; hint?: string }
   | { type: "record"; key: string; value: Shape; max: number }
   | { type: "object"; fields: Record<string, Shape>; required?: string[] }
   | { type: "list"; item: Shape; min: number; max: number };
@@ -27,6 +28,12 @@ const words = (max: number): ValidatorFn => (control) => {
   if (text === "") return null;
   if (text.length > max) return { long: `At most ${max} characters.` };
   return /^[\p{L}\p{N} .,'!?&()-]+$/u.test(text) ? null : { plain: "Letters, digits, spaces and plain punctuation only." };
+};
+
+/** A colour as #rrggbb, or nothing at all (which means "leave it as the game has it"). */
+const hex: ValidatorFn = (control) => {
+  const text = String(control.value ?? "").trim();
+  return text === "" || /^#[0-9a-f]{6}$/i.test(text) ? null : { colour: "A colour, as #rrggbb." };
 };
 
 /** Fields the game can't do without: each must have something in it. */
@@ -60,6 +67,8 @@ export function build(shape: Shape, value: unknown): AbstractControl {
       return new FormControl(typeof value === "string" && shape.of.includes(value) ? value : shape.control === "cards" ? "" : (shape.of[0] ?? ""), { nonNullable: true });
     case "text":
       return new FormControl(typeof value === "string" ? value : "", { nonNullable: true, validators: [words(shape.max)] });
+    case "colour":
+      return new FormControl(typeof value === "string" ? value : "", { nonNullable: true, validators: [hex] });
     case "object": {
       const saved = isObject(value) ? value : {};
       const group = new FormGroup(
@@ -104,6 +113,10 @@ export function read(shape: Shape, control: AbstractControl): unknown {
     case "text": {
       const text = String(control.value ?? "").trim();
       return text === "" || text === shape.fallback ? undefined : text;
+    }
+    case "colour": {
+      const text = String(control.value ?? "").trim().toLowerCase();
+      return text === "" || text === shape.fallback?.toLowerCase() ? undefined : text;
     }
     case "object": {
       const group = control as FormGroup;

@@ -688,3 +688,38 @@ Reported: Tower of Ryan's score wasn't kept, and in other games a run left early
 - **The pause sheet has "End the run here"**: the run ends where it is, the end card ("Run ended") shows the score, the best, the feats and the daily run as a finished one would, and asks for a name for the leaderboard if there isn't one yet.
 - **Leaving part-way counts it too, quietly**: as a best on the device, and on the leaderboard and the house's board where there's a name. On closing the page it's sent so it outlives the page, where the run is small enough to (most are). Tower of Ryan still keeps the run to carry on later as well; carried on and finished, the finished run counts as usual.
 - Not counted: a run of under five seconds or with no score, a run watched or played back, and a shared table's.
+
+## Wizard Pinball
+
+Asked for: "a pinball wizard game". An original wizard-themed table from games 0.1.61, played at the arcade table with a screen of its own (`arcade/pinball/`).
+
+- **Drawn from the engine's own layout** (`PINBALL_TABLE`), so the walls drawn are the walls the ball hits. A night-sky playfield with a crescent moon and rune circles round the bumpers and the cauldron; walls as rails of light (rubber pale and thick, slingshots orange, the plunger lane's gate blue). What doesn't move is drawn once a size to a canvas of its own.
+- **What lights**: bumpers flash white when they fire, slingshots when they kick, top lanes green when lit (the skill shot's lane flashes blue), targets as gold plates that drop leaving their letter lit, the cauldron glowing and bubbling, "MULTIBALL" or "JACKPOT" under it when it's worth one. Flippers are in the colour of the player up.
+- **The score on the apron** under the flippers, where a real machine has its display, with the ball, the bonus multiplier and the other players' scores. Decided after the first look: up in the corner it covered the left orbit lane and hid the ball there.
+- **Controls**: Z, the left arrow or the left Shift for the left flipper; /, the right arrow or the right Shift for the right (the table tells the two Shifts apart for pinball only); Space or the down arrow held to pull the plunger; X and . to nudge. On a touch screen each half of the screen is a flipper, any finger is the plunger while a ball waits on it, and a flick up nudges. A controller's shoulder buttons and triggers flip, A launches, the stick pushed hard nudges.
+- **Friends take turns here**: with more than one player the others are computer players, or (a switch on the setup page) friends on this device taking turns at the same controls, a ball each, as at a real machine.
+- **Sounds** made on the spot through Shapestorm's pieces: a solenoid's clack for a flipper, a pop and a ring for a bumper, a ding a lane, a note up the scale for each WIZARD letter, a fanfare for WIZARD spelt, a bubbling gulp for the cauldron, an eerie little tune for multiball, bells for a jackpot, a buzzer for the tilt. Buzzes on the phone for a hard hit, the tilt, multiball and a jackpot.
+- Listed with the other arcade games: the home page's little screen for it, the games the `<card-room>` widget can deal (regenerated), watchable (watch the computer play), and drawn flat on purpose (no 3-D scene).
+
+## Iceberg Ahead! in 3-D
+
+Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps and more shots, and the Titanic (games 0.1.62 has the table).
+
+- **Drawn in three dimensions** (`arcade/pinball/scene.ts`, three.js, loaded only when the game is opened): the table seen from the player's end, as real pinball video games do. Night sea for a playfield, the Titanic steaming across the middle with her four funnels and lit portholes, the iceberg off her bow, a big gold ICEBERG AHEAD! over the flippers. Wooden cabinet sides and a chrome lockdown bar, chrome guides, white rubber, orange plastic slingshots, ice floes for pop bumpers (translucent, flaring when they fire), gold ICEBERG drop targets that sink into the playfield, lamp inserts (S-O-S, the ramps' arrows, a ring round the breach, the water level, the bonus multiplier) that light, a spinner that turns, a mirror-steel ball with a soft shadow.
+- **The ramps** are narrow plastic channels on chrome wireforms, ice blue on the left and red on the right, coming back round the outside over the orbit lanes. Decided after the first look: as fat clear tubes they hid half the table, and coming down the middle they covered the targets.
+- **The camera** is steeper on a tall screen (a phone held upright) and lower on a wide one, then as close as it can be with all of the table in view under the score display. A narrow fixed view either cut the table's sides off on a phone or left it small.
+- **The score display** across the top is amber dot-matrix, as a real machine's is: the score, the ball, the bonus multiplier and the water; the banner ("SINK THE TITANIC!") takes its place. The words for what just happened are drawn where it happened on the 3-D table.
+- **Without WebGL**, or until three.js has loaded, the table is drawn flat as before (now as Iceberg Ahead!).
+- Sounds for the new shots: the spinner's run of ticks, a rumble up a ramp, a ship's horn off the end (deeper for a combo), and for the ship going down, a groan of steel, a long horn and a splash.
+
+## Iceberg Ahead!'s look is the host's to change
+
+- The table has four themes: the Titanic's (the default), the Wizard's Tower, Deep Space and Neon
+  Night. A host picks one under Tuning in the admin panel (as "Iceberg Ahead!: the table's look"),
+  and can then change its words (the title, the target word, the ship, the multiball's name) and
+  ten colours, each with a colour picker, or leave each as the theme has it.
+- The game's own words stay the Titanic's; the parlor says them in the theme's (themedWords), so
+  results, banners and the target letters follow the theme without the engine knowing of it.
+- Tunables gained a colour shape (#rrggbb) for this; the admin form shows it as a colour picker.
+- Promoting writes packages/web/src/arcade/pinball/theme.json, which the table reads before what's
+  saved.

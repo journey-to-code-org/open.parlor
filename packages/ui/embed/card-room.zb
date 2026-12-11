@@ -438,6 +438,12 @@
       "blurb": "Move with one stick, aim with the other. Shapes warp in from everywhere; what you bring down leaves a shard, and every shard puts your multiplier up. Alone or with up to four.",
       "solo": true
     },
+    "pinball": {
+      "name": "Iceberg Ahead!",
+      "emoji": "🧊",
+      "blurb": "You're the iceberg, and the unsinkable ship is going down. Ride the ramps, spell ICEBERG, hit the breach in her hull for multiball, and fill her up with water. Up to four take turns, a ball each.",
+      "solo": true
+    },
     "bulwark": {
       "name": "Tower of Ryan",
       "emoji": "🏯",

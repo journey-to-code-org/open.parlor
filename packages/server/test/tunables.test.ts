@@ -54,6 +54,18 @@ describe("the shape of a game's tunables", () => {
     expect(check(room, { cards: Object.create({ wrench: {} }) })).toEqual(["cards must be an object."]);
   });
 
+  it("the pinball table's look: a theme, its words and its colours", () => {
+    const pinball = TUNABLE_GAMES.pinball!.shape;
+    expect(check(pinball, {})).toEqual([]);
+    expect(check(pinball, { theme: "neon", words: { title: "RYAN'S", ship: "Big Boat" }, colours: { sky: "#102030", display: "#FF00aa" } })).toEqual([]);
+    expect(check(pinball, { theme: "lava" })).toEqual(["theme must be one of titanic, wizard, space, neon."]);
+    expect(check(pinball, { colours: { sky: "blue" } })).toEqual(["colours.sky must be a colour, as #rrggbb."]);
+    expect(check(pinball, { colours: { sky: "#12345" } })).toEqual(["colours.sky must be a colour, as #rrggbb."]);
+    expect(check(pinball, { colours: { glow: "#123456" } })).toEqual(["colours.glow isn't something this game lets you change."]);
+    expect(check(pinball, { words: { targets: "TOOLONGWORD" } })).toEqual(["words.targets must be at most 7 letters, digits, spaces and plain punctuation."]);
+    expect(TUNABLE_GAMES.pinball!.promoted).toBe("packages/web/src/arcade/pinball/theme.json");
+  });
+
   it("the sudoku's clues are seven numbers, one for each weekday", () => {
     const sudoku = TUNABLE_GAMES.sudoku!.shape;
     expect(check(sudoku, { clues: [40, 38, 36, 33, 31, 29, 27] })).toEqual([]);
@@ -131,7 +143,7 @@ describe("the host's side", () => {
     await admin("/tunables/sudoku", { values: { clues: [40, 38, 36, 33, 31, 29, 27] } });
     const { status, body } = await admin("/tunables");
     expect(status).toBe(200);
-    expect(body.games.map((g: { id: string }) => g.id)).toEqual(["back-room", "sudoku", "bulwark", "skyfire"]);
+    expect(body.games.map((g: { id: string }) => g.id)).toEqual(["back-room", "sudoku", "bulwark", "skyfire", "pinball"]);
     expect(body.games[1].saved).toMatchObject({ version: 1, values: { clues: [40, 38, 36, 33, 31, 29, 27] } });
     // The shape reaches the admin app as plain JSON: a name pattern is its source.
     expect(body.games[0].shape.fields.cards.key).toBe("^[a-z][a-z0-9-]{0,23}$");

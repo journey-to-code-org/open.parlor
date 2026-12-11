@@ -60,6 +60,17 @@ const words = (key: string) => key.replace(/([A-Z])/g, " $1").toLowerCase();
         <text-field zubraModel [formControl]="asControl()" [label]="label()" [placeholder]="hint()" [error]="problem()"></text-field>
         @if (note()) { <p class="quiet">{{ note() }}</p> }
       }
+      @case ("colour") {
+        <div class="tune colour">
+          <label class="stepper">
+            <span class="stepper-label">{{ label() }}</span>
+            <input type="color" [value]="colourShown()" [disabled]="control().disabled" (input)="onColour($event)" [attr.aria-label]="label()" />
+            <span class="quiet">{{ asControl().value || "As the theme has it" }}</span>
+          </label>
+          @if (note()) { <p class="quiet">{{ note() }}</p> }
+          @if (asControl().value) { <action-button variant="ghost" size="sm" [disabled]="control().disabled" (click)="clearValue($event)">Leave as the theme has it</action-button> }
+        </div>
+      }
       @case ("object") {
         <fieldset class="group" [disabled]="control().disabled">
           @if (label()) { <legend>{{ label() }}</legend> }
@@ -139,7 +150,7 @@ export class ShapeField {
   };
   protected note = () => {
     const shape = this.shape();
-    return shape.type === "int" || shape.type === "enum" || shape.type === "text" ? (shape.hint ?? "") : "";
+    return shape.type === "int" || shape.type === "enum" || shape.type === "text" || shape.type === "colour" ? (shape.hint ?? "") : "";
   };
   protected unit = () => {
     const shape = this.shape();
@@ -235,6 +246,23 @@ export class ShapeField {
     // The control shows the game's own number while nothing is saved, and says so. That is not a change.
     if (control.value === "" && text === this.hint()) return;
     control.setValue(text);
+    control.markAsDirty();
+  }
+
+  /** What a colour picker shows: the colour chosen, or the game's own (or black, where it has none here). */
+  protected colourShown = () => {
+    const value = String(this.control().value ?? "");
+    if (value) return value;
+    const shape = this.shape();
+    return shape.type === "colour" ? (shape.fallback ?? "#000000") : "#000000";
+  };
+
+  protected onColour(event: Event): void {
+    const value = (event.target as HTMLInputElement | null)?.value ?? "";
+    if (!/^#[0-9a-f]{6}$/i.test(value)) return;
+    const control = this.asControl();
+    if (control.value === value) return;
+    control.setValue(value.toLowerCase());
     control.markAsDirty();
   }
 

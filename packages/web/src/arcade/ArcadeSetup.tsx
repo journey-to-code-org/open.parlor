@@ -2,6 +2,7 @@
 // controls work, your best score, then Play. An arcade game is played against the game itself, so
 // there is no table to open and nobody to name.
 import { coachAgain } from "./shapes/coach";
+import { loadPinballFriends, savePinballFriends } from "./pinball/friends";
 import { shapestormStreak } from "./shapes/daily";
 import { STORM_FEATS, stormFeatsDone } from "./shapes/feats";
 import { loadPaint, PAINTS, paintsOpen, savePaint } from "./shapes/colours";
@@ -43,7 +44,7 @@ interface Props {
 }
 
 /** The games the computer can be watched playing by itself: the ones it is good enough at to be worth watching. */
-const WATCHABLE: readonly ArcadeGameId[] = ["skyfire", "shapestorm"];
+const WATCHABLE: readonly ArcadeGameId[] = ["skyfire", "shapestorm", "pinball"];
 
 export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const online = useOnline();
@@ -54,6 +55,8 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const [aimAssist, setAimAssist] = useState(loadAimAssist);
   // Shapestorm: your ship; the computer players fly the others, so a crew shows them off.
   const [ship, setShip] = useState<ShapestormShip>(loadShapestormShip);
+  // Pinball: the others at the table are friends here taking turns, or computer players.
+  const [friends, setFriends] = useState(loadPinballFriends);
   const [paint, setPaint] = useState(() => loadPaint().id);
   const [showRules, setShowRules] = useState(false);
   const [together, setTogether] = useState(2);
@@ -138,7 +141,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   // Zubra Quest is hours long and kept on this device as it goes: its runs are not sent to a house.
   const quest = id === "zubraquest";
   const crews: [string, string][] = [];
-  for (let n = game.seats.min; n <= game.seats.max; n++) crews.push([String(n), versus ? (n === 1 ? "Against the house" : "Two players at this screen") : n === 1 ? "On your own" : n === 2 ? "With a computer player" : `With ${n - 1} computer players`]);
+  for (let n = game.seats.min; n <= game.seats.max; n++) crews.push([String(n), versus ? (n === 1 ? "Against the house" : "Two players at this screen") : id === "pinball" && friends && n > 1 ? `${n} players taking turns` : n === 1 ? "On your own" : n === 2 ? "With a computer player" : `With ${n - 1} computer players`]);
 
   return (
     <SetupLayout
@@ -405,6 +408,8 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
               </button>
             </p>
           </>
+        ) : id === "pinball" ? (
+          <Toggle label="Friends take turns here" description="With more than one player, the others are people on this device taking turns at the same controls, a ball each, instead of computer players." checked={friends} onChange={(on) => (setFriends(on), savePinballFriends(on))} />
         ) : (
           <p className="fine">Sounds follow the switch at the bottom of the game's screen.</p>
         )

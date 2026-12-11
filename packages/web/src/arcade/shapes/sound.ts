@@ -316,3 +316,6 @@ export const shapestormBuzz = {
   /** An extra ship or bomb. */
   extra: () => buzz([10, 30, 10]),
 };
+
+/** The pieces the sounds are made of, for another game's sounds (Wizard Pinball's) to be made of too. */
+export const soundKit = { out, tone, hiss, room, buzz, runNote };
