@@ -93,6 +93,8 @@ app-root { display: block; min-height: 100dvh; }
 /* ---------- Tuning a game ---------- */
 .fields { display: grid; gap: 1.1rem; }
 .tune { display: grid; gap: 0.45rem; }
+.tune.colour .stepper { display: flex; align-items: center; gap: 0.6rem; }
+.tune.colour input[type="color"] { width: 3rem; height: 2rem; padding: 0; border: 1px solid currentColor; border-radius: 6px; background: none; cursor: pointer; }
 .stepper { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .stepper-label { font-weight: 600; font-size: 0.925rem; }
 

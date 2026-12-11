@@ -7,7 +7,8 @@
 //
 // Scene units are field units / 1000: x to the right, y up off the playfield, z down the table
 // toward the flippers (the field's y).
-import { PINBALL_FIELD, PINBALL_TABLE, rampAt, type ArcadeThing, type ArcadeView, type PinballRamp } from "@journey-to-code/games";
+import { PINBALL_FIELD, PINBALL_TABLE, type ArcadeThing, type ArcadeView, type PinballRamp } from "@journey-to-code/games";
+import type { PinballTheme } from "./theme";
 import {
   ACESFilmicToneMapping,
   BufferAttribute,
@@ -26,6 +27,8 @@ import {
   Group,
   HemisphereLight,
   IcosahedronGeometry,
+  OctahedronGeometry,
+  TorusGeometry,
   Mesh,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
@@ -61,24 +64,25 @@ export interface PinballWorld {
   dispose(): void;
 }
 
-/** The playfield's art, drawn once: a night sea, the Titanic across it, the inserts' wells. */
-function playfieldArt(): HTMLCanvasElement {
+/** The playfield's art, drawn once: the theme's sky and its centrepiece across it, the inserts' wells. */
+function playfieldArt(theme: PinballTheme): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = 1200;
   c.height = 2000;
   const g = c.getContext("2d")!;
   const s = c.width / FW;
   const X = (x: number) => x * s;
-  // The sea at night: deep blue to black, with a glimmer of moonlight across the swell.
+  // The theme's sky, from the far end down to the flippers.
   const sea = g.createLinearGradient(0, 0, 0, c.height);
-  sea.addColorStop(0, "#1a3a78");
-  sea.addColorStop(0.45, "#123264");
-  sea.addColorStop(1, "#081a3a");
+  sea.addColorStop(0, theme.colours.sky);
+  sea.addColorStop(1, theme.colours.sea);
   g.fillStyle = sea;
   g.fillRect(0, 0, c.width, c.height);
   let seed = 11;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 900; i++) {
+  if (theme.art !== "titanic") centrepiece(g, X, theme, rand);
+  // The swell, for the sea.
+  for (let i = 0; i < (theme.art === "titanic" ? 900 : 0); i++) {
     const x = rand() * c.width;
     const y = 300 + rand() * (c.height - 300);
     g.strokeStyle = `rgba(150, 200, 255, ${0.04 + rand() * 0.12})`;
@@ -100,6 +104,7 @@ function playfieldArt(): HTMLCanvasElement {
   g.arc(X(4400), X(1550), X(230), 0, Math.PI * 2);
   g.fill();
   g.shadowBlur = 0;
+  if (theme.art === "titanic") {
   // The Titanic, steaming across the middle of the table: black hull, white superstructure, four
   // buff funnels with black tops, portholes lit, and the bow toward the iceberg on the right.
   // (Drawn tall: the table is seen at a slant, which squashes what's painted on it.)
@@ -159,24 +164,26 @@ function playfieldArt(): HTMLCanvasElement {
   g.closePath();
   g.fill();
   // Words of the table.
+  }
   // The logo, big and gold over the flippers (drawn tall, as the ship is, for the slant).
   g.save();
   g.translate(X(2750), X(7650));
   g.scale(1, 1.6);
   g.textAlign = "center";
-  g.fillStyle = "#ffd98a";
-  g.shadowColor = "#ff9a1f";
+  g.fillStyle = theme.colours.logo;
+  g.shadowColor = theme.colours.display;
   g.shadowBlur = 18;
-  g.font = `900 ${X(250)}px Georgia, serif`;
-  g.fillText("ICEBERG", 0, 0);
-  g.font = `900 ${X(190)}px Georgia, serif`;
-  g.fillText("AHEAD!", 0, X(170));
+  const font = theme.art === "neon" || theme.art === "space" ? "'Trebuchet MS', sans-serif" : "Georgia, serif";
+  g.font = `900 ${X(250)}px ${font}`;
+  g.fillText(theme.title, 0, 0, X(3600));
+  g.font = `900 ${X(190)}px ${font}`;
+  g.fillText(theme.subtitle, 0, X(170), X(3200));
   g.restore();
   g.shadowBlur = 0;
   g.textAlign = "center";
   g.font = `700 ${X(70)}px sans-serif`;
   g.fillStyle = "rgba(190, 230, 255, 0.8)";
-  g.fillText("SPELL ICEBERG · HIT THE BREACH · SINK THE TITANIC", X(2750), X(8320));
+  g.fillText(`SPELL ${theme.targets} · HIT THE BREACH · ${theme.multiball.toUpperCase()}`, X(2750), X(8320), X(4200));
   // The plunger lane's floor.
   g.fillStyle = "#03060d";
   g.fillRect(X(5300), X(2400), X(500), X(7400));
@@ -210,6 +217,103 @@ function playfieldArt(): HTMLCanvasElement {
   }
   g.globalAlpha = 1;
   return c;
+}
+
+/** The middle of the playfield for a theme that isn't the Titanic's: its sky's furniture and its "ship". */
+function centrepiece(g: CanvasRenderingContext2D, X: (x: number) => number, theme: PinballTheme, rand: () => number) {
+  const stars = (n: number, top: number) => {
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = `rgba(255, 255, 255, ${0.25 + rand() * 0.75})`;
+      const size = rand() < 0.1 ? 3 : 2;
+      g.fillRect(rand() * g.canvas.width, rand() * top, size, size);
+    }
+  };
+  if (theme.art === "wizard") {
+    stars(400, g.canvas.height * 0.8);
+    // A crescent moon, a rune circle and the tower against it.
+    g.fillStyle = "#fff0c0";
+    g.beginPath();
+    g.arc(X(1300), X(1700), X(260), 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = theme.colours.sky;
+    g.beginPath();
+    g.arc(X(1420), X(1620), X(230), 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "rgba(220, 180, 255, 0.45)";
+    g.lineWidth = X(16);
+    for (const r of [900, 780]) {
+      g.beginPath();
+      g.arc(X(2750), X(6500), X(r), 0, Math.PI * 2);
+      g.stroke();
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      g.beginPath();
+      g.moveTo(X(2750 + Math.cos(a) * 780), X(6500 + Math.sin(a) * 780));
+      g.lineTo(X(2750 + Math.cos(a + 2.1) * 780), X(6500 + Math.sin(a + 2.1) * 780));
+      g.stroke();
+    }
+    g.fillStyle = "#120826";
+    g.fillRect(X(2450), X(5900), X(600), X(1100));
+    g.beginPath();
+    g.moveTo(X(2350), X(5900));
+    g.lineTo(X(2750), X(5200));
+    g.lineTo(X(3150), X(5900));
+    g.fill();
+    g.fillStyle = "#ffd84a";
+    for (const [x, y] of [[2650, 6150], [2850, 6150], [2750, 6500]]) g.fillRect(X(x!), X(y!), X(70), X(110));
+  } else if (theme.art === "space") {
+    stars(900, g.canvas.height);
+    // A ringed planet up top, and the mothership across the middle.
+    const planet = g.createRadialGradient(X(4300), X(1500), X(40), X(4300), X(1600), X(420));
+    planet.addColorStop(0, "#ffd9a0");
+    planet.addColorStop(1, "#a0502a");
+    g.fillStyle = planet;
+    g.beginPath();
+    g.arc(X(4300), X(1600), X(380), 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "rgba(255, 220, 170, 0.7)";
+    g.lineWidth = X(30);
+    g.beginPath();
+    g.ellipse(X(4300), X(1600), X(650), X(150), -0.3, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = "#c9d2e3";
+    g.beginPath();
+    g.ellipse(X(2750), X(6600), X(1800), X(380), 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#7d8aa6";
+    g.beginPath();
+    g.ellipse(X(2750), X(6450), X(800), X(260), 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#4fe0ff";
+    for (let i = 0; i < 14; i++) g.fillRect(X(1200 + i * 230), X(6700), X(60), X(40));
+  } else if (theme.art === "neon") {
+    // A synthwave sun, striped, and a grid running to the horizon.
+    const sun = g.createLinearGradient(0, X(1200), 0, X(3400));
+    sun.addColorStop(0, "#ffe14f");
+    sun.addColorStop(1, "#ff2f8f");
+    g.fillStyle = sun;
+    g.beginPath();
+    g.arc(X(2750), X(2600), X(1200), Math.PI, 0);
+    g.fill();
+    g.fillStyle = theme.colours.sky;
+    for (let i = 0; i < 6; i++) g.fillRect(X(1500), X(1900 + i * 130), X(2500), X(18 + i * 8));
+    g.strokeStyle = "rgba(41, 243, 255, 0.55)";
+    g.lineWidth = X(10);
+    for (let i = 0; i <= 12; i++) {
+      g.beginPath();
+      g.moveTo(X(2750), X(2600));
+      g.lineTo(X(-2000 + i * 800), X(10000));
+      g.stroke();
+    }
+    for (let k = 0; k < 14; k++) {
+      const y = 2600 + (k * k * 42);
+      g.beginPath();
+      g.moveTo(0, X(y));
+      g.lineTo(g.canvas.width, X(y));
+      g.stroke();
+    }
+  }
 }
 
 /** A word on a little canvas, for a target's face or a lane's insert. */
@@ -251,7 +355,7 @@ function reflections(): Scene {
   return room;
 }
 
-export function createPinballWorld(canvas: HTMLCanvasElement): PinballWorld {
+export function createPinballWorld(canvas: HTMLCanvasElement, theme: PinballTheme): PinballWorld {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.35;
@@ -273,7 +377,7 @@ export function createPinballWorld(canvas: HTMLCanvasElement): PinballWorld {
   scene.add(key);
 
   // The playfield.
-  const artTex = new CanvasTexture(playfieldArt());
+  const artTex = new CanvasTexture(playfieldArt(theme));
   artTex.colorSpace = SRGBColorSpace;
   artTex.anisotropy = 8;
   const field = new Mesh(new PlaneGeometry(FW * K, FH * K), new MeshStandardMaterial({ map: artTex, roughness: 0.35, metalness: 0.0 }));
@@ -287,7 +391,7 @@ export function createPinballWorld(canvas: HTMLCanvasElement): PinballWorld {
   table.add(coat);
 
   // The cabinet's wooden sides and its lockdown bar at the bottom.
-  const wood = new MeshStandardMaterial({ color: 0x5a2d12, roughness: 0.55, metalness: 0.05 });
+  const wood = new MeshStandardMaterial({ color: new Color(theme.colours.cabinet), roughness: 0.55, metalness: 0.05 });
   for (const [x, w] of [[-0.18, 0.36], [FW * K + 0.18, 0.36]] as const) {
     const side = new Mesh(new BoxGeometry(w, 0.55, FH * K + 0.6), wood);
     side.position.set(x, 0.15, (FH * K) / 2);
@@ -303,7 +407,8 @@ export function createPinballWorld(canvas: HTMLCanvasElement): PinballWorld {
 
   // The walls: chrome guides, white rubber, orange plastic slingshots, a blue gate.
   const rubber = new MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.7 });
-  const slingTop = new MeshPhysicalMaterial({ color: 0xff8a3d, emissive: 0x401400, transparent: true, opacity: 0.85, roughness: 0.25, clearcoat: 1 });
+  const slingColour = new Color(theme.colours.slings);
+  const slingTop = new MeshPhysicalMaterial({ color: slingColour, emissive: slingColour.clone().multiplyScalar(0.25), transparent: true, opacity: 0.85, roughness: 0.25, clearcoat: 1 });
   const gate = new MeshStandardMaterial({ color: 0x7fd8ff, emissive: 0x0d3a55, metalness: 0.4, roughness: 0.3 });
   for (const w of PINBALL_TABLE.walls) {
     const dx = (w.b[0] - w.a[0]) * K;
@@ -353,31 +458,34 @@ export function createPinballWorld(canvas: HTMLCanvasElement): PinballWorld {
     const body = new Mesh(new CylinderGeometry(b.r * K * 0.82, b.r * K * 0.82, 0.18, 24), new MeshStandardMaterial({ color: 0x0f2a55, roughness: 0.4 }));
     body.position.set(b.x * K, 0.12, b.y * K);
     table.add(body);
-    const cap = new Mesh(
-      new IcosahedronGeometry(b.r * K * 0.85, 0),
-      new MeshPhysicalMaterial({ color: 0xcff2ff, emissive: 0x2a6aa0, emissiveIntensity: 0.6, roughness: 0.1, transmission: 0.4, thickness: 0.2, transparent: true, opacity: 0.92 }),
-    );
-    cap.scale.y = 0.5;
+    // Each theme's own: ice floes, crystals, moons, neon rings.
+    const capColour = new Color(theme.colours.bumpers);
+    const capGeo = theme.art === "wizard" ? new OctahedronGeometry(b.r * K * 0.8, 0) : theme.art === "space" ? new SphereGeometry(b.r * K * 0.75, 24, 16) : theme.art === "neon" ? new TorusGeometry(b.r * K * 0.62, b.r * K * 0.16, 12, 32) : new IcosahedronGeometry(b.r * K * 0.85, 0);
+    const cap = new Mesh(capGeo, new MeshPhysicalMaterial({ color: capColour, emissive: capColour.clone().multiplyScalar(0.35), emissiveIntensity: 0.6, roughness: 0.1, transmission: theme.art === "neon" ? 0 : 0.4, thickness: 0.2, transparent: true, opacity: 0.92 }));
+    if (theme.art === "neon") cap.rotation.x = Math.PI / 2;
+    else cap.scale.y = theme.art === "space" ? 0.8 : 0.5;
     cap.position.set(b.x * K, 0.28, b.y * K);
     table.add(cap);
-    const light = new PointLight(0x9fe6ff, 0.4, 1.4);
+    const light = new PointLight(capColour, 0.4, 1.4);
     light.position.set(b.x * K, 0.5, b.y * K);
     table.add(light);
     bumpers.push({ cap, light, x: b.x, y: b.y, glow: 0 });
   }
 
   // The drop targets: ICEBERG on gold plates; down, they sink into the playfield.
-  const targets = PINBALL_TABLE.targets.map((t) => {
+  const plateColour = new Color(theme.colours.targets);
+  const targets = PINBALL_TABLE.targets.map((t, i) => {
+    const letter = theme.targets[i] ?? t.letter;
     const len = Math.hypot(t.b[0] - t.a[0], t.b[1] - t.a[1]) * K - 0.04;
     // Its letter on the faces toward the middle of the table (and the back, for the look of it).
-    const face = new MeshStandardMaterial({ map: label(t.letter, "#1a1200", "#ffd84a"), emissive: 0x2a1e00, roughness: 0.35 });
-    const plain = new MeshStandardMaterial({ color: 0xffd84a, emissive: 0x3a2a00, roughness: 0.35, metalness: 0.2 });
+    const face = new MeshStandardMaterial({ map: label(letter, "#1a1200", theme.colours.targets), emissive: plateColour.clone().multiplyScalar(0.15), roughness: 0.35 });
+    const plain = new MeshStandardMaterial({ color: plateColour, emissive: plateColour.clone().multiplyScalar(0.2), roughness: 0.35, metalness: 0.2 });
     const mesh = new Mesh(new BoxGeometry(0.06, 0.26, len), [face, face, plain, plain, plain, plain]);
     const x = (t.a[0] + t.b[0]) / 2 + (t.a[0] < FW / 2 ? 30 : -30);
     mesh.position.set(x * K, 0.13, ((t.a[1] + t.b[1]) / 2) * K);
     table.add(mesh);
     // Its insert in front: the letter, lit once it's down.
-    const insert = new Mesh(new CircleGeometry(0.13, 24), new MeshBasicMaterial({ map: label(t.letter, "#ffffff", "#1d2a44"), transparent: true }));
+    const insert = new Mesh(new CircleGeometry(0.13, 24), new MeshBasicMaterial({ map: label(letter, "#ffffff", "#1d2a44"), transparent: true }));
     insert.rotation.x = -Math.PI / 2;
     insert.position.set((x + (t.a[0] < FW / 2 ? 300 : -300)) * K, 0.004, mesh.position.z);
     table.add(insert);
@@ -433,7 +541,7 @@ export function createPinballWorld(canvas: HTMLCanvasElement): PinballWorld {
   const wire = new MeshStandardMaterial({ color: 0xe8eef5, metalness: 1, roughness: 0.2 });
   for (const ramp of PINBALL_TABLE.ramps) {
     const curve = rampCurve(ramp);
-    const tint = ramp.side === "left" ? 0x8fdcff : 0xff8f80;
+    const tint = new Color(ramp.side === "left" ? theme.colours.leftRamp : theme.colours.rightRamp);
     const plastic = new MeshPhysicalMaterial({ color: tint, transparent: true, opacity: 0.3, roughness: 0.08, metalness: 0, clearcoat: 1, side: DoubleSide, depthWrite: false, emissive: tint, emissiveIntensity: 0.12 });
     const steps = 140;
     const pts = curve.getPoints(steps);

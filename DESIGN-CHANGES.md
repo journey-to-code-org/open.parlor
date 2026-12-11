@@ -711,3 +711,15 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - **The score display** across the top is amber dot-matrix, as a real machine's is: the score, the ball, the bonus multiplier and the water; the banner ("SINK THE TITANIC!") takes its place. The words for what just happened are drawn where it happened on the 3-D table.
 - **Without WebGL**, or until three.js has loaded, the table is drawn flat as before (now as Iceberg Ahead!).
 - Sounds for the new shots: the spinner's run of ticks, a rumble up a ramp, a ship's horn off the end (deeper for a combo), and for the ship going down, a groan of steel, a long horn and a splash.
+
+## Iceberg Ahead!'s look is the host's to change
+
+- The table has four themes: the Titanic's (the default), the Wizard's Tower, Deep Space and Neon
+  Night. A host picks one under Tuning in the admin panel (as "Iceberg Ahead!: the table's look"),
+  and can then change its words (the title, the target word, the ship, the multiball's name) and
+  ten colours, each with a colour picker, or leave each as the theme has it.
+- The game's own words stay the Titanic's; the parlor says them in the theme's (themedWords), so
+  results, banners and the target letters follow the theme without the engine knowing of it.
+- Tunables gained a colour shape (#rrggbb) for this; the admin form shows it as a colour picker.
+- Promoting writes packages/web/src/arcade/pinball/theme.json, which the table reads before what's
+  saved.

@@ -10,12 +10,12 @@ import { PINBALL_FIELD, PINBALL_TABLE, type ArcadeEvent, type ArcadeThing, type 
 import type { ArcadeScreen } from "../screen";
 import { pinballBuzz, pinballSound } from "./sound";
 import type { PinballWorld } from "./scene";
+import { loadPinballTheme, pinballTheme, themedWords, type PinballTheme } from "./theme";
 
 const FW = PINBALL_FIELD.width;
 const FH = PINBALL_FIELD.height;
 const FONT = "'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
 const SEATS = ["#4aa8ff", "#ff5a6e", "#3ce07a", "#ffc94a"];
-const LETTERS = "ICEBERG";
 
 interface Spark {
   x: number;
@@ -37,16 +37,21 @@ interface Word {
 /** The 3-D table on the page now, to let go of when the next game's screen is made. */
 let live: PinballWorld | null = null;
 
-export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: string) => string, options: { solid?: boolean } = {}): ArcadeScreen {
+export function createPinballScreen(canvas: HTMLCanvasElement, gameSays: (text: string) => string, options: { solid?: boolean } = {}): ArcadeScreen {
   const ctx = canvas.getContext("2d")!;
+  // The host's theme: its words for the game's, and its colours. Fetched first; the table waits for it.
+  let theme: PinballTheme = pinballTheme();
+  const says = (text: string) => themedWords(theme, gameSays(text));
   // The 3-D table: its canvas goes under this one, in the same place, once three.js has loaded.
   let world: PinballWorld | null = null;
   let glCanvas: HTMLCanvasElement | null = null;
   let cssW = 0;
   let cssH = 0;
   if (options.solid !== false && typeof document !== "undefined" && canvas.parentElement) {
-    void import("./scene")
-      .then(({ createPinballWorld }) => {
+    void Promise.all([import("./scene"), loadPinballTheme()])
+      .then(([{ createPinballWorld }, chosen]) => {
+        theme = chosen;
+        table = null;
         if (!canvas.isConnected) return;
         // A new game here: the last one's 3-D table goes, and its WebGL with it.
         live?.dispose();
@@ -56,7 +61,7 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
         gl.setAttribute("aria-hidden", "true");
         canvas.parentElement!.insertBefore(gl, canvas);
         try {
-          world = createPinballWorld(gl);
+          world = createPinballWorld(gl, theme);
           live = world;
           glCanvas = gl;
           screen.resize();
@@ -141,9 +146,9 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
     g.fillStyle = "rgba(255, 220, 120, 0.25)";
     g.font = `700 ${Math.round(150 * scale)}px ${FONT}`;
     g.textAlign = "center";
-    g.fillText("ICEBERG AHEAD!", X(2750), Y(7300));
+    g.fillText(`${theme.title} ${theme.subtitle}`, X(2750), Y(7300));
     g.font = `700 ${Math.round(90 * scale)}px ${FONT}`;
-    g.fillText("SPELL ICEBERG · HIT THE BREACH", X(2750), Y(7450));
+    g.fillText(`SPELL ${theme.targets} · HIT THE BREACH`, X(2750), Y(7450));
     // The walls: rails of light. Rubber is thicker and pale; slingshots glow orange.
     for (const w of PINBALL_TABLE.walls) {
       const colour = w.kick ? "#ff8a3d" : w.oneWay ? "#7fd8ff" : w.rubber ? "#f2e8ff" : "#c9b8ff";
@@ -221,8 +226,13 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
         break;
       case "target":
         burst(e.x, e.y, 16, "#ffd84a", 80);
-        words.push({ x: e.x + (e.x < FW / 2 ? 500 : -500), y: e.y, text: e.text ?? "", life: 40, colour: "#ffd84a" });
-        if (loud) pinballSound.target(LETTERS.indexOf(e.text ?? "W"), pan(e.x));
+        {
+          // The theme's letter for the target (the game's are ICEBERG's), at the same place in the word.
+          const at = PINBALL_TABLE.targets.findIndex((t) => Math.abs((t.a[0] + t.b[0]) / 2 - e.x) < 2 && Math.abs((t.a[1] + t.b[1]) / 2 - e.y) < 2);
+          const letter = at >= 0 ? (theme.targets[at] ?? e.text ?? "") : (e.text ?? "");
+          words.push({ x: e.x + (e.x < FW / 2 ? 500 : -500), y: e.y, text: letter, life: 40, colour: theme.colours.targets });
+          if (loud) pinballSound.target(Math.max(0, at), pan(e.x));
+        }
         break;
       case "spelt":
         flash = 0.3;
@@ -366,7 +376,8 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
         ctx.font = `800 ${Math.round(170 * scale)}px ${FONT}`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(t.label ?? "", X(t.x + (left ? 230 : -230)), Y(t.y));
+        // (The view's ids for targets run from 20, in the order of the word.)
+        ctx.fillText(theme.targets[t.id - 20] ?? t.label ?? "", X(t.x + (left ? 230 : -230)), Y(t.y));
         ctx.textBaseline = "alphabetic";
         break;
       }
@@ -502,7 +513,7 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
     ctx.strokeStyle = "#3a2410";
     ctx.lineWidth = 2 * dpr;
     ctx.strokeRect(dpr, dpr, W - 2 * dpr, h - 2 * dpr);
-    const amber = "#ff9a1f";
+    const amber = theme.colours.display;
     ctx.shadowColor = amber;
     ctx.shadowBlur = 10 * dpr;
     ctx.fillStyle = amber;
