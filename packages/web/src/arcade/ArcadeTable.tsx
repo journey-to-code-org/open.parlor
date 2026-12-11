@@ -136,6 +136,8 @@ interface Ending {
   score: number;
   best: number;
   isBest: boolean;
+  /** Ended part-way, from the pause sheet: it counts as it stood. */
+  early?: boolean;
   stage: string;
   time: string;
   scores: number[];
@@ -196,6 +198,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [run, setRun] = useState(0);
   const [paused, setPaused] = useState(false);
   const [ending, setEnding] = useState<Ending | null>(null);
+  // Ending the run part-way from the pause sheet (it counts), and counting it as it stands when leaving.
+  const endHere = useRef<(() => void) | null>(null);
+  const leaveNow = useRef<(() => void) | null>(null);
   // This run's place on the parlor's leaderboard, to send a friend to race (leaders.ts), and how the sending went.
   const [race, setRace] = useState<{ id: string; kept: boolean } | null>(null);
   // A finished run waiting for a name to go on the leaderboard under.
@@ -512,88 +517,121 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       gl.current?.settle();
       if (view.over) {
         over = true;
-        if (keepsGoing) dropUnfinished();
-        const sum = game.summary(state);
-        // A game that was only watched is nobody's run: it is not anyone's best, and it is posted nowhere.
-        const isBest = !watch && saveArcadeBest(id, rules, seats, sum.score);
-        const now = loadArcadeBest(id, rules, seats);
-        setBest(now);
-        // Tower of Ryan: how this run stands against the best wave, the feats it did, and what's next.
-        let towerNotes: string[] | undefined;
-        if (id === "bulwark" && !watch) {
-          const wave = Number(/Wave (\d+)/.exec(view.stage ?? "")?.[1] ?? 0);
-          const tally = runCounter.current.tally(wave, view.build?.built ?? []);
-          const feats = settleFeats(tally, rules as never);
-          // Kept to be watched again, if it's the best yet here; the daily run's day remembered.
-          const kept = keepIfBest(bestBefore.current.key, { rules: normal, seats, seed: playing, log: rec.log, wave, score: sum.score, at: Date.now() });
-          const day = (rules as { id?: string; day?: string }).id === "daily" ? (rules as { day?: string }).day : undefined;
-          if (day) recordDaily(day, wave);
-          towerNotes = [
-            bestLine(wave, bestBefore.current.wave),
-            ...feats.earned.map((f) => `New feat: ${f.label}. ${f.hint}`),
-            feats.next ? `Next feat: ${feats.next.feat.label} (${Math.round(feats.next.near * 100)}% there). ${feats.next.feat.hint}` : null,
-            `Feats: ${feats.done} of ${feats.of}.`,
-            kept ? "Kept as your best run here: watch it again from the setup page." : null,
-          ].filter((x): x is string => !!x);
-        }
-        // Shapestorm: the feats this run did, the next one up, and (a daily run) the day's best and the streak.
-        if (stormTally) {
-          const feats = settleStormFeats(stormTally.tally(), rules as never);
-          const day = (rules as { id?: string; day?: string }).id === "daily" ? (rules as { day?: string }).day : undefined;
-          const daily: string[] = [];
-          if (day) {
-            const beat = recordShapestormDaily(day, sum.score);
-            const streak = shapestormStreak(day);
-            daily.push(beat ? `Your best for ${day} so far.` : `Today's best stays at ${points(streak.today)}.`, `Daily streak: ${streak.streak} day${streak.streak === 1 ? "" : "s"}.`);
-          }
-          towerNotes = [
-            ...daily,
-            ...feats.earned.map((f) => `New feat: ${f.label}. ${f.hint}`),
-            ...feats.earned.flatMap((f) => PAINTS.filter((p) => p.feat === f.id).map((p) => `New paint job unlocked: ${p.name}. Pick it on the setup page.`)),
-            feats.next ? `Next feat: ${feats.next.feat.label} (${Math.round(feats.next.near * 100)}% there). ${feats.next.feat.hint}` : null,
-            `Feats: ${feats.done} of ${feats.of}.`,
-          ].filter((x): x is string => !!x);
-        }
-        setEnding({ score: sum.score, best: now, isBest, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores, ...(towerNotes ? { notes: towerNotes } : {}) });
-        if (isBest && sum.score > 0) notes([523, 659, 784, 1046, 1318]);
-        // Every run played here (not watched, not a shared table's) goes to the parlor's leaderboard,
-        // checked there by playing it again; its place there is added to the end card.
-        const toLeaders = (name: string) =>
-          void sendToLeaders({ game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score, name }).then((got) => {
-            if (!live || !got) return;
-            if (got.id) setRace({ id: got.id, kept: got.kept });
-            if (!got.kept || got.place < 0 || got.place >= 10) return;
-            const line = got.place === 0 ? "🏆 Top of the parlor's leaderboard for these rules!" : `🏆 ${ordinal(got.place + 1)} on the parlor's leaderboard for these rules.`;
-            setEnding((e) => (e ? { ...e, notes: [...(e.notes ?? []), line] } : e));
-          });
-        const name = loadName().trim();
-        if (!watch && !table && !stream && sum.score > 0 && !OFF_THE_BOARD.has(id)) {
-          if (name) toLeaders(name);
-          // No name yet: the end card asks for one (where this parlor keeps a leaderboard), and the run waits for it.
-          else
-            void leadersHere().then((here) => {
-              if (!here || !live) return;
-              awaitingName.current = (given) => {
-                saveName(given);
-                awaitingName.current = null;
-                setAskName(false);
-                toLeaders(given);
-              };
-              setAskName(true);
-            });
-        }
-        if (house && !watch) {
-          setPosted({ state: "sending" });
-          const board = boardOf(id, rules, seats);
-          void sendRun(house.slug, { game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score }).then((got) => {
-            if (!live) return;
-            if (!got) return setPosted({ state: "failed" });
-            const top = got.runs.filter((r) => r.board === board);
-            setPosted({ state: "done", kept: got.kept, best: got.best, place: top.findIndex((r) => r.me) + 1, top: top.slice(0, 5) });
-          });
-        }
+        finish(view, false);
       }
     }
+
+    // Whether a run here counts (as a best, on the leaderboard, in the house): not one watched,
+    // played back, or a shared table's.
+    const countsHere = !watch && !replay && !table && !stream;
+    let counted = false;
+
+    /** The run over, or (early) ended here part-way: kept as a best, sent on, and the end card shown. */
+    function finish(view: ArcadeView, early: boolean) {
+      if (keepsGoing) dropUnfinished();
+      const sum = game.summary(state);
+      // A game that was only watched is nobody's run: it is not anyone's best, and it is posted nowhere.
+      counted = true;
+      const isBest = !watch && saveArcadeBest(id, rules, seats, sum.score);
+      const now = loadArcadeBest(id, rules, seats);
+      setBest(now);
+      // Tower of Ryan: how this run stands against the best wave, the feats it did, and what's next.
+      let towerNotes: string[] | undefined;
+      if (id === "bulwark" && !watch) {
+        const wave = Number(/Wave (\d+)/.exec(view.stage ?? "")?.[1] ?? 0);
+        const tally = runCounter.current.tally(wave, view.build?.built ?? []);
+        const feats = settleFeats(tally, rules as never);
+        // Kept to be watched again, if it's the best yet here; the daily run's day remembered.
+        const kept = keepIfBest(bestBefore.current.key, { rules: normal, seats, seed: playing, log: rec.log, wave, score: sum.score, at: Date.now() });
+        const day = (rules as { id?: string; day?: string }).id === "daily" ? (rules as { day?: string }).day : undefined;
+        if (day) recordDaily(day, wave);
+        towerNotes = [
+          bestLine(wave, bestBefore.current.wave),
+          ...feats.earned.map((f) => `New feat: ${f.label}. ${f.hint}`),
+          feats.next ? `Next feat: ${feats.next.feat.label} (${Math.round(feats.next.near * 100)}% there). ${feats.next.feat.hint}` : null,
+          `Feats: ${feats.done} of ${feats.of}.`,
+          kept ? "Kept as your best run here: watch it again from the setup page." : null,
+        ].filter((x): x is string => !!x);
+      }
+      // Shapestorm: the feats this run did, the next one up, and (a daily run) the day's best and the streak.
+      if (stormTally) {
+        const feats = settleStormFeats(stormTally.tally(), rules as never);
+        const day = (rules as { id?: string; day?: string }).id === "daily" ? (rules as { day?: string }).day : undefined;
+        const daily: string[] = [];
+        if (day) {
+          const beat = recordShapestormDaily(day, sum.score);
+          const streak = shapestormStreak(day);
+          daily.push(beat ? `Your best for ${day} so far.` : `Today's best stays at ${points(streak.today)}.`, `Daily streak: ${streak.streak} day${streak.streak === 1 ? "" : "s"}.`);
+        }
+        towerNotes = [
+          ...daily,
+          ...feats.earned.map((f) => `New feat: ${f.label}. ${f.hint}`),
+          ...feats.earned.flatMap((f) => PAINTS.filter((p) => p.feat === f.id).map((p) => `New paint job unlocked: ${p.name}. Pick it on the setup page.`)),
+          feats.next ? `Next feat: ${feats.next.feat.label} (${Math.round(feats.next.near * 100)}% there). ${feats.next.feat.hint}` : null,
+          `Feats: ${feats.done} of ${feats.of}.`,
+        ].filter((x): x is string => !!x);
+      }
+      setEnding({ score: sum.score, best: now, isBest, early, stage: view.stage, time: clock(sum.ticks, game.rate), scores: sum.scores, ...(towerNotes ? { notes: towerNotes } : {}) });
+      if (isBest && sum.score > 0) notes([523, 659, 784, 1046, 1318]);
+      // Every run played here (not watched, not a shared table's) goes to the parlor's leaderboard,
+      // checked there by playing it again; its place there is added to the end card.
+      const toLeaders = (name: string) =>
+        void sendToLeaders({ game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score, name, ...(early ? { left: true } : {}) }).then((got) => {
+          if (!live || !got) return;
+          if (got.id) setRace({ id: got.id, kept: got.kept });
+          if (!got.kept || got.place < 0 || got.place >= 10) return;
+          const line = got.place === 0 ? "🏆 Top of the parlor's leaderboard for these rules!" : `🏆 ${ordinal(got.place + 1)} on the parlor's leaderboard for these rules.`;
+          setEnding((e) => (e ? { ...e, notes: [...(e.notes ?? []), line] } : e));
+        });
+      const name = loadName().trim();
+      if (!watch && !table && !stream && sum.score > 0 && !OFF_THE_BOARD.has(id)) {
+        if (name) toLeaders(name);
+        // No name yet: the end card asks for one (where this parlor keeps a leaderboard), and the run waits for it.
+        else
+          void leadersHere().then((here) => {
+            if (!here || !live) return;
+            awaitingName.current = (given) => {
+              saveName(given);
+              awaitingName.current = null;
+              setAskName(false);
+              toLeaders(given);
+            };
+            setAskName(true);
+          });
+      }
+      if (house && !watch) {
+        setPosted({ state: "sending" });
+        const board = boardOf(id, rules, seats);
+        void sendRun(house.slug, { game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score, ...(early ? { left: true } : {}) }).then((got) => {
+          if (!live) return;
+          if (!got) return setPosted({ state: "failed" });
+          const top = got.runs.filter((r) => r.board === board);
+          setPosted({ state: "done", kept: got.kept, best: got.best, place: top.findIndex((r) => r.me) + 1, top: top.slice(0, 5) });
+        });
+      }
+    }
+
+    /**
+     * Left part-way (the Leave button, the page closed): the run counts as it stood, quietly, as a
+     * best here and on the leaderboard (where there's a name to put it under). Not a moment's run.
+     */
+    function countAsLeft(keepalive: boolean) {
+      if (over || counted || !countsHere) return;
+      const sum = game.summary(state);
+      if (sum.score <= 0 || rec.log.ticks < game.rate * 5) return;
+      counted = true;
+      saveArcadeBest(id, rules, seats, sum.score);
+      const name = loadName().trim();
+      if (name && !OFF_THE_BOARD.has(id)) void sendToLeaders({ game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score, name, left: true }, keepalive);
+      if (house) void sendRun(house.slug, { game: id, rules: normal, seats, seed: playing, log: rec.log, score: sum.score, left: true });
+    }
+    endHere.current = () => {
+      if (over || !countsHere) return;
+      over = true;
+      setPaused(false);
+      finish(game.view(state), true);
+    };
+    leaveNow.current = () => countAsLeft(false);
 
     function loop(now: number) {
       raf = requestAnimationFrame(loop);
@@ -847,9 +885,18 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(onResize) : null;
     if (el.parentElement) watcher?.observe(el.parentElement);
     wake();
-    return () => {
-      // Left part-way: kept as it stands, to carry on from the setup page.
+    const onPageHide = () => {
       keepNow();
+      countAsLeft(true);
+    };
+    addEventListener("pagehide", onPageHide);
+    return () => {
+      // Left part-way: kept as it stands, to carry on from the setup page (Tower of Ryan), and counted as it stood.
+      keepNow();
+      countAsLeft(false);
+      removeEventListener("pagehide", onPageHide);
+      endHere.current = null;
+      leaveNow.current = null;
       live = false;
       if (id === "skyfire") stormMusic(null);
       if (id === "shapestorm") stopShapestormMusic();
@@ -1002,6 +1049,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     controls: game.controls.map(says),
     ending: ending && {
       final: points(ending.score),
+      early: !!ending.early,
       best: replay ? `${rival ? `${rival.name}'s run` : "Your run"}, played again move for move. Your best: ${points(ending.best)}` : watch ? `The computer flew that one. Your best: ${points(ending.best)}` : shared ? "Everyone at the table, together." : ending.isBest ? "A new best on this device." : `Your best: ${points(ending.best)}`,
       rival: rival && !replay
         ? ending.score > rival.score
@@ -1066,7 +1114,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         }
       : {}),
     onCarryOn: () => setPaused(false),
-    onLeave,
+    ...(!watch && !replay && !shared && !ending ? { onEnd: () => endHere.current?.() } : {}),
+    onLeave: () => {
+      leaveNow.current?.();
+      onLeave();
+    },
     onAgain: () => setRun((n) => n + 1),
   };
 
