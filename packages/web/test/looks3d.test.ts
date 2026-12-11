@@ -17,7 +17,7 @@ describe("which games have a scene", () => {
     // Road to the Shootout is a game of its own, compiled to WebAssembly (drive/Shootout.tsx).
     // Air hockey has a table of its own too (arcade/AirHockeyTable.tsx), seen from straight above.
     // Shapestorm is drawn flat on purpose: a neon arena seen from above, by a screen of its own (arcade/shapes/paint.ts).
-    // Wizard Pinball too: a table seen from above, drawn from the engine's own layout (arcade/pinball/paint.ts).
+    // Iceberg Ahead! (pinball) has a 3-D table of its own (arcade/pinball/scene.ts), drawn by its own screen.
     for (const g of ARCADE_GAMES.filter((a) => a.id !== "pinkslips" && a.id !== "airhockey" && a.id !== "shapestorm" && a.id !== "pinball" && a.id !== "zubraquest" && a.id !== "counter")) expect(hasArcade3d(g.id), g.id).toBe(true);
   });
   it("every board of squares has one, and a card game never asks for one", () => {

@@ -1,19 +1,21 @@
-// Wizard Pinball's screen: the table drawn from the engine's own layout (PINBALL_TABLE), a wizard's
-// night sky for a playfield, and what moves or lights over it: the ball (a steel ball with its
-// shine), the flippers, the lit lanes and targets, the bumpers flashing when they fire, the
-// cauldron bubbling, the plunger pulled back, and the words for what just happened.
+// Iceberg Ahead!'s screen. The table is drawn in three dimensions (scene.ts, three.js, loaded on
+// demand) on a canvas of its own under this one, and this one draws what's written over it: the
+// score display across the top, the words for what just happened where it happened, the banner.
+// Until the 3-D table has loaded, or where a device can't draw one (no WebGL), this canvas draws
+// the table flat, from the engine's own layout (PINBALL_TABLE), as seen from above.
 //
-// What doesn't move (the playfield's art, the walls and guides) is drawn once a size to a canvas of
-// its own and laid down each frame, so a frame costs little more than the ball and the lights.
+// What doesn't move on the flat table (the art, the walls and guides) is drawn once a size to a
+// canvas of its own and laid down each frame.
 import { PINBALL_FIELD, PINBALL_TABLE, type ArcadeEvent, type ArcadeThing, type ArcadeView } from "@journey-to-code/games";
 import type { ArcadeScreen } from "../screen";
 import { pinballBuzz, pinballSound } from "./sound";
+import type { PinballWorld } from "./scene";
 
 const FW = PINBALL_FIELD.width;
 const FH = PINBALL_FIELD.height;
 const FONT = "'Trebuchet MS', 'Segoe UI', system-ui, sans-serif";
 const SEATS = ["#4aa8ff", "#ff5a6e", "#3ce07a", "#ffc94a"];
-const LETTERS = "WIZARD";
+const LETTERS = "ICEBERG";
 
 interface Spark {
   x: number;
@@ -32,8 +34,39 @@ interface Word {
   big?: boolean;
 }
 
-export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: string) => string): ArcadeScreen {
+/** The 3-D table on the page now, to let go of when the next game's screen is made. */
+let live: PinballWorld | null = null;
+
+export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: string) => string, options: { solid?: boolean } = {}): ArcadeScreen {
   const ctx = canvas.getContext("2d")!;
+  // The 3-D table: its canvas goes under this one, in the same place, once three.js has loaded.
+  let world: PinballWorld | null = null;
+  let glCanvas: HTMLCanvasElement | null = null;
+  let cssW = 0;
+  let cssH = 0;
+  if (options.solid !== false && typeof document !== "undefined" && canvas.parentElement) {
+    void import("./scene")
+      .then(({ createPinballWorld }) => {
+        if (!canvas.isConnected) return;
+        // A new game here: the last one's 3-D table goes, and its WebGL with it.
+        live?.dispose();
+        for (const old of canvas.parentElement!.querySelectorAll(".arcade-pinball-gl")) old.remove();
+        const gl = document.createElement("canvas");
+        gl.className = "arcade-pinball-gl";
+        gl.setAttribute("aria-hidden", "true");
+        canvas.parentElement!.insertBefore(gl, canvas);
+        try {
+          world = createPinballWorld(gl);
+          live = world;
+          glCanvas = gl;
+          screen.resize();
+        } catch {
+          // No WebGL here: the flat table it is.
+          gl.remove();
+        }
+      })
+      .catch(() => {});
+  }
   let dpr = 1;
   let scale = 1;
   let table: HTMLCanvasElement | null = null;
@@ -102,15 +135,15 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
       }
       g.globalAlpha = 1;
     };
-    runeRing(PINBALL_TABLE.cauldron.x, PINBALL_TABLE.cauldron.y, 620, "#b388ff");
+    runeRing(PINBALL_TABLE.breach.x, PINBALL_TABLE.breach.y, 620, "#4fc3ff");
     runeRing(2750, 2850, 1150, "#ff6fd8");
     // The inlane arrows and the words of the table.
     g.fillStyle = "rgba(255, 220, 120, 0.25)";
     g.font = `700 ${Math.round(150 * scale)}px ${FONT}`;
     g.textAlign = "center";
-    g.fillText("WIZARD", X(2750), Y(7300));
+    g.fillText("ICEBERG AHEAD!", X(2750), Y(7300));
     g.font = `700 ${Math.round(90 * scale)}px ${FONT}`;
-    g.fillText("SPELL IT · LIGHT THE CAULDRON", X(2750), Y(7450));
+    g.fillText("SPELL ICEBERG · HIT THE BREACH", X(2750), Y(7450));
     // The walls: rails of light. Rubber is thicker and pale; slingshots glow orange.
     for (const w of PINBALL_TABLE.walls) {
       const colour = w.kick ? "#ff8a3d" : w.oneWay ? "#7fd8ff" : w.rubber ? "#f2e8ff" : "#c9b8ff";
@@ -174,12 +207,14 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
         if (loud) pinballSound.thud(e.amount ?? 30, pan(e.x));
         break;
       case "bumper":
+        world?.flash("bumper", e.x, e.y);
         flashes.set(`b${e.x},${e.y}`, 10);
         burst(e.x, e.y, 10, "#ff6fd8", 70);
         if (loud) pinballSound.bumper(pan(e.x));
         pinballBuzz.bumper();
         break;
       case "sling":
+        world?.flash("sling", e.x, e.y);
         flashes.set(`s${e.text}`, 8);
         burst(e.x, e.y, 8, "#ff8a3d", 60);
         if (loud) pinballSound.sling(pan(e.x));
@@ -210,9 +245,37 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
         words.push({ x: e.x - 600, y: e.y, text: says(e.text ?? "Orbit"), life: 50, colour: "#7fd8ff" });
         if (loud) pinballSound.orbit(e.level ?? 1);
         break;
-      case "cauldron":
-        burst(e.x, e.y, 30, "#b388ff", 70);
+      case "breach":
+        burst(e.x, e.y, 30, "#4fc3ff", 70);
         if (loud) pinballSound.cauldron();
+        break;
+      case "spin":
+        world?.spin(e.amount ?? 1);
+        if (loud) pinballSound.spin(e.amount ?? 1);
+        break;
+      case "ramp-up":
+        if (loud) pinballSound.rampUp();
+        break;
+      case "ramp":
+        words.push({ x: e.x, y: e.y + 600, text: says(e.text ?? "Ramp"), life: 60, colour: "#ffc94a", big: (e.level ?? 1) > 1 });
+        burst(e.x, e.y, 30, "#ffc94a", 100);
+        if (loud) pinballSound.ramp(e.level ?? 1);
+        break;
+      case "super":
+        flash = 0.45;
+        shake = 16;
+        burst(e.x, e.y, 160, "#ffd84a", 220);
+        words.push({ x: e.x, y: e.y - 600, text: `+${(e.amount ?? 0).toLocaleString()}`, life: 80, colour: "#ffd84a", big: true });
+        if (loud) pinballSound.jackpot();
+        pinballBuzz.jackpot();
+        break;
+      case "sunk":
+        flash = 0.5;
+        shake = 20;
+        burst(e.x, e.y, 180, "#4fc3ff", 240);
+        words.push({ x: e.x, y: e.y - 400, text: says(e.text ?? "She's going down!"), life: 100, colour: "#4fc3ff", big: true });
+        if (loud) pinballSound.sunk();
+        pinballBuzz.multiball();
         break;
       case "kick":
         if (loud) pinballSound.kick();
@@ -307,10 +370,10 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
         ctx.textBaseline = "alphabetic";
         break;
       }
-      case "cauldron": {
-        const lit = t.mark === "lit" || t.mark === "jackpot";
+      case "breach": {
+        const lit = t.mark === "lit" || t.mark === "super";
         const pulse = 0.6 + 0.4 * Math.sin(frame / 6);
-        glowCircle(t.x, t.y, t.r * 2.4, t.mark === "jackpot" ? "#ffd84a" : "#b388ff", lit ? 0.75 * pulse : 0.25);
+        glowCircle(t.x, t.y, t.r * 2.4, t.mark === "super" ? "#ffd84a" : "#4fc3ff", lit ? 0.75 * pulse : 0.25);
         ctx.fillStyle = "#07040f";
         ctx.beginPath();
         ctx.ellipse(X(t.x), Y(t.y), t.r * scale, t.r * 0.8 * scale, 0, 0, Math.PI * 2);
@@ -334,7 +397,7 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
           ctx.fillStyle = "#ffffff";
           ctx.font = `800 ${Math.round(110 * scale)}px ${FONT}`;
           ctx.textAlign = "center";
-          ctx.fillText(t.mark === "jackpot" ? "JACKPOT" : "MULTIBALL", X(t.x), Y(t.y + t.r + 160));
+          ctx.fillText(t.mark === "super" ? "SUPER JACKPOT" : "MULTIBALL", X(t.x), Y(t.y + t.r + 160));
         }
         break;
       }
@@ -404,13 +467,86 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
     }
   }
 
-  return {
+  /** Over the 3-D table: the score display along the top, like a machine's dot-matrix one, the words and the banner. */
+  function drawOver(view: ArcadeView, frame: number) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const W = canvas.width;
+    const at = (x: number, y: number, lift = 0): [number, number] => {
+      const [px, py] = world!.project(x, y, lift);
+      return [px * dpr, py * dpr];
+    };
+    // Sparks and words, where they happened on the table.
+    for (const s of sparks) {
+      const [px, py] = at(s.x, s.y, 60);
+      ctx.globalAlpha = Math.min(1, s.life / 14);
+      ctx.fillStyle = s.colour;
+      ctx.fillRect(px - dpr, py - dpr, 3 * dpr, 3 * dpr);
+    }
+    ctx.textAlign = "center";
+    for (const w of words) {
+      const [px, py] = at(w.x, w.y, 300);
+      ctx.globalAlpha = Math.min(1, w.life / 15);
+      ctx.font = `900 ${Math.round((w.big ? 30 : 20) * dpr)}px ${FONT}`;
+      ctx.lineWidth = 4 * dpr;
+      ctx.strokeStyle = "rgba(0,0,0,0.7)";
+      ctx.strokeText(w.text, px, py);
+      ctx.fillStyle = w.colour;
+      ctx.fillText(w.text, px, py);
+    }
+    ctx.globalAlpha = 1;
+    // The display: amber on black, its dots showing, the score big; the banner takes its place when there is one.
+    const me = view.pilots.find((p) => p.playing) ?? view.pilots[0];
+    const h = Math.round(Math.min(96, Math.max(64, canvas.height / dpr / 9)) * dpr);
+    ctx.fillStyle = "#050302";
+    ctx.fillRect(0, 0, W, h);
+    ctx.strokeStyle = "#3a2410";
+    ctx.lineWidth = 2 * dpr;
+    ctx.strokeRect(dpr, dpr, W - 2 * dpr, h - 2 * dpr);
+    const amber = "#ff9a1f";
+    ctx.shadowColor = amber;
+    ctx.shadowBlur = 10 * dpr;
+    ctx.fillStyle = amber;
+    if (view.banner) {
+      const blink = view.banner === "TILT" ? Math.floor(frame / 8) % 2 === 0 : true;
+      if (blink) {
+        ctx.font = `900 ${Math.round(h * 0.38)}px ${FONT}`;
+        ctx.fillText(says(view.banner), W / 2, h * 0.62, W - 20 * dpr);
+      }
+    } else if (me) {
+      ctx.font = `900 ${Math.round(h * 0.46)}px ${FONT}`;
+      ctx.fillText(me.score.toLocaleString(), W / 2, h * 0.55, W - 20 * dpr);
+      ctx.font = `700 ${Math.round(h * 0.2)}px ${FONT}`;
+      const bonusX = me.stats.find((s) => s.key === "bonusx")?.value ?? 1;
+      const water = me.stats.find((s) => s.key === "water")?.value ?? 0;
+      const others = view.pilots.filter((p) => p !== me).map((p) => `${says(`{${p.seat}}`)} ${p.score.toLocaleString()}`);
+      ctx.fillText([says(view.stage), bonusX > 1 ? `×${bonusX}` : "", `water ${water}%`, ...others].filter(Boolean).join("  ·  "), W / 2, h * 0.86, W - 20 * dpr);
+    }
+    ctx.shadowBlur = 0;
+    // The dots of the display, over it all.
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    const dot = Math.max(2, Math.round(2 * dpr));
+    for (let y = 0; y < h; y += dot * 2) ctx.fillRect(0, y, W, dot);
+    if (flash > 0) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${flash})`;
+      ctx.fillRect(0, 0, W, canvas.height);
+    }
+  }
+
+  const screen: ArcadeScreen = {
     resize() {
       const box = canvas.parentElement?.getBoundingClientRect();
       if (!box || !box.width || !box.height) return;
-      const w = Math.min(box.width, (box.height * FW) / FH);
-      const h = (w * FH) / FW;
+      // In 3-D the table fills the stage (no wider than three to four); flat, it keeps the field's shape.
+      const w = world ? Math.min(box.width, box.height * 0.8) : Math.min(box.width, (box.height * FW) / FH);
+      const h = world ? box.height : (w * FH) / FW;
+      cssW = w;
+      cssH = h;
       dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (world && glCanvas) {
+        glCanvas.style.width = `${w}px`;
+        glCanvas.style.height = `${h}px`;
+        world.resize(w, h, dpr);
+      }
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
       canvas.width = Math.max(1, Math.round(w * dpr));
@@ -445,6 +581,10 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
       if (flash > 0) flash = Math.max(0, flash - 0.03);
     },
     draw(view, frame) {
+      if (world) {
+        world.render(view, frame);
+        return drawOver(view, frame);
+      }
       if (!table) drawTable();
       const up = SEATS[(view.pilots.find((p) => p.playing)?.seat ?? 0) % SEATS.length]!;
       ctx.save();
@@ -555,4 +695,7 @@ export function createPinballScreen(canvas: HTMLCanvasElement, says: (text: stri
       flash = 0;
     },
   };
+  void cssW;
+  void cssH;
+  return screen;
 }

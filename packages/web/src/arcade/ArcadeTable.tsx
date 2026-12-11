@@ -249,7 +249,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   pausedRef.current = paused;
   // Shapestorm aims at the mouse from your ship: where the field is on the page, and where the ship is on it.
   const shipAt = useRef<[number, number] | null>(null);
-  // Wizard Pinball: whether a ball is waiting on the plunger (a finger then pulls it back, not a flipper).
+  // Iceberg Ahead! (pinball): whether a ball is waiting on the plunger (a finger then pulls it back, not a flipper).
   const ballReady = useRef(false);
   // ...and the shapes on it, for aim assist on a thumb or a controller.
   const targetsAt = useRef<{ x: number; y: number }[]>([]);
@@ -422,7 +422,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     awaitingName.current = null;
     setChallenged(undefined);
     // Words that name a seat ({0}, as Tower of Ryan's raids and the traitor's reveal do) are written with names.
-    // Wizard Pinball: the others at the table are friends on this device taking turns, or computer players.
+    // Pinball: the others at the table are friends on this device taking turns, or computer players.
     const pinballFriends = id === "pinball" && seats > 1 && !table && !stream && !watch && !replay && loadPinballFriends();
     const seatNames = (table ?? stream)?.names ?? Array.from({ length: seats }, (_, i) => (pinballFriends ? `Player ${i + 1}` : i === 0 ? "You" : `Computer ${i}`));
     // Shapestorm: your paint job (a feat's reward), on your screen only.
@@ -490,7 +490,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         inputs = [...replayHeld];
       } else {
         inputs = [watch ? game.bot(state, 0, ACE) : withShip(controls.read())];
-        // Wizard Pinball with friends on this device: they take turns at the same controls.
+        // Pinball with friends on this device: they take turns at the same controls.
         if (id === "pinball" && !watch && pinballFriends) for (let seat = 1; seat < seats; seat++) inputs.push(inputs[0]);
         // Shapestorm on the sofa: each controller picked up after the first flies the next ship; the rest are computer pilots.
         for (let seat = 1; seat < seats; seat++) inputs.push((id === "shapestorm" && !watch ? shapestormPad(seat) : null) ?? game.bot(state, seat, WINGMAN));
@@ -748,7 +748,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     const pause = () => !over && !shared && setPaused(true);
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
-      // Wizard Pinball tells the two Shift keys apart: a flipper each.
+      // Pinball tells the two Shift keys apart: a flipper each.
       const key = id === "pinball" && e.key === "Shift" ? e.code.toLowerCase() : e.key.toLowerCase();
       const down = e.type === "keydown";
       if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(key)) e.preventDefault();

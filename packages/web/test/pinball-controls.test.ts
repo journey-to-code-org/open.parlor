@@ -1,10 +1,10 @@
-// Wizard Pinball's controls: keys, the two halves of a touch screen, and the plunger.
+// Iceberg Ahead!'s controls: keys, the two halves of a touch screen, and the plunger.
 import { describe, expect, it } from "vitest";
 import { pinballControls } from "../src/arcade/controls";
 
 const box = { left: 0, top: 0, width: 400, height: 700, right: 400, bottom: 700, x: 0, y: 0, toJSON() {} } as DOMRect;
 
-describe("Wizard Pinball's controls", () => {
+describe("Iceberg Ahead!'s controls", () => {
   it("flips with the keys, the two Shift keys apart", () => {
     const c = pinballControls({ bounds: () => box, ready: () => false });
     c.key("z", true);

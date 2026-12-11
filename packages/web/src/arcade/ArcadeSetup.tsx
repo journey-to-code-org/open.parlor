@@ -55,7 +55,7 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
   const [aimAssist, setAimAssist] = useState(loadAimAssist);
   // Shapestorm: your ship; the computer players fly the others, so a crew shows them off.
   const [ship, setShip] = useState<ShapestormShip>(loadShapestormShip);
-  // Wizard Pinball: the others at the table are friends here taking turns, or computer players.
+  // Pinball: the others at the table are friends here taking turns, or computer players.
   const [friends, setFriends] = useState(loadPinballFriends);
   const [paint, setPaint] = useState(() => loadPaint().id);
   const [showRules, setShowRules] = useState(false);

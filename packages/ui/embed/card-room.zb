@@ -439,9 +439,9 @@
       "solo": true
     },
     "pinball": {
-      "name": "Wizard Pinball",
-      "emoji": "🪄",
-      "blurb": "A wizard's pinball table. Keep the ball up with the flippers, spell WIZARD on the drop targets, light the cauldron and sink a ball in it for multiball. Up to four take turns, a ball each.",
+      "name": "Iceberg Ahead!",
+      "emoji": "🧊",
+      "blurb": "You're the iceberg, and the unsinkable ship is going down. Ride the ramps, spell ICEBERG, hit the breach in her hull for multiball, and fill her up with water. Up to four take turns, a ball each.",
       "solo": true
     },
     "bulwark": {

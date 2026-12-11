@@ -1,7 +1,7 @@
-// Wizard Pinball's sounds and buzzes: made on the spot with the Web Audio API through Shapestorm's
+// Iceberg Ahead!'s sounds and buzzes: made on the spot with the Web Audio API through Shapestorm's
 // pieces (one compressor, under the table's sound switch; buzzes under the vibration setting). A
 // real machine's: the clack of a flipper, the pop of a bumper, the ding of a lane, chimes for the
-// big moments, and a spooky little wizard's tune when the multiball starts.
+// big moments, a ship's horn off the ramps, and a spooky little tune when the multiball starts.
 import { soundKit } from "../shapes/sound";
 
 const { out, tone, hiss, room, buzz, runNote } = soundKit;
@@ -86,7 +86,7 @@ export const pinballSound = {
     if (!o) return;
     tone(o, "square", 90, 60, 0.08, 0.12, 0, { type: "lowpass", freq: 700 });
   },
-  /** Multiball: the wizard's tune, an eerie run with a low drone. */
+  /** Multiball (Sink the Titanic!): an eerie run over a low drone, like a ship's band playing on. */
   multiball() {
     const o = out();
     if (!o) return;
@@ -113,6 +113,36 @@ export const pinballSound = {
     if (!o) return;
     tone(o, "sawtooth", 90 + power, 60, 0.18, 0.1, 0, { type: "lowpass", freq: 1200 });
     hiss(o, 0.15, 0.08, 2000, 400, "lowpass");
+  },
+  /** The spinner going round: a fast run of ticks, as many as it turns (up to a point). */
+  spin(turns: number) {
+    const o = out();
+    if (!o) return;
+    for (let i = 0; i < Math.min(16, turns); i++) tone(o, "square", 2200, 2200, 0.015, 0.03, i * (0.03 + i * 0.004), { type: "bandpass", freq: 2400 });
+  },
+  /** A ball going up a ramp: a rising rumble. */
+  rampUp() {
+    const o = out();
+    if (!o) return;
+    hiss(o, 0.9, 0.08, 300, 1600, "bandpass");
+    tone(o, "sine", 110, 330, 0.9, 0.05);
+  },
+  /** Off the end of a ramp: a ship's horn, deeper for a combo. */
+  ramp(combo: number) {
+    const o = out();
+    if (!o) return;
+    const base = combo > 1 ? 98 : 131;
+    tone(o, "sawtooth", base, base, 0.7, 0.09, 0, { type: "lowpass", freq: 700 });
+    tone(o, "sawtooth", base * 1.5, base * 1.5, 0.7, 0.05, 0, { type: "lowpass", freq: 900 });
+  },
+  /** The ship going down: a groan of steel, a long horn, a splash. */
+  sunk() {
+    const o = out();
+    if (!o) return;
+    tone(o, "sawtooth", 82, 41, 2.2, 0.12, 0, { type: "lowpass", freq: 500 });
+    tone(o, "sawtooth", 123, 123, 1.6, 0.06, 0.2, { type: "lowpass", freq: 800 });
+    hiss(o, 2.0, 0.2, 2500, 150, "lowpass", 0.6);
+    [12, 9, 7, 4, 0].forEach((step, i) => tone(o, "triangle", runNote(step), runNote(step), 0.3, 0.06, 1.2 + i * 0.18));
   },
   /** A ball drained: a low, falling moan. */
   lost() {

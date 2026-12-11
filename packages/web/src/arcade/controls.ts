@@ -385,7 +385,7 @@ export function chipStackControls(): ArcadeControls<ChipStackInput> {
 }
 
 /**
- * Wizard Pinball: Z or the left arrow (or the left Shift) is the left flipper, / or the right arrow
+ * Iceberg Ahead! (pinball): Z or the left arrow (or the left Shift) is the left flipper, / or the right arrow
  * (or the right Shift) the right; Space or the down arrow, held, pulls the plunger back; X and .
  * nudge left and right. On a touch screen a finger on the left half is the left flipper and one on
  * the right half the right (both at once to launch, or any finger while a ball's on the plunger),

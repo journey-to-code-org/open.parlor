@@ -183,7 +183,7 @@ SCREENS.chipstack = { ship: [0, 0], foes: [], bullets: [[20, 80], [34, 86], [70,
 SCREENS.delbies = { ship: [0, 0], foes: [], bullets: [], shop: true };
 SCREENS.pinkslips = { ship: [0, 0], foes: [], bullets: [], strip: true };
 SCREENS.airhockey = { ship: [0, 0], foes: [], bullets: [], rink: true };
-// Wizard Pinball: a ball on its way up between three bumpers, the flippers below.
+// Iceberg Ahead!: a ball on its way up between three bumpers, the flippers below.
 SCREENS.pinball = { ship: [50, 70], foes: [[34, 26], [66, 26], [50, 40]], bullets: [[44, 58]] };
 SCREENS.zubraquest = { ship: [0, 0], foes: [], bullets: [], quest: true };
 // The counter is in Delbie's shop, so it has the shop's picture.

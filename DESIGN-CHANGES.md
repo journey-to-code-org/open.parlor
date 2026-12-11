@@ -700,3 +700,14 @@ Asked for: "a pinball wizard game". An original wizard-themed table from games 0
 - **Friends take turns here**: with more than one player the others are computer players, or (a switch on the setup page) friends on this device taking turns at the same controls, a ball each, as at a real machine.
 - **Sounds** made on the spot through Shapestorm's pieces: a solenoid's clack for a flipper, a pop and a ring for a bumper, a ding a lane, a note up the scale for each WIZARD letter, a fanfare for WIZARD spelt, a bubbling gulp for the cauldron, an eerie little tune for multiball, bells for a jackpot, a buzzer for the tilt. Buzzes on the phone for a hard hit, the tilt, multiball and a jackpot.
 - Listed with the other arcade games: the home page's little screen for it, the games the `<card-room>` widget can deal (regenerated), watchable (watch the computer play), and drawn flat on purpose (no 3-D scene).
+
+## Iceberg Ahead! in 3-D
+
+Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps and more shots, and the Titanic (games 0.1.62 has the table).
+
+- **Drawn in three dimensions** (`arcade/pinball/scene.ts`, three.js, loaded only when the game is opened): the table seen from the player's end, as real pinball video games do. Night sea for a playfield, the Titanic steaming across the middle with her four funnels and lit portholes, the iceberg off her bow, a big gold ICEBERG AHEAD! over the flippers. Wooden cabinet sides and a chrome lockdown bar, chrome guides, white rubber, orange plastic slingshots, ice floes for pop bumpers (translucent, flaring when they fire), gold ICEBERG drop targets that sink into the playfield, lamp inserts (S-O-S, the ramps' arrows, a ring round the breach, the water level, the bonus multiplier) that light, a spinner that turns, a mirror-steel ball with a soft shadow.
+- **The ramps** are narrow plastic channels on chrome wireforms, ice blue on the left and red on the right, coming back round the outside over the orbit lanes. Decided after the first look: as fat clear tubes they hid half the table, and coming down the middle they covered the targets.
+- **The camera** is steeper on a tall screen (a phone held upright) and lower on a wide one, then as close as it can be with all of the table in view under the score display. A narrow fixed view either cut the table's sides off on a phone or left it small.
+- **The score display** across the top is amber dot-matrix, as a real machine's is: the score, the ball, the bonus multiplier and the water; the banner ("SINK THE TITANIC!") takes its place. The words for what just happened are drawn where it happened on the 3-D table.
+- **Without WebGL**, or until three.js has loaded, the table is drawn flat as before (now as Iceberg Ahead!).
+- Sounds for the new shots: the spinner's run of ticks, a rumble up a ramp, a ship's horn off the end (deeper for a combo), and for the ship going down, a groan of steel, a long horn and a splash.

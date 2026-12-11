@@ -1,4 +1,4 @@
-// Wizard Pinball's other players: friends on this device taking turns at the same controls, or
+// Iceberg Ahead!'s other players: friends on this device taking turns at the same controls, or
 // computer players. Kept on this device.
 const KEY = "cardroom:pinball:friends";
 
