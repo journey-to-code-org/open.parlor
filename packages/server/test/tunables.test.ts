@@ -143,7 +143,7 @@ describe("the host's side", () => {
     await admin("/tunables/sudoku", { values: { clues: [40, 38, 36, 33, 31, 29, 27] } });
     const { status, body } = await admin("/tunables");
     expect(status).toBe(200);
-    expect(body.games.map((g: { id: string }) => g.id)).toEqual(["back-room", "sudoku", "bulwark", "skyfire"]);
+    expect(body.games.map((g: { id: string }) => g.id)).toEqual(["back-room", "sudoku", "bulwark", "skyfire", "pinball"]);
     expect(body.games[1].saved).toMatchObject({ version: 1, values: { clues: [40, 38, 36, 33, 31, 29, 27] } });
     // The shape reaches the admin app as plain JSON: a name pattern is its source.
     expect(body.games[0].shape.fields.cards.key).toBe("^[a-z][a-z0-9-]{0,23}$");
