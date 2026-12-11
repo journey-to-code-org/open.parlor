@@ -1,7 +1,7 @@
 // Keys and fingers turned into a pilot's controls for a tick. Each arcade game has its own idea
 // of an input, so each has its own controls here; the arcade table asks for the ones that go with
 // its game.
-import { SHAPESTORM_FIELD, SHAPESTORM_NO_AIM, SHAPESTORM_SPEED, SKYFIRE_SPEED, type ArcadeGameId, type BulwarkInput, type ChipStackInput, type ShapestormInput, type SkyfireInput, type TowerKind } from "@journey-to-code/games";
+import { SHAPESTORM_FIELD, SHAPESTORM_NO_AIM, SHAPESTORM_SPEED, SKYFIRE_SPEED, type ArcadeGameId, type BulwarkInput, type ChipStackInput, type PinballInput, type ShapestormInput, type SkyfireInput, type TowerKind } from "@journey-to-code/games";
 
 export interface ArcadeControls<I> {
   /** What the controls are doing now. Called once a tick: it uses up what a finger has moved since the last. */
@@ -384,7 +384,89 @@ export function chipStackControls(): ArcadeControls<ChipStackInput> {
   };
 }
 
-export function controlsFor(game: ArcadeGameId, options: { autofire: () => boolean; bounds?: () => DOMRect | null; ship?: () => [number, number] | null; targets?: () => readonly { x: number; y: number }[]; assist?: () => boolean }): ArcadeControls<unknown> {
+/**
+ * Wizard Pinball: Z or the left arrow (or the left Shift) is the left flipper, / or the right arrow
+ * (or the right Shift) the right; Space or the down arrow, held, pulls the plunger back; X and .
+ * nudge left and right. On a touch screen a finger on the left half is the left flipper and one on
+ * the right half the right (both at once to launch, or any finger while a ball's on the plunger),
+ * and a quick flick upward nudges that way. A controller: the shoulder buttons or triggers flip, A
+ * launches, the left stick pushed hard left or right nudges.
+ */
+export function pinballControls(options: { bounds: () => DOMRect | null; ready: () => boolean }): ArcadeControls<PinballInput> {
+  const keys = new Set<string>();
+  const fingers = new Map<number, { half: "left" | "right"; y: number; flicked: boolean }>();
+  let nudge = 0;
+  let nudgeTicks = 0;
+  const halfOf = (x: number): "left" | "right" => {
+    const box = options.bounds();
+    return box && x < box.left + box.width / 2 ? "left" : "right";
+  };
+  const pad = () => {
+    if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return null;
+    return [...navigator.getGamepads()].find((p) => p && p.connected) ?? null;
+  };
+  return {
+    specialLabel: "Nudge",
+    read() {
+      const p = pad();
+      const pressed = (i: number) => !!p?.buttons[i]?.pressed;
+      const touch = [...fingers.values()];
+      // While a ball waits on the plunger, a finger anywhere is the plunger, not a flipper.
+      const waiting = options.ready();
+      const touchLeft = !waiting && touch.some((f) => f.half === "left");
+      const touchRight = !waiting && touch.some((f) => f.half === "right");
+      const left = keys.has("z") || keys.has("arrowleft") || keys.has("shiftleft") || pressed(4) || pressed(6) || touchLeft;
+      const right = keys.has("/") || keys.has("arrowright") || keys.has("shiftright") || pressed(5) || pressed(7) || touchRight;
+      // Held pulls the plunger back; let go to launch.
+      const launch = keys.has(" ") || keys.has("arrowdown") || keys.has("enter") || pressed(0) || (waiting && touch.length > 0);
+      const stick = p?.axes[0] ?? 0;
+      if (stick < -0.85 && nudgeTicks === 0) nudge = -1;
+      if (stick > 0.85 && nudgeTicks === 0) nudge = 1;
+      // A nudge is a moment: held for a few ticks, then let go, so the next one counts.
+      let out = 0;
+      if (nudge !== 0) {
+        out = nudge;
+        if (++nudgeTicks > 4) {
+          nudge = 0;
+          nudgeTicks = -8;
+        }
+      } else if (nudgeTicks < 0) nudgeTicks++;
+      else nudgeTicks = 0;
+      return { left, right, launch, nudge: out };
+    },
+    key(key, down) {
+      if (down) {
+        keys.add(key);
+        if ((key === "x" || key === ".") && nudge === 0 && nudgeTicks === 0) nudge = key === "x" ? -1 : 1;
+      } else keys.delete(key);
+    },
+    pointerDown(id, x, y) {
+      fingers.set(id, { half: halfOf(x), y, flicked: false });
+    },
+    pointerMove(id, _x, y) {
+      const f = fingers.get(id);
+      // A quick flick upward: a nudge, that way.
+      if (f && !f.flicked && f.y - y > 60 && nudge === 0 && nudgeTicks === 0) {
+        f.flicked = true;
+        nudge = f.half === "left" ? -1 : 1;
+      }
+    },
+    pointerUp(id) {
+      fingers.delete(id);
+    },
+    special() {
+      if (nudge === 0 && nudgeTicks === 0) nudge = 1;
+    },
+    clear() {
+      keys.clear();
+      fingers.clear();
+      nudge = 0;
+      nudgeTicks = 0;
+    },
+  };
+}
+
+export function controlsFor(game: ArcadeGameId, options: { autofire: () => boolean; bounds?: () => DOMRect | null; ship?: () => [number, number] | null; targets?: () => readonly { x: number; y: number }[]; assist?: () => boolean; ready?: () => boolean }): ArcadeControls<unknown> {
   switch (game) {
     case "skyfire":
       return skyfireControls(options);
@@ -394,6 +476,8 @@ export function controlsFor(game: ArcadeGameId, options: { autofire: () => boole
       return bulwarkControls();
     case "chipstack":
       return chipStackControls();
+    case "pinball":
+      return pinballControls({ bounds: options.bounds ?? (() => null), ready: options.ready ?? (() => false) });
     case "airhockey":
       // It has a table of its own (AirHockeyTable.tsx), where a finger is the mallet.
       throw new Error("Air Hockey is played at its own table");
