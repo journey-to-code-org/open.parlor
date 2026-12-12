@@ -469,7 +469,9 @@ export function SportTable({ view, names, act, onLeave, banner, chat, together, 
     const kind = /strike/i.test(said) ? "strike" : /spare/i.test(said) ? "spare" : /split/i.test(said) ? "split" : /gutter/i.test(said) ? "gutter" : null;
     if (!kind) return;
     const split = /the ([\d-]+) split/i.exec(said)?.[1];
-    setCallout({ kind, n, text: kind === "strike" ? "STRIKE!" : kind === "spare" ? "SPARE!" : kind === "split" ? `${split ?? ""} split`.trim() : "Gutter ball" });
+    // A run of strikes, or a split picked up, says so in the callout (the game's moment has the words).
+    const big = v.moment && v.moment.text !== "Strike!" && v.moment.text !== "Spare!" && v.moment.text !== "Gutter ball" && (kind === "strike" || kind === "spare") ? v.moment.text.toUpperCase() : null;
+    setCallout({ kind, n, text: big ?? (kind === "strike" ? "STRIKE!" : kind === "spare" ? "SPARE!" : kind === "split" ? `${split ?? ""} split`.trim() : "Gutter ball") });
     // Long enough to enjoy it (and reach Replay) before anyone else's ball rolls.
     holdUntil.current = performance.now() + (kind === "gutter" ? 900 : reducedMotion() ? 1200 : 2600);
     if (kind === "strike") play("strike");
@@ -986,8 +988,8 @@ export function SportTable({ view, names, act, onLeave, banner, chat, together, 
           <Bubble key={`${s}-${m.at}`} message={m} seat={s} />
         ))}
       </div>
-      {/* Once the ball has stopped (`shown` waits for it). Bowling's strike, spare and gutter ball have their own callout. */}
-      <MomentShow moment={rolling ? null : shown.moment} names={names} me={me} skip={(m) => shown.game === "bowling" && ["Strike!", "Spare!", "Gutter ball"].includes(m.text)} />
+      {/* Once the ball has stopped (`shown` waits for it). Bowling's moments are its callout under the ball, which says them. */}
+      <MomentShow moment={rolling ? null : shown.moment} names={names} me={me} skip={() => shown.game === "bowling"} />
 
       {cardOpen && shown.card && (
         <>
