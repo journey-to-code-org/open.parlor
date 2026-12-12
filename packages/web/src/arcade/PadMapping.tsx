@@ -1,13 +1,12 @@
 // A game's controller mapping, on its setup screen: each move with the button (or stick) that makes
 // it, and a way to change it by pressing the one you want.
 import { useEffect, useRef, useState } from "react";
-import type { ArcadeGameId } from "@journey-to-code/games";
-import { bindPad, connectedPads, loadPadMap, PAD_ACTIONS, padControlName, padMapIsUsual, padName, padSnapshot, pressedSince, savePadMap, type PadMap } from "./pad";
+import { bindPad, connectedPads, loadPadMap, PAD_ACTIONS, padControlName, padMapIsUsual, padName, padSnapshot, pressedSince, savePadMap, type PadGame, type PadMap } from "./pad";
 
 /** How long to wait for a button before giving up on changing one. */
 const WAIT_MS = 8000;
 
-export function PadMapping({ game, open: shown = false }: { game: ArcadeGameId; open?: boolean }) {
+export function PadMapping({ game, open: shown = false }: { game: PadGame; open?: boolean }) {
   const actions = PAD_ACTIONS[game];
   const [map, setMap] = useState<PadMap>(() => loadPadMap(game));
   const [pads, setPads] = useState<string[]>(() => connectedPads().map(padName));

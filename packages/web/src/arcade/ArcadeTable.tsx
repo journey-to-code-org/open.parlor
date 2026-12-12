@@ -16,7 +16,7 @@ import { boardOf, OFF_THE_BOARD, sendRun, sendToLeaders, type HouseRun } from ".
 import { leadersHere, raceUrl, sendOn } from "../leaders";
 import { wants3d } from "../display";
 import { controlsFor, freshPadMap, shapestormPad, type ShapestormPads } from "./controls";
-import { padPoller } from "./pad";
+import { claimPad, padPoller } from "./pad";
 import { padFocus } from "./padFocus";
 import { createPredictor, type Frame } from "./predict";
 import { mountArcadeSheets, type SheetsProps } from "../solid/arcade/Sheets";
@@ -819,6 +819,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     // A controller: its buttons are keys, as its mapping on the setup screen says. Start pauses, or
     // once the game is over starts the next.
     freshPadMap();
+    const release = claimPad();
     const pad = padPoller(id, (key, down, repeat) => press(key === "pause" ? (over && !shared ? "enter" : "p") : key, down, repeat));
     // Paused or over, a controller also works the card on the screen: its buttons, and the name for
     // the leaderboard, on a keyboard of its own (padFocus.ts). It moves as Delbie's Counter's does.
@@ -1006,6 +1007,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       socket?.close();
       cancelAnimationFrame(raf);
       cancelAnimationFrame(padFrame);
+      release();
       card.close();
       removeEventListener("keydown", onKey);
       removeEventListener("keyup", onKey);

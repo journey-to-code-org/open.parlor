@@ -9,7 +9,7 @@
 // A game on the kit has to end, so a hero left alone for five minutes goes to sleep. That is for
 // logs and tests. Here the game simply stops when nobody has touched it for a while, or the page
 // is hidden, and waits.
-import { padPoller } from "../arcade/pad";
+import { claimPad, padPoller } from "../arcade/pad";
 import { QUEST_TOOLS, zubraQuest, type ArcadeView, type QuestInput, type QuestState } from "@journey-to-code/games";
 import { useEffect, useRef, useState } from "react";
 import { setArcadeSound, wakeArcadeSound } from "../arcade/sounds";
@@ -197,6 +197,7 @@ export function QuestTable({ rules, seed, onLeave }: Props) {
       else l.keys.delete(key);
     };
     // A controller: Start begins, pauses or carries on, as Enter does.
+    const release = claimPad();
     const pad = padPoller("zubraquest", (key, down, repeat) => press(key === "pause" ? "enter" : key, down, !!repeat));
     let padFrame = requestAnimationFrame(function padTick() {
       pad.poll();
@@ -229,6 +230,7 @@ export function QuestTable({ rules, seed, onLeave }: Props) {
       music.stop();
       keep();
       cancelAnimationFrame(padFrame);
+      release();
       removeEventListener("keydown", onKey);
       removeEventListener("keyup", onKey);
       removeEventListener("blur", onBlur);

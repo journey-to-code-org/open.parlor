@@ -10,7 +10,7 @@ import { AIRHOCKEY_MALLET_SPEED, airHockey, type AirHockeyInput, type AirHockeyR
 import { useEffect, useRef, useState } from "react";
 import { loadFeedbackSettings, saveFeedbackSettings } from "../feedback/sounds";
 import type { ArcadeRules } from "../storage";
-import { connectedPads, loadPadMap, padPoller, padStick, padStickAt } from "./pad";
+import { claimPad, connectedPads, loadPadMap, padPoller, padStick, padStickAt } from "./pad";
 import { blip, notes, setArcadeSound, wakeArcadeSound } from "./sounds";
 
 interface Props {
@@ -135,6 +135,7 @@ export function AirHockeyTable({ rules, seats, seed, onLeave }: Props) {
       }
     }
     // Start pauses, or once it's over plays again.
+    const release = claimPad();
     const pad = padPoller("airhockey", (key, down) => {
       if (key !== "pause" || !down) return;
       if (over) setRun((n) => n + 1);
@@ -403,6 +404,7 @@ export function AirHockeyTable({ rules, seats, seed, onLeave }: Props) {
     wakeArcadeSound();
     return () => {
       cancelAnimationFrame(raf);
+      release();
       removeEventListener("keydown", onKey);
       removeEventListener("keyup", onKey);
       removeEventListener("blur", onBlur);

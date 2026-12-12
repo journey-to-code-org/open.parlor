@@ -2,7 +2,7 @@
 // WebAssembly, playing a pack of content, built in journey-to-code-org/wasm-toolkit and kept
 // here as files (packages/wasm/public/shootout). This screen is the frame it is shown in.
 import { useEffect, useRef, useState } from "react";
-import { padPoller } from "../arcade/pad";
+import { claimPad, padPoller } from "../arcade/pad";
 import { PadMapping } from "../arcade/PadMapping";
 import { loadName } from "../storage";
 
@@ -22,6 +22,7 @@ export function Shootout({ onHome }: { onHome: () => void }) {
     el.addEventListener("load", focus);
     // A controller: the game in the frame knows only keys, so its buttons are pressed into the frame
     // as the keys its mapping says (the frame is served from here, so this page may reach into it).
+    const release = claimPad();
     const pad = padPoller("pinkslips", (code, down) => {
       const win = el.contentWindow as (Window & typeof globalThis) | null;
       if (!win) return;
@@ -38,6 +39,7 @@ export function Shootout({ onHome }: { onHome: () => void }) {
     return () => {
       el.removeEventListener("load", focus);
       cancelAnimationFrame(tickFrame);
+      release();
       pad.clear();
     };
   }, []);

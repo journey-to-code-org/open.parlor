@@ -26,8 +26,25 @@ export interface PadAction {
 
 const PAUSE: PadAction = { key: "pause", label: "Pause, or play again", sends: "pause", defaults: ["b9"] };
 
-/** The moves a controller can make in each game played at the arcade table. */
-export const PAD_ACTIONS: Partial<Record<ArcadeGameId, readonly PadAction[]>> = {
+/**
+ * What a mapping is for: an arcade game, or "everywhere" (every other screen: the card, board,
+ * word and sport tables, the menus), where the controller goes from one thing to the next and
+ * works it (padFocus.ts, PadAnywhere.tsx).
+ */
+export type PadGame = ArcadeGameId | "everywhere";
+
+/** The moves a controller can make in each game played at the arcade table, and everywhere else. */
+export const PAD_ACTIONS: Partial<Record<PadGame, readonly PadAction[]>> = {
+  everywhere: [
+    { key: "next", label: "On to the next thing", sends: "padnext", repeat: true, defaults: ["b5"] },
+    { key: "prev", label: "Back to the thing before", sends: "padprev", repeat: true, defaults: ["b4"] },
+    { key: "up", label: "Up (aim, move on the board, a list, the keyboard)", sends: "arrowup", repeat: true, defaults: ["b12", "a1-"] },
+    { key: "down", label: "Down", sends: "arrowdown", repeat: true, defaults: ["b13", "a1+"] },
+    { key: "left", label: "Left", sends: "arrowleft", repeat: true, defaults: ["b14", "a0-"] },
+    { key: "right", label: "Right", sends: "arrowright", repeat: true, defaults: ["b15", "a0+"] },
+    { key: "press", label: "Press it: play, pick, shoot, or type on the keyboard", sends: "enter", defaults: ["b0"] },
+    { key: "back", label: "Close it, or rub out on the keyboard", sends: "escape", defaults: ["b1"] },
+  ],
   skyfire: [
     { key: "up", label: "Fly up", sends: "arrowup", defaults: ["b12", "a1-"] },
     { key: "down", label: "Fly down", sends: "arrowdown", defaults: ["b13", "a1+"] },
@@ -121,11 +138,11 @@ export const PAD_ACTIONS: Partial<Record<ArcadeGameId, readonly PadAction[]>> = 
 
 export type PadMap = Record<string, PadControl[]>;
 
-const storeKey = (game: ArcadeGameId) => `cardroom:arcade:pad:${game}`;
+const storeKey = (game: PadGame) => `cardroom:arcade:pad:${game}`;
 const CONTROL = /^(b\d{1,2}|a\d[+-]|s[01])$/;
 
 /** The game's mapping: what's saved here, over the usual one. */
-export function loadPadMap(game: ArcadeGameId): PadMap {
+export function loadPadMap(game: PadGame): PadMap {
   const actions = PAD_ACTIONS[game] ?? [];
   let saved: Record<string, unknown> = {};
   try {
@@ -142,7 +159,7 @@ export function loadPadMap(game: ArcadeGameId): PadMap {
   return map;
 }
 
-export function savePadMap(game: ArcadeGameId, map: PadMap | null) {
+export function savePadMap(game: PadGame, map: PadMap | null) {
   try {
     if (map) localStorage.setItem(storeKey(game), JSON.stringify(map));
     else localStorage.removeItem(storeKey(game));
@@ -152,7 +169,7 @@ export function savePadMap(game: ArcadeGameId, map: PadMap | null) {
 }
 
 /** Whether the mapping is the usual one. */
-export function padMapIsUsual(game: ArcadeGameId, map: PadMap): boolean {
+export function padMapIsUsual(game: PadGame, map: PadMap): boolean {
   return (PAD_ACTIONS[game] ?? []).every((a) => JSON.stringify(map[a.key] ?? []) === JSON.stringify(a.defaults));
 }
 
@@ -160,7 +177,7 @@ export function padMapIsUsual(game: ArcadeGameId, map: PadMap): boolean {
  * The mapping with `control` given to `action`, in place of what it had. Anything else that had it
  * loses it, so one button doesn't do two things (a stick given to one move swaps with the other's).
  */
-export function bindPad(game: ArcadeGameId, map: PadMap, action: string, control: PadControl): PadMap {
+export function bindPad(game: PadGame, map: PadMap, action: string, control: PadControl): PadMap {
   const next: PadMap = {};
   const before = map[action] ?? [];
   for (const a of PAD_ACTIONS[game] ?? []) {
@@ -171,6 +188,21 @@ export function bindPad(game: ArcadeGameId, map: PadMap, action: string, control
   }
   return next;
 }
+
+/**
+ * A screen that reads the controller itself (an arcade game, the counter) claims it while it's
+ * open, so the controller's everywhere-else navigation (PadAnywhere) stands aside.
+ */
+let claims = 0;
+export function claimPad(): () => void {
+  claims += 1;
+  let done = false;
+  return () => {
+    if (!done) claims -= 1;
+    done = true;
+  };
+}
+export const padClaimed = () => claims > 0;
 
 /** How far a stick or a trigger has to go before it counts as pressed. */
 const PRESSED = 0.5;
@@ -196,7 +228,7 @@ export function padStick(map: PadMap, action: string, otherwise: 0 | 1): 0 | 1 {
 }
 
 /** The keys a controller is holding down, as the mapping says. */
-export function padKeys(game: ArcadeGameId, map: PadMap, pad: Pick<Gamepad, "buttons" | "axes">): Set<string> {
+export function padKeys(game: PadGame, map: PadMap, pad: Pick<Gamepad, "buttons" | "axes">): Set<string> {
   const held = new Set<string>();
   for (const a of PAD_ACTIONS[game] ?? []) {
     if (a.sends && (map[a.key] ?? []).some((c) => padHas(pad, c))) held.add(a.sends);
@@ -278,7 +310,7 @@ export function padStickAt(pad: Pick<Gamepad, "axes">, stick: 0 | 1): [number, n
  * the mapping holds down as it goes down and as it comes up. It listens to the first controller
  * that has anything pressed, and sticks with it.
  */
-export function padPoller(game: ArcadeGameId, send: (key: string, down: boolean, repeat?: boolean) => void, pads: () => Gamepad[] = connectedPads, now: () => number = () => performance.now()) {
+export function padPoller(game: PadGame, send: (key: string, down: boolean, repeat?: boolean) => void, pads: () => Gamepad[] = connectedPads, now: () => number = () => performance.now()) {
   const map = loadPadMap(game);
   const repeats = new Set((PAD_ACTIONS[game] ?? []).filter((a) => a.repeat && a.sends).map((a) => a.sends!));
   let held = new Set<string>();

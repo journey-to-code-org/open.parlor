@@ -772,3 +772,16 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - When an arcade game is paused or over, a controller also works the card on the screen, as it
   works the counter: its buttons, and the name for the leaderboard on that keyboard. That card's
   buttons follow Delbie's Counter's mapping.
+- A controller works every screen now, not only the arcade's (arcade/PadAnywhere.tsx, mounted once
+  for the whole app): the card, board, word, sport and field tables, the menus and setup screens.
+  The bumpers go on to the next thing and back; A presses (plays a card, taps a cell, shoots, picks);
+  B goes back (closes a sheet); the d-pad goes to whatever has the focus as the keyboard's arrows
+  would, so it walks a board's cells and aims a shot (up and down the power), and on a plain button
+  it goes to the nearest thing that way on the screen. Text fields bring up the keyboard on the
+  screen. Its buttons can be changed in the ⚙︎ sheet at any table.
+- Two marks on a page help it: `data-pad-arrows` on something whose arrows are its own (a board's
+  grid), and `data-pad-home` on where the controller starts when nothing has the focus: the board,
+  the stage to aim on, your hand of cards, the word game's keyboard.
+- An arcade game, Zubra Quest, Air Hockey, Pink Slips and Delbie's Counter read the controller
+  themselves, and claim it while they're open (pad.ts, `claimPad`), so the two never both act.
+- Nothing is polled until a controller is plugged in.

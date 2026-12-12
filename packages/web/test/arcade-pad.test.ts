@@ -1,7 +1,7 @@
 // A controller at the arcade: its buttons mapped to each game's moves, changed and kept, and held
 // down as the keys the games answer to.
 import { beforeEach, describe, expect, it } from "vitest";
-import { bindPad, loadPadMap, PAD_ACTIONS, padControlName, padHas, padKeys, padMapIsUsual, padPoller, pressedSince, savePadMap } from "../src/arcade/pad";
+import { bindPad, claimPad, loadPadMap, padClaimed, PAD_ACTIONS, padControlName, padHas, padKeys, padMapIsUsual, padPoller, pressedSince, savePadMap } from "../src/arcade/pad";
 
 /** A standard controller, at rest, with what's given pressed or pushed. */
 function pad(pressed: number[] = [], axes: number[] = [0, 0, 0, 0], index = 0): Gamepad {
@@ -98,7 +98,26 @@ describe("a controller at the arcade", () => {
   });
 
   it("gives every game played on the arcade's screens its moves", () => {
-    for (const game of ["skyfire", "shapestorm", "pinball", "chipstack", "bulwark", "airhockey", "zubraquest", "pinkslips", "counter"] as const) expect(PAD_ACTIONS[game]?.length).toBeGreaterThan(1);
+    for (const game of ["skyfire", "shapestorm", "pinball", "chipstack", "bulwark", "airhockey", "zubraquest", "pinkslips", "counter", "everywhere"] as const) expect(PAD_ACTIONS[game]?.length).toBeGreaterThan(1);
+  });
+
+  it("works every other screen too: bumpers go on and back, the d-pad is the arrows, A presses, B goes back", () => {
+    const map = loadPadMap("everywhere");
+    expect([...padKeys("everywhere", map, pad([5]))]).toEqual(["padnext"]);
+    expect([...padKeys("everywhere", map, pad([0, 14]))].sort()).toEqual(["arrowleft", "enter"]);
+    expect([...padKeys("everywhere", map, pad([], [0, 0.9, 0, 0]))]).toEqual(["arrowdown"]);
+    expect([...padKeys("everywhere", map, pad([1]))]).toEqual(["escape"]);
+  });
+
+  it("stands aside while a screen that reads the controller itself has claimed it", () => {
+    expect(padClaimed()).toBe(false);
+    const a = claimPad();
+    const b = claimPad();
+    a();
+    a();
+    expect(padClaimed()).toBe(true);
+    b();
+    expect(padClaimed()).toBe(false);
   });
 
   it("names every usual button", () => {

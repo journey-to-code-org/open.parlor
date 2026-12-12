@@ -3,6 +3,12 @@
 // parts in shadow roots, so the walk goes into those; a dialog that's open keeps the controller
 // inside it. A field that wants words gets a keyboard on the screen (padKeyboard), worked with the
 // d-pad and A.
+//
+// The d-pad goes to whatever has the focus, as the keyboard's arrows would: a board moves its
+// cursor, a sport's stage aims. On a plain button it goes to the nearest thing that way on the
+// screen. Two marks on a page help: `data-pad-arrows` on something whose arrows are its own (a
+// board's grid of cells, which are buttons), and `data-pad-home` on where the controller starts
+// when nothing has the focus (the board, the stage to aim on).
 
 const FOCUSABLE = 'button, [href], input:not([type="hidden"]), select, textarea, [tabindex], [role="tab"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"]';
 const PRESSABLE = 'button, a[href], [role="button"], [role="tab"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [role="menuitem"], input[type="checkbox"], input[type="radio"], summary';
@@ -103,6 +109,41 @@ export function padFocus(root: () => ParentNode | null) {
     next.focus();
     next.scrollIntoView?.({ block: "nearest" });
   };
+  /** The nearest thing to go to on the screen from `from`, that way, or null. */
+  const toward = (from: HTMLElement, key: string) => {
+    const at = root();
+    if (!at) return null;
+    const a = from.getBoundingClientRect();
+    const ax = a.left + a.width / 2;
+    const ay = a.top + a.height / 2;
+    const [dx, dy] = key === "arrowup" ? [0, -1] : key === "arrowdown" ? [0, 1] : key === "arrowleft" ? [-1, 0] : [1, 0];
+    let best: HTMLElement | null = null;
+    let bestScore = Infinity;
+    for (const el of focusables(openDialog(at) ?? openDialog(document.body) ?? at)) {
+      if (el === from) continue;
+      const b = el.getBoundingClientRect();
+      const along = (b.left + b.width / 2 - ax) * dx! + (b.top + b.height / 2 - ay) * dy!;
+      if (along <= 4) continue;
+      const across = Math.abs((b.left + b.width / 2 - ax) * dy!) + Math.abs((b.top + b.height / 2 - ay) * dx!);
+      // Straight ahead counts most: a thing a little to the side beats one far off in line.
+      const score = along + across * 2.5;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    return best;
+  };
+  /** Where the controller starts on a page: the thing marked home, or the first thing there is. */
+  const home = () => {
+    const at = root();
+    const marked = at && "querySelector" in at ? (at.querySelector("[data-pad-home]") as HTMLElement | null) : null;
+    const first = marked ? (marked.matches(FOCUSABLE) && usable(marked) ? marked : focusables(marked)[0]) : null;
+    if (first) {
+      first.focus();
+      first.scrollIntoView?.({ block: "nearest" });
+    } else go(1);
+  };
   const send = (key: string, down: boolean) => {
     if (board) {
       if (!down) return;
@@ -122,18 +163,22 @@ export function padFocus(root: () => ParentNode | null) {
     const code = CODES[key];
     if (!code) return;
     const el = deepActive();
-    // Nothing to work: the arrows (or A) go between things, like the shoulders.
+    // Nothing to work: the arrows (or A) go to where the controller starts.
     if (!el) {
-      if (down && key === "enter") go(1);
-      if (down && (key === "arrowdown" || key === "arrowright")) go(1);
-      if (down && (key === "arrowup" || key === "arrowleft")) go(-1);
+      if (down && (key === "enter" || key.startsWith("arrow"))) home();
       return;
     }
     // A plain button or link, or a field for words with no list to it, uses no arrows of its own:
     // they go between things (a field's words come from the keyboard, on A).
     const plainField = !!wordsField(el) && el.getAttribute("role") !== "combobox" && !el.hasAttribute("aria-autocomplete") && !el.hasAttribute("list") && !(el instanceof HTMLTextAreaElement);
-    if (key.startsWith("arrow") && (plainField || el.matches("button, a[href], summary")) && !el.closest('[role="tablist"], [role="radiogroup"], [role="listbox"], [role="menu"], [role="toolbar"], [role="grid"]')) {
-      if (down) go(key === "arrowdown" || key === "arrowright" ? 1 : -1);
+    if (key.startsWith("arrow") && (plainField || el.matches("button, a[href], summary")) && !el.closest('[role="tablist"], [role="radiogroup"], [role="listbox"], [role="menu"], [role="toolbar"], [role="grid"], [data-pad-arrows]')) {
+      if (down) {
+        const next = toward(el, key);
+        if (next) {
+          next.focus();
+          next.scrollIntoView?.({ block: "nearest" });
+        }
+      }
       return;
     }
     if (down && key.startsWith("arrow")) {
