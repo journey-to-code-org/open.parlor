@@ -7,13 +7,13 @@ import { bindPad, connectedPads, loadPadMap, PAD_ACTIONS, padControlName, padMap
 /** How long to wait for a button before giving up on changing one. */
 const WAIT_MS = 8000;
 
-export function PadMapping({ game }: { game: ArcadeGameId }) {
+export function PadMapping({ game, open: shown = false }: { game: ArcadeGameId; open?: boolean }) {
   const actions = PAD_ACTIONS[game];
   const [map, setMap] = useState<PadMap>(() => loadPadMap(game));
   const [pads, setPads] = useState<string[]>(() => connectedPads().map(padName));
   /** The move waiting for a button to be pressed. */
   const [listening, setListening] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(shown);
   const mapRef = useRef(map);
   mapRef.current = map;
 

@@ -19,6 +19,8 @@ export interface PadAction {
   sends?: string;
   /** A stick, not a button: bound to "s0" or "s1". */
   stick?: boolean;
+  /** Held, it goes again and again, like a key held down (for moving a cursor or through a list). */
+  repeat?: boolean;
   defaults: PadControl[];
 }
 
@@ -53,14 +55,67 @@ export const PAD_ACTIONS: Partial<Record<ArcadeGameId, readonly PadAction[]>> = 
   chipstack: [
     { key: "tap", label: "Tap (hold to keep tapping)", sends: " ", defaults: ["b0"] },
     { key: "catch", label: "Catch the gold", sends: "g", defaults: ["b2"] },
+    { key: "prev", label: "Shop: the one above", sends: "padprev", repeat: true, defaults: ["b12", "b4", "a1-"] },
+    { key: "next", label: "Shop: the one below", sends: "padnext", repeat: true, defaults: ["b13", "b5", "a1+"] },
+    { key: "buy", label: "Buy the one picked out", sends: "padbuy", defaults: ["b3"] },
     PAUSE,
   ],
   bulwark: [
-    { key: "send", label: "Send the next wave", sends: " ", defaults: ["b0"] },
-    { key: "undo", label: "Undo the last build", sends: "z", defaults: ["b1"] },
-    { key: "blizzard", label: "Blizzard", sends: "b", defaults: ["b2"] },
-    { key: "raid", label: "Raid", sends: "r", defaults: ["b3"] },
+    { key: "up", label: "Cursor up", sends: "padup", repeat: true, defaults: ["b12", "a1-"] },
+    { key: "down", label: "Cursor down", sends: "paddown", repeat: true, defaults: ["b13", "a1+"] },
+    { key: "left", label: "Cursor left", sends: "padleft", repeat: true, defaults: ["b14", "a0-"] },
+    { key: "right", label: "Cursor right", sends: "padright", repeat: true, defaults: ["b15", "a0+"] },
+    { key: "place", label: "Build here, or pick out the tower", sends: "padplace", defaults: ["b0"] },
+    { key: "back", label: "Put it down (stop building or picking out)", sends: "escape", defaults: ["b1"] },
+    { key: "prev", label: "Shop: the one before", sends: "padprev", repeat: true, defaults: ["b4"] },
+    { key: "next", label: "Shop: the one after", sends: "padnext", repeat: true, defaults: ["b5"] },
+    { key: "upgrade", label: "Upgrade the tower picked out", sends: "u", defaults: ["b2"] },
+    { key: "sell", label: "Sell the tower picked out", sends: "s", defaults: ["b3"] },
+    { key: "send", label: "Send the next wave", sends: " ", defaults: ["b7"] },
+    { key: "undo", label: "Undo the last build", sends: "z", defaults: ["b6"] },
+    { key: "blizzard", label: "Blizzard", sends: "b", defaults: ["b10"] },
+    { key: "raid", label: "Raid", sends: "r", defaults: ["b8"] },
     PAUSE,
+  ],
+  airhockey: [
+    { key: "move", label: "Move your mallet", stick: true, defaults: ["s0"] },
+    PAUSE,
+  ],
+  zubraquest: [
+    { key: "up", label: "Walk up (and up the title's list)", sends: "arrowup", repeat: true, defaults: ["b12", "a1-"] },
+    { key: "down", label: "Walk down", sends: "arrowdown", repeat: true, defaults: ["b13", "a1+"] },
+    { key: "left", label: "Walk left", sends: "arrowleft", defaults: ["b14", "a0-"] },
+    { key: "right", label: "Walk right", sends: "arrowright", defaults: ["b15", "a0+"] },
+    { key: "a", label: "A: swing, talk, pick", sends: "z", defaults: ["b0"] },
+    { key: "b", label: "B: use your tool", sends: "x", defaults: ["b1", "b2"] },
+    { key: "tool", label: "Change tool", sends: "tab", defaults: ["b3", "b5"] },
+    { key: "pause", label: "Start, or pause", sends: "pause", defaults: ["b9"] },
+  ],
+  // Pink Slips is its own game in a frame: these are the keys it knows (by their codes).
+  pinkslips: [
+    { key: "gas", label: "Gas", sends: "ArrowUp", defaults: ["b7"] },
+    { key: "brake", label: "Brake, or the clutch", sends: "ArrowDown", defaults: ["b6"] },
+    { key: "up", label: "Up (menus)", sends: "ArrowUp", repeat: true, defaults: ["b12", "a1-"] },
+    { key: "down", label: "Down (menus)", sends: "ArrowDown", repeat: true, defaults: ["b13", "a1+"] },
+    { key: "left", label: "Left", sends: "ArrowLeft", repeat: true, defaults: ["b14", "a0-"] },
+    { key: "right", label: "Right", sends: "ArrowRight", repeat: true, defaults: ["b15", "a0+"] },
+    { key: "shiftUp", label: "Shift up", sends: "KeyE", defaults: ["b5"] },
+    { key: "shiftDown", label: "Shift down", sends: "KeyQ", defaults: ["b4"] },
+    { key: "nitrous", label: "Nitrous", sends: "KeyN", defaults: ["b2"] },
+    { key: "pick", label: "Pick, or go on", sends: "Enter", defaults: ["b0", "b9"] },
+    { key: "back", label: "Back", sends: "Escape", defaults: ["b1"] },
+    { key: "help", label: "What can be picked", sends: "KeyH", defaults: ["b3"] },
+  ],
+  // Delbie's Counter is a screen of forms: the controller goes from one thing on it to the next and works it.
+  counter: [
+    { key: "next", label: "On to the next thing", sends: "padnext", repeat: true, defaults: ["b5", "b15"] },
+    { key: "prev", label: "Back to the thing before", sends: "padprev", repeat: true, defaults: ["b4", "b14"] },
+    { key: "up", label: "Up (in a list, or more)", sends: "arrowup", repeat: true, defaults: ["b12", "a1-"] },
+    { key: "down", label: "Down (in a list, or less)", sends: "arrowdown", repeat: true, defaults: ["b13", "a1+"] },
+    { key: "left", label: "Left (in a choice)", sends: "arrowleft", repeat: true, defaults: ["a0-"] },
+    { key: "right", label: "Right (in a choice)", sends: "arrowright", repeat: true, defaults: ["a0+"] },
+    { key: "press", label: "Press it, or pick it", sends: "enter", defaults: ["b0"] },
+    { key: "back", label: "Close it", sends: "escape", defaults: ["b1"] },
   ],
 };
 
@@ -201,15 +256,35 @@ export function padSnapshot(pad: Gamepad): Pick<Gamepad, "buttons" | "axes"> {
   return { buttons: pad.buttons.map((b) => ({ pressed: b.pressed, touched: b.touched, value: b.value })), axes: [...pad.axes] };
 }
 
+/** A held move that repeats: first after this long, then this often (ms). */
+const REPEAT_FIRST = 320;
+const REPEAT_EVERY = 130;
+
+/** How far a stick goes before it counts. */
+export const STICK_DEAD = 0.25;
+
+/** A stick (0 left, 1 right), as [x, y] from -1 to 1, nothing inside the dead zone. */
+export function padStickAt(pad: Pick<Gamepad, "axes">, stick: 0 | 1): [number, number] {
+  const x = pad.axes[stick * 2] ?? 0;
+  const y = pad.axes[stick * 2 + 1] ?? 0;
+  const far = Math.hypot(x, y);
+  if (far < STICK_DEAD) return [0, 0];
+  const k = Math.min(1, (far - STICK_DEAD) / (1 - STICK_DEAD)) / far;
+  return [x * k, y * k];
+}
+
 /**
  * A controller held down as keys for the table: call `poll` every frame, and it says each key
  * the mapping holds down as it goes down and as it comes up. It listens to the first controller
  * that has anything pressed, and sticks with it.
  */
-export function padPoller(game: ArcadeGameId, send: (key: string, down: boolean) => void, pads: () => Gamepad[] = connectedPads) {
+export function padPoller(game: ArcadeGameId, send: (key: string, down: boolean, repeat?: boolean) => void, pads: () => Gamepad[] = connectedPads, now: () => number = () => performance.now()) {
   const map = loadPadMap(game);
+  const repeats = new Set((PAD_ACTIONS[game] ?? []).filter((a) => a.repeat && a.sends).map((a) => a.sends!));
   let held = new Set<string>();
   let using: string | null = null;
+  /** When each held key that repeats goes again. */
+  const again = new Map<string, number>();
   return {
     poll() {
       const all = pads();
@@ -218,14 +293,24 @@ export function padPoller(game: ArcadeGameId, send: (key: string, down: boolean)
         pad = all.find((p) => padKeys(game, map, p).size > 0) ?? null;
         if (pad) using = pad.id + pad.index;
       }
-      const now = pad ? padKeys(game, map, pad) : new Set<string>();
-      for (const k of held) if (!now.has(k)) send(k, false);
-      for (const k of now) if (!held.has(k)) send(k, true);
-      held = now;
+      const keys = pad ? padKeys(game, map, pad) : new Set<string>();
+      const t = now();
+      for (const k of held) if (!keys.has(k)) (send(k, false), again.delete(k));
+      for (const k of keys) {
+        if (!held.has(k)) {
+          send(k, true);
+          if (repeats.has(k)) again.set(k, t + REPEAT_FIRST);
+        } else if ((again.get(k) ?? Infinity) <= t) {
+          send(k, true, true);
+          again.set(k, t + REPEAT_EVERY);
+        }
+      }
+      held = keys;
     },
     clear() {
       for (const k of held) send(k, false);
       held = new Set();
+      again.clear();
     },
   };
 }

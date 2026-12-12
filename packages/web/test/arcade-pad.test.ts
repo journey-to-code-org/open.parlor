@@ -85,6 +85,22 @@ describe("a controller at the arcade", () => {
     expect(sent).toEqual(["+/", "+pause", "-/", "-pause"]);
   });
 
+  it("repeats a held move that repeats (a cursor), and not one that doesn't", () => {
+    const sent: string[] = [];
+    let clock = 0;
+    let pads = [pad([12, 0])];
+    const p = padPoller("bulwark", (key, down, repeat) => sent.push(`${down ? (repeat ? "*" : "+") : "-"}${key}`), () => pads, () => clock);
+    for (clock = 0; clock <= 600; clock += 50) p.poll();
+    pads = [pad()];
+    p.poll();
+    // Up: once, then again at 350 ms (320 after) and 500 (130 after that); A (place) only once.
+    expect(sent).toEqual(["+padup", "+padplace", "*padup", "*padup", "-padup", "-padplace"]);
+  });
+
+  it("gives every game played on the arcade's screens its moves", () => {
+    for (const game of ["skyfire", "shapestorm", "pinball", "chipstack", "bulwark", "airhockey", "zubraquest", "pinkslips", "counter"] as const) expect(PAD_ACTIONS[game]?.length).toBeGreaterThan(1);
+  });
+
   it("names every usual button", () => {
     for (const actions of Object.values(PAD_ACTIONS)) for (const a of actions!) for (const c of a.defaults) expect(padControlName(c)).not.toMatch(/Button|Axis/);
     expect(padControlName("b6")).toBe("LT");

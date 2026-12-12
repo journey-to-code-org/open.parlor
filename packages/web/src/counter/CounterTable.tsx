@@ -5,6 +5,8 @@
 import type { ArcadeEvent } from "@journey-to-code/games";
 import { useEffect, useRef, useState } from "react";
 import { createApp, h, reactive } from "vue";
+import { padPoller } from "../arcade/pad";
+import { padFocus } from "../arcade/padFocus";
 import { sendRun } from "../arcade/scores";
 import { blip, crash, notes, wakeArcadeSound } from "../arcade/sounds";
 import { loadArcadeHouse, saveArcadeBest, type ArcadeRules } from "../storage";
@@ -44,7 +46,14 @@ export function CounterTable({ rules, seed, onLeave }: Props) {
     });
     const app = createApp({ render: () => h(Counter, { shift, ending: props.ending, onEvents: sounds, onAgain: () => setRun((n) => n + 1), onLeave }) });
     app.mount(el.current!);
+    // A controller goes from one thing on the counter to the next and works it (padFocus.ts).
+    const pad = padPoller("counter", padFocus(() => el.current));
+    let padFrame = requestAnimationFrame(function padTick() {
+      pad.poll();
+      padFrame = requestAnimationFrame(padTick);
+    });
     return () => {
+      cancelAnimationFrame(padFrame);
       shift.stop();
       app.unmount();
     };

@@ -242,6 +242,10 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const [volume, setVolume] = useState(towerVolume);
   const [chosen, setChosen] = useState<[number, number] | null>(null);
   const pointing = useRef<{ pick: string | null; chosen: [number, number] | null; hover: [number, number] | null }>({ pick: null, chosen: null, hover: null });
+  /** Whether a controller is moving the cursor on the grid (so it's drawn, with or without anything picked). */
+  const padCursor = useRef(false);
+  /** Chip Stack: the item a controller has picked out in the shop. */
+  const [shopPick, setShopPick] = useState<string | null>(null);
   pointing.current.pick = pick;
   pointing.current.chosen = chosen;
   const [sound, setSound] = useState(() => loadFeedbackSettings().sound);
@@ -694,6 +698,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         }
         // Something picked to build and nothing chosen: the screens show where it may go, hover or not.
         else if (item && item.key !== "ryan" && !item.locked) pointer = { building: true, onRoad: roadPlacing(item) };
+        // A controller's cursor, with nothing picked: just where it is.
+        else if (hover && padCursor.current) pointer = { cell: hover, open: true, tone: "white" };
       }
       // In three dimensions where the scene is up and wanted: its canvas has the field and what is
       // on it, and this one only what is written over it. Everywhere else it is drawn flat as ever.
@@ -758,6 +764,10 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     const press = (key: string, down: boolean, repeat = false) => {
       const e = { repeat };
       if (down) wake();
+      if (key.startsWith("pad")) {
+        if (down) padMove(key);
+        return;
+      }
       if (down && !e.repeat && over && key === "enter" && !shared) return setRun((n) => n + 1);
       const build = wildBuild(game.view(state).build);
       if (build && down && !e.repeat) {
@@ -808,7 +818,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     // A controller: its buttons are keys, as its mapping on the setup screen says. Start pauses, or
     // once the game is over starts the next.
     freshPadMap();
-    const pad = padPoller(id, (key, down) => press(key === "pause" ? (over && !shared ? "enter" : "p") : key, down));
+    const pad = padPoller(id, (key, down, repeat) => press(key === "pause" ? (over && !shared ? "enter" : "p") : key, down, repeat));
     let padFrame = requestAnimationFrame(function padTick() {
       pad.poll();
       padFrame = requestAnimationFrame(padTick);
@@ -855,34 +865,8 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       const build = seen.build;
       const cell = cellAt(e);
       if (build && cell && !over && (table || !pausedRef.current)) {
-        const { pick: picked } = pointing.current;
-        pointing.current.hover = cell;
-        const power = aimedPower(picked);
-        if (power) {
-          // A meteor goes where the tap is, tower or not; then back to looking.
-          controls.order?.("power", cell[0], cell[1], power);
-          setPick(null);
-        } else if (build.built.some((b) => b.col === cell[0] && b.row === cell[1])) setChosen(cell);
-        else {
-          setChosen(null);
-          // The game says why not, if not: the road, something there already, not enough gold.
-          // A finger has no hover: the first tap shows where a tower would go and what it'd reach, a second on the same hex builds it.
-          const item = picked ? build.shop.find((i) => i.key === picked) : undefined;
-          if (picked && e.pointerType !== "mouse" && item && item.range > 0 && item.key !== "ryan" && !item.locked) {
-            const was = aimedRef.current;
-            if (!was || was[0] !== cell[0] || was[1] !== cell[1]) {
-              setAimed(cell);
-              return;
-            }
-          }
-          setAimed(null);
-          if (picked) {
-            controls.order?.("build", cell[0], cell[1], picked);
-            // Still placing: the twelve seconds to place the next start again.
-            setPlaced((n) => n + 1);
-          }
-        }
-        return;
+        padCursor.current = false;
+        return tapCell(build, cell, e.pointerType === "mouse");
       }
       controls.pointerDown(e.pointerId, e.clientX, e.clientY, e.pointerType);
       try {
@@ -891,9 +875,91 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         /* a pointer that can't be captured still moves the ship while it is over the field */
       }
     };
+    /** A tap on a cell of the grid (or a controller's A on its cursor): a power aimed, a tower picked out, or one built. `seen` is whether where it'll go has been shown already (a mouse's hover, a controller's cursor). */
+    const tapCell = (build: NonNullable<ArcadeView["build"]>, cell: [number, number], seen: boolean) => {
+      const { pick: picked } = pointing.current;
+      pointing.current.hover = cell;
+      const power = aimedPower(picked);
+      if (power) {
+        // A meteor goes where the tap is, tower or not; then back to looking.
+        controls.order?.("power", cell[0], cell[1], power);
+        setPick(null);
+      } else if (build.built.some((b) => b.col === cell[0] && b.row === cell[1])) setChosen(cell);
+      else {
+        setChosen(null);
+        // The game says why not, if not: the road, something there already, not enough gold.
+        // A finger has no hover: the first tap shows where a tower would go and what it'd reach, a second on the same hex builds it.
+        const item = picked ? build.shop.find((i) => i.key === picked) : undefined;
+        if (picked && !seen && item && item.range > 0 && item.key !== "ryan" && !item.locked) {
+          const was = aimedRef.current;
+          if (!was || was[0] !== cell[0] || was[1] !== cell[1]) {
+            setAimed(cell);
+            return;
+          }
+        }
+        setAimed(null);
+        if (picked) {
+          controls.order?.("build", cell[0], cell[1], picked);
+          // Still placing: the twelve seconds to place the next start again.
+          setPlaced((n) => n + 1);
+        }
+      }
+    };
+    /** A controller's own moves (pad.ts): a cursor on the grid, and through the shop. */
+    const padMove = (key: string) => {
+      const seen = game.view(state);
+      if (over || (!table && pausedRef.current)) return;
+      const market = seen.market;
+      if (market) {
+        // In the order the shop shows them: by group.
+        const goods = [...new Set(market.items.map((i) => i.group))].flatMap((g) => market.items.filter((i) => i.group === g));
+        if (!goods.length) return;
+        setShopPick((was) => {
+          const at = Math.max(0, goods.findIndex((i) => i.key === was));
+          if (key === "padbuy") {
+            const item = goods.find((i) => i.key === was);
+            if (item?.can) controls.order?.(item.key);
+            return was;
+          }
+          if (key === "padnext") return goods[was === null ? 0 : (at + 1) % goods.length]!.key;
+          if (key === "padprev") return goods[was === null ? goods.length - 1 : (at + goods.length - 1) % goods.length]!.key;
+          return was;
+        });
+        return;
+      }
+      const build = wildBuild(seen.build);
+      if (!build) return;
+      const was = pointing.current.hover ?? [Math.floor(build.cols / 2), Math.floor(build.rows / 2)];
+      if (key === "padprev" || key === "padnext") {
+        const shop = build.shop;
+        if (!shop.length) return;
+        const at = shop.findIndex((i) => i.key === pointing.current.pick);
+        const next = key === "padnext" ? (at + 1) % shop.length : at <= 0 ? shop.length - 1 : at - 1;
+        setChosen(null);
+        setPick(shop[next]!.key);
+        padCursor.current = true;
+        pointing.current.hover = was;
+        return;
+      }
+      if (key === "padplace") {
+        if (!padCursor.current || !pointing.current.hover) {
+          padCursor.current = true;
+          pointing.current.hover = was;
+          return;
+        }
+        return tapCell(build, pointing.current.hover, true);
+      }
+      const [dc, dr] = key === "padup" ? [0, -1] : key === "paddown" ? [0, 1] : key === "padleft" ? [-1, 0] : key === "padright" ? [1, 0] : [0, 0];
+      // The first press shows the cursor where it is; after that it moves.
+      pointing.current.hover = padCursor.current ? [Math.max(0, Math.min(build.cols - 1, was[0] + dc)), Math.max(0, Math.min(build.rows - 1, was[1] + dr))] : was;
+      padCursor.current = true;
+    };
     const move = (e: PointerEvent) => {
       // A mouse shows where a tower would go before it is built; a finger has no hover.
-      if (e.pointerType === "mouse") pointing.current.hover = cellAt(e);
+      if (e.pointerType === "mouse") {
+        pointing.current.hover = cellAt(e);
+        padCursor.current = false;
+      }
       controls.pointerMove(e.pointerId, e.clientX, e.clientY, scale());
     };
     const up = (e: PointerEvent) => controls.pointerUp(e.pointerId);
@@ -983,6 +1049,10 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   }
 
   const market = hud.market;
+  // The shop item a controller picked out, kept in sight.
+  useEffect(() => {
+    if (shopPick) document.querySelector(".arcade-good.picked")?.scrollIntoView({ block: "nearest" });
+  }, [shopPick]);
   const groups = market ? [...new Set(market.items.map((i) => i.group))] : [];
   const build = hud.build;
   const standing = build && chosen ? build.built.find((b) => b.col === chosen[0] && b.row === chosen[1]) : undefined;
@@ -1208,7 +1278,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                   {market.items
                     .filter((i) => i.group === group)
                     .map((item) => (
-                      <button key={item.key} type="button" className="arcade-good" disabled={!item.can || !!ending} onClick={() => controls.order?.(item.key)}>
+                      <button key={item.key} type="button" className={shopPick === item.key ? "arcade-good picked" : "arcade-good"} disabled={!item.can || !!ending} onClick={() => controls.order?.(item.key)}>
                         <span className="arcade-good-name">
                           <b>{item.label}</b>
                           <small>{item.hint}</small>
