@@ -183,7 +183,11 @@ export interface PadKeyboard {
  * A keyboard on the screen for `field`, over the bottom of the page (or inside the dialog that's
  * open, so it isn't shut out of it): the d-pad moves round it, A types the key picked out, B rubs
  * out (or, with nothing left, puts it away), Done puts it away and sends the field's form if it's
- * in one. It can be tapped or clicked as well. It draws itself, so it looks the same wherever it is.
+ * in one. It draws itself, so it looks the same wherever it is.
+ *
+ * It's only for a controller: only a controller's A brings it up (padFocus), and the moment a real
+ * keyboard is typed on, or the screen is touched or clicked anywhere but on it, it goes, and the
+ * field is left to the keyboard or the finger (a phone brings up its own).
  */
 export function padKeyboard(field: HTMLInputElement | HTMLTextAreaElement, closed: () => void): PadKeyboard {
   const at = { row: 1, col: 0, caps: false };
@@ -241,6 +245,15 @@ export function padKeyboard(field: HTMLInputElement | HTMLTextAreaElement, close
   });
   box.append(hint);
   host.append(box);
+  // A real keyboard, or a finger or mouse off the keyboard: they don't need it.
+  const typed = (e: KeyboardEvent) => {
+    if (e.isTrusted) close();
+  };
+  const touched = (e: PointerEvent) => {
+    if (e.isTrusted && !e.composedPath().includes(box)) close();
+  };
+  addEventListener("keydown", typed, true);
+  addEventListener("pointerdown", touched, true);
 
   const value = () => field.value;
   const write = (next: string) => {
@@ -262,6 +275,8 @@ export function padKeyboard(field: HTMLInputElement | HTMLTextAreaElement, close
   };
   const close = () => {
     if (!box.isConnected) return;
+    removeEventListener("keydown", typed, true);
+    removeEventListener("pointerdown", touched, true);
     box.remove();
     closed();
   };

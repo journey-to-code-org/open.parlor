@@ -762,7 +762,9 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
   keyboard on the screen when a controller presses A on it: the d-pad moves round it, A types, B
   rubs out (and with nothing left puts it away), Done puts it away and sends the field's form (so
   "Put me on it" goes at once). The first letter of an empty field is a capital, as on a phone.
-  It can be tapped or clicked too. It draws itself (not from the stylesheet), so it looks the same
+  It's only for a controller: only a controller's A brings it up (a tap, a click or a key on a
+  field never does), and it goes the moment a real keyboard is typed on (the key still types) or
+  the screen is touched or clicked anywhere but on it; while it's up its keys can be tapped. It draws itself (not from the stylesheet), so it looks the same
   inside a component or a dialog; with a dialog open it goes inside it, so the dialog doesn't shut
   it out. The shoulders finish with the field and go on to the next thing.
 - On a plain button, or a field for words with no list to it, the d-pad goes between things, so
