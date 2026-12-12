@@ -757,5 +757,16 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
   screen to the next, into the components' shadow roots and only within a dialog when one's open;
   A presses a button, tab or choice, or is Enter on anything else; the arrows go to what has the
   focus (a list, a choice); B is Escape. A number field (the change to hand back, a count) is dialled:
-  up and down a dollar, left and right a cent. A field that wants letters typed (the part) still
-  needs the keyboard (down may open its list, depending on the component: not yet tried).
+  up and down a dollar, left and right a cent.
+- A field that wants words (a part's name at the counter, a name for the leaderboard) brings up a
+  keyboard on the screen when a controller presses A on it: the d-pad moves round it, A types, B
+  rubs out (and with nothing left puts it away), Done puts it away and sends the field's form (so
+  "Put me on it" goes at once). The first letter of an empty field is a capital, as on a phone.
+  It can be tapped or clicked too. It draws itself (not from the stylesheet), so it looks the same
+  inside a component or a dialog; with a dialog open it goes inside it, so the dialog doesn't shut
+  it out. The shoulders finish with the field and go on to the next thing.
+- On a plain button, or a field for words with no list to it, the d-pad goes between things, so
+  the d-pad alone gets round a form; in a list, a choice or a combobox the arrows are its own.
+- When an arcade game is paused or over, a controller also works the card on the screen, as it
+  works the counter: its buttons, and the name for the leaderboard on that keyboard. That card's
+  buttons follow Delbie's Counter's mapping.

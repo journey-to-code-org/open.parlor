@@ -108,14 +108,14 @@ export const PAD_ACTIONS: Partial<Record<ArcadeGameId, readonly PadAction[]>> = 
   ],
   // Delbie's Counter is a screen of forms: the controller goes from one thing on it to the next and works it.
   counter: [
-    { key: "next", label: "On to the next thing", sends: "padnext", repeat: true, defaults: ["b5", "b15"] },
-    { key: "prev", label: "Back to the thing before", sends: "padprev", repeat: true, defaults: ["b4", "b14"] },
-    { key: "up", label: "Up (in a list, or more)", sends: "arrowup", repeat: true, defaults: ["b12", "a1-"] },
-    { key: "down", label: "Down (in a list, or less)", sends: "arrowdown", repeat: true, defaults: ["b13", "a1+"] },
-    { key: "left", label: "Left (in a choice)", sends: "arrowleft", repeat: true, defaults: ["a0-"] },
-    { key: "right", label: "Right (in a choice)", sends: "arrowright", repeat: true, defaults: ["a0+"] },
-    { key: "press", label: "Press it, or pick it", sends: "enter", defaults: ["b0"] },
-    { key: "back", label: "Close it", sends: "escape", defaults: ["b1"] },
+    { key: "next", label: "On to the next thing", sends: "padnext", repeat: true, defaults: ["b5"] },
+    { key: "prev", label: "Back to the thing before", sends: "padprev", repeat: true, defaults: ["b4"] },
+    { key: "up", label: "Up (to the thing before, in a list, on the keyboard)", sends: "arrowup", repeat: true, defaults: ["b12", "a1-"] },
+    { key: "down", label: "Down (to the next thing, in a list, on the keyboard)", sends: "arrowdown", repeat: true, defaults: ["b13", "a1+"] },
+    { key: "left", label: "Left (in a choice, on the keyboard)", sends: "arrowleft", repeat: true, defaults: ["b14", "a0-"] },
+    { key: "right", label: "Right (in a choice, on the keyboard)", sends: "arrowright", repeat: true, defaults: ["b15", "a0+"] },
+    { key: "press", label: "Press it, pick it, or type on the keyboard", sends: "enter", defaults: ["b0"] },
+    { key: "back", label: "Close it, or rub out on the keyboard", sends: "escape", defaults: ["b1"] },
   ],
 };
 

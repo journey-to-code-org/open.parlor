@@ -1,6 +1,8 @@
-// A controller on a screen made of forms (Delbie's Counter): it goes from one thing on the screen
-// to the next, and works the one it's on. The screen's components keep their parts in shadow roots,
-// so the walk goes into those; a dialog that's open keeps the controller inside it.
+// A controller on a screen made of forms (Delbie's Counter, a game's end card): it goes from one
+// thing on the screen to the next, and works the one it's on. The screen's components keep their
+// parts in shadow roots, so the walk goes into those; a dialog that's open keeps the controller
+// inside it. A field that wants words gets a keyboard on the screen (padKeyboard), worked with the
+// d-pad and A.
 
 const FOCUSABLE = 'button, [href], input:not([type="hidden"]), select, textarea, [tabindex], [role="tab"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"]';
 const PRESSABLE = 'button, a[href], [role="button"], [role="tab"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [role="menuitem"], input[type="checkbox"], input[type="radio"], summary';
@@ -63,9 +65,16 @@ function numberField(el: HTMLElement): HTMLInputElement | null {
   return kind || (el.type === "text" && /^\$?\s*-?\d*\.?\d*$/.test(el.value.trim()) && el.value.trim() !== "") ? el : null;
 }
 
+/** A field that wants words typed into it (a name, a part): the controller brings up a keyboard for it. */
+export function wordsField(el: HTMLElement): HTMLInputElement | HTMLTextAreaElement | null {
+  if (el instanceof HTMLTextAreaElement) return el.readOnly ? null : el;
+  if (!(el instanceof HTMLInputElement) || el.readOnly) return null;
+  return ["text", "search", "email", "url", ""].includes(el.type) && !numberField(el) ? el : null;
+}
+
 /** Set a field's value as if typed, so whatever watches it hears. */
-function typeInto(input: HTMLInputElement, value: string) {
-  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+function typeInto(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;
   if (set) set.call(input, value);
   else input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
@@ -79,6 +88,8 @@ const CODES: Record<string, string> = { arrowup: "ArrowUp", arrowdown: "ArrowDow
  * Escape) worked on the screen under `root`.
  */
 export function padFocus(root: () => ParentNode | null) {
+  /** The keyboard on the screen, while one's up. */
+  let board: PadKeyboard | null = null;
   const go = (by: number) => {
     const at = root();
     if (!at) return;
@@ -92,7 +103,18 @@ export function padFocus(root: () => ParentNode | null) {
     next.focus();
     next.scrollIntoView?.({ block: "nearest" });
   };
-  return (key: string, down: boolean) => {
+  const send = (key: string, down: boolean) => {
+    if (board) {
+      if (!down) return;
+      // The shoulders finish with the field and go on, as they do from anything else.
+      if (key === "padnext" || key === "padprev") {
+        board.close();
+        go(key === "padnext" ? 1 : -1);
+        return;
+      }
+      board.key(key);
+      return;
+    }
     if (key === "padnext" || key === "padprev") {
       if (down) go(key === "padnext" ? 1 : -1);
       return;
@@ -100,10 +122,18 @@ export function padFocus(root: () => ParentNode | null) {
     const code = CODES[key];
     if (!code) return;
     const el = deepActive();
-    // Nothing to work: the arrows go between things, like the shoulders.
+    // Nothing to work: the arrows (or A) go between things, like the shoulders.
     if (!el) {
+      if (down && key === "enter") go(1);
       if (down && (key === "arrowdown" || key === "arrowright")) go(1);
       if (down && (key === "arrowup" || key === "arrowleft")) go(-1);
+      return;
+    }
+    // A plain button or link, or a field for words with no list to it, uses no arrows of its own:
+    // they go between things (a field's words come from the keyboard, on A).
+    const plainField = !!wordsField(el) && el.getAttribute("role") !== "combobox" && !el.hasAttribute("aria-autocomplete") && !el.hasAttribute("list") && !(el instanceof HTMLTextAreaElement);
+    if (key.startsWith("arrow") && (plainField || el.matches("button, a[href], summary")) && !el.closest('[role="tablist"], [role="radiogroup"], [role="listbox"], [role="menu"], [role="toolbar"], [role="grid"]')) {
+      if (down) go(key === "arrowdown" || key === "arrowright" ? 1 : -1);
       return;
     }
     if (down && key.startsWith("arrow")) {
@@ -122,6 +152,162 @@ export function padFocus(root: () => ParentNode | null) {
       el.click();
       return;
     }
+    // A field for words: A brings up the keyboard.
+    const words = wordsField(el);
+    if (down && key === "enter" && words) {
+      board = padKeyboard(words, () => (board = null));
+      return;
+    }
     el.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key: code, code, bubbles: true, composed: true, cancelable: true }));
+  };
+  return Object.assign(send, {
+    /** Put the keyboard away, if it's up (the screen is going). */
+    close: () => board?.close(),
+  });
+}
+
+/** The keys on the keyboard, row by row. The last row's are words: shift, space, back, done. */
+const ROWS = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-"].map((row) => [...row]);
+const LAST = ["shift", "space", "back", "done"] as const;
+const LAST_SAYS: Record<(typeof LAST)[number], string> = { shift: "⇧ Aa", space: "Space", back: "⌫", done: "Done" };
+
+export interface PadKeyboard {
+  /** A controller's key, down: the arrows move, Enter presses the key picked out, Escape rubs out. */
+  key(key: string): void;
+  close(): void;
+  /** Where the cursor is, and whether capitals are on (for tests). */
+  readonly at: { row: number; col: number; caps: boolean };
+}
+
+/**
+ * A keyboard on the screen for `field`, over the bottom of the page (or inside the dialog that's
+ * open, so it isn't shut out of it): the d-pad moves round it, A types the key picked out, B rubs
+ * out (or, with nothing left, puts it away), Done puts it away and sends the field's form if it's
+ * in one. It can be tapped or clicked as well. It draws itself, so it looks the same wherever it is.
+ */
+export function padKeyboard(field: HTMLInputElement | HTMLTextAreaElement, closed: () => void): PadKeyboard {
+  const at = { row: 1, col: 0, caps: false };
+  const host = openDialog(document.body) ?? document.body;
+  const box = document.createElement("div");
+  box.className = "pad-keyboard";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Keyboard");
+  Object.assign(box.style, {
+    position: "fixed",
+    left: "50%",
+    bottom: "12px",
+    transform: "translateX(-50%)",
+    width: "min(640px, calc(100vw - 16px))",
+    zIndex: "2147483000",
+    padding: "10px",
+    borderRadius: "14px",
+    background: "rgba(20, 18, 28, 0.97)",
+    boxShadow: "0 8px 32px rgba(0, 0, 0, 0.6)",
+    border: "1px solid rgba(255, 255, 255, 0.18)",
+    color: "#f4f1ea",
+    font: "600 16px system-ui, sans-serif",
+    display: "grid",
+    gap: "6px",
+  } satisfies Partial<CSSStyleDeclaration>);
+  const shown = document.createElement("div");
+  Object.assign(shown.style, { padding: "6px 10px", borderRadius: "8px", background: "rgba(255, 255, 255, 0.08)", minHeight: "1.4em", whiteSpace: "pre", overflow: "hidden", textOverflow: "ellipsis" });
+  const hint = document.createElement("div");
+  hint.textContent = "A types · B rubs out · Done when finished";
+  Object.assign(hint.style, { fontSize: "12px", opacity: "0.7", textAlign: "center", fontWeight: "400" });
+  box.append(shown);
+  const keys: HTMLButtonElement[][] = [];
+  const rowsOf = [...ROWS.map((row) => row as string[]), [...LAST] as string[]];
+  rowsOf.forEach((row, r) => {
+    const line = document.createElement("div");
+    Object.assign(line.style, { display: "grid", gridTemplateColumns: r === ROWS.length ? "1fr 3fr 1fr 1.4fr" : `repeat(${row.length}, 1fr)`, gap: "5px" });
+    keys.push(
+      row.map((k, c) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.tabIndex = -1;
+        Object.assign(b.style, { padding: "10px 0", borderRadius: "8px", border: "1px solid rgba(255, 255, 255, 0.15)", background: "rgba(255, 255, 255, 0.07)", color: "inherit", font: "inherit", cursor: "pointer" });
+        // A tap or click types it too, without taking the focus from the field.
+        b.addEventListener("pointerdown", (e) => e.preventDefault());
+        b.addEventListener("click", () => {
+          at.row = r;
+          at.col = c;
+          press();
+        });
+        line.append(b);
+        return b;
+      }),
+    );
+    box.append(line);
+  });
+  box.append(hint);
+  host.append(box);
+
+  const value = () => field.value;
+  const write = (next: string) => {
+    const most = field.maxLength > 0 ? field.maxLength : Infinity;
+    typeInto(field, next.slice(0, most));
+    draw();
+  };
+  const draw = () => {
+    shown.textContent = value() || " ";
+    keys.forEach((row, r) =>
+      row.forEach((b, c) => {
+        const k = rowsOf[r]![c]!;
+        b.textContent = r === ROWS.length ? LAST_SAYS[k as (typeof LAST)[number]] : at.caps ? k.toUpperCase() : k;
+        const here = r === at.row && c === at.col;
+        b.style.background = here ? "#ffd84a" : k === "shift" && at.caps ? "rgba(255, 216, 74, 0.35)" : "rgba(255, 255, 255, 0.07)";
+        b.style.color = here ? "#1a1200" : "inherit";
+      }),
+    );
+  };
+  const close = () => {
+    if (!box.isConnected) return;
+    box.remove();
+    closed();
+  };
+  const press = () => {
+    const k = rowsOf[at.row]![at.col]!;
+    if (at.row < ROWS.length) {
+      write(value() + (at.caps ? k.toUpperCase() : k));
+      // Capitals for one letter, as a phone's shift is.
+      if (at.caps) at.caps = false;
+    } else if (k === "shift") at.caps = !at.caps;
+    else if (k === "space") write(value() + " ");
+    else if (k === "back") write(value().slice(0, -1));
+    else {
+      close();
+      field.focus();
+      field.form?.requestSubmit?.();
+      return;
+    }
+    draw();
+  };
+  const move = (dr: number, dc: number) => {
+    if (dr) {
+      // Up and down keep to about the same place across the row.
+      const from = rowsOf[at.row]!.length;
+      at.row = (at.row + dr + rowsOf.length) % rowsOf.length;
+      const to = rowsOf[at.row]!.length;
+      at.col = Math.min(to - 1, Math.floor(((at.col + 0.5) * to) / from));
+    } else at.col = (at.col + dc + rowsOf[at.row]!.length) % rowsOf[at.row]!.length;
+    draw();
+  };
+  // A new name starts with a capital.
+  if (!value()) at.caps = true;
+  draw();
+  return {
+    at,
+    close,
+    key(key) {
+      if (key === "arrowup") move(-1, 0);
+      else if (key === "arrowdown") move(1, 0);
+      else if (key === "arrowleft") move(0, -1);
+      else if (key === "arrowright") move(0, 1);
+      else if (key === "enter") press();
+      else if (key === "escape") {
+        if (value()) write(value().slice(0, -1));
+        else close();
+      }
+    },
   };
 }

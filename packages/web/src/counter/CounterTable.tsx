@@ -47,13 +47,15 @@ export function CounterTable({ rules, seed, onLeave }: Props) {
     const app = createApp({ render: () => h(Counter, { shift, ending: props.ending, onEvents: sounds, onAgain: () => setRun((n) => n + 1), onLeave }) });
     app.mount(el.current!);
     // A controller goes from one thing on the counter to the next and works it (padFocus.ts).
-    const pad = padPoller("counter", padFocus(() => el.current));
+    const focus = padFocus(() => el.current);
+    const pad = padPoller("counter", focus);
     let padFrame = requestAnimationFrame(function padTick() {
       pad.poll();
       padFrame = requestAnimationFrame(padTick);
     });
     return () => {
       cancelAnimationFrame(padFrame);
+      focus.close();
       shift.stop();
       app.unmount();
     };
