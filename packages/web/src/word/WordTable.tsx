@@ -29,6 +29,7 @@ import { RoomPanel } from "../room/RoomPanel";
 import { SoundButton } from "../SoundButton";
 import { TableSettingsButton } from "../TableSettings";
 import { Canvas, PlaceBoard, TraceGrid, type TraceFlash } from "./WordPieces";
+import { FlyingReactions, Gallery, Playback, savePicture } from "./Playback";
 
 export { PassTable } from "./PassTable";
 
@@ -242,6 +243,14 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
     }
   };
   const sendStroke = (stroke: WordStroke) => send({ type: view.canvas!.draw!.type, stroke });
+  // A reaction at most every quarter of a second: a finger drummed on the button isn't a stream of moves.
+  // (The game also caps how many a seat throws at one drawing.)
+  const lastThrow = useRef(0);
+  const throwIt = (emoji: string) => {
+    if (performance.now() - lastThrow.current < 250) return;
+    lastThrow.current = performance.now();
+    void send({ type: view.canvas!.react!.type, emoji });
+  };
 
   // A real keyboard: letters, Backspace and Enter, unless someone is typing in the chat.
   const keys = useRef({ add, back, submit, name });
@@ -326,7 +335,26 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
             </p>
           )}
           {gallows && <Gallows shown={gallows.shown} of={gallows.of} />}
-          {view.canvas && <Canvas canvas={watching ? { ...view.canvas, draw: null } : view.canvas} onStroke={sendStroke} />}
+          {view.canvas && (
+            <Canvas canvas={watching ? { ...view.canvas, draw: null } : view.canvas} onStroke={sendStroke}>
+              {view.canvas.reactions && <FlyingReactions reactions={view.canvas.reactions} />}
+            </Canvas>
+          )}
+          {/* Something to throw at the drawing as it's made. */}
+          {view.canvas?.react && !watching && !view.result && (
+            <div className="draw-react" role="group" aria-label="React to the drawing">
+              {view.canvas.react.emoji.map((emoji) => (
+                <button key={emoji} type="button" className="draw-react-btn" aria-label={`Throw ${emoji}`} onClick={() => throwIt(emoji)}>
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+          {view.whisper && (
+            <p className="word-whisper" role="status">
+              {view.whisper}
+            </p>
+          )}
           {view.boards.map((board) =>
             board.trace ? (
               <div key={board.id} className="trace-area">
@@ -580,6 +608,8 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
 
       {view.result && !view.over && (
         <div className="sheet">
+          {/* A drawing just finished: played back as it was drawn, the word now out. */}
+          {view.game === "drawguess" && view.canvas && view.canvas.strokes.length > 0 && <DrawnAgain view={view} react={watching || !view.canvas?.react ? null : throwIt} />}
           <ResultTable result={view.result} names={names} me={me} />
           {!watching && view.choices ? (
             view.choices.options.map((o, i) => (
@@ -604,11 +634,41 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
             </p>
           )}
           {view.result && <ResultTable result={view.result} names={names} me={me} untitled />}
+          {view.gallery && <Gallery drawings={view.gallery} names={names} me={me} />}
           <PlayAgain onAgain={onAgain} onLeave={onLeave} />
         </div>
       )}
       <h1 className="sr-only">{game.name}</h1>
     </main>
+  );
+}
+
+/** The drawing just finished, drawn again as it was made, to play again or keep, and a reaction or two for it now it's out. */
+function DrawnAgain({ view, react }: { view: WordView; react: ((emoji: string) => void) | null }) {
+  const [round, setRound] = useState(0);
+  const strokes = view.canvas!.strokes;
+  const word = view.words.find((w) => w.by === null && w.note === "It was")?.word ?? "drawing";
+  return (
+    <div className="drawn-again">
+      <div className="draw-paper">
+        <Playback strokes={strokes} label={`The drawing of ${word}, drawn again`} round={round} />
+        {view.canvas!.reactions && <FlyingReactions reactions={view.canvas!.reactions} />}
+      </div>
+      <div className="gallery-actions">
+        <button type="button" className="secondary small" onClick={() => setRound((n) => n + 1)}>
+          ↻ Again
+        </button>
+        <button type="button" className="secondary small" onClick={() => savePicture(strokes, word)}>
+          Keep the picture
+        </button>
+        {react &&
+          view.canvas!.react?.emoji.map((emoji) => (
+            <button key={emoji} type="button" className="draw-react-btn" aria-label={`Throw ${emoji}`} onClick={() => react(emoji)}>
+              {emoji}
+            </button>
+          ))}
+      </div>
+    </div>
   );
 }
 
