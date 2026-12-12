@@ -724,7 +724,6 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - Promoting writes packages/web/src/arcade/pinball/theme.json, which the table reads before what's
   saved.
 
-<<<<<<< HEAD
 ## Draw & Guess: a sketchbook, its drawings played back, and more to it
 
 Asked for: record the drawings, and make it look better and more fun. Asked which: a playback after
@@ -750,11 +749,9 @@ each drawing and a gallery at the end; hints, "so close!", reactions and better 
 - "So close!" shows to the guesser in a pill under the word; hint letters land in the tiles.
 - Draw for fun (the sketchbook on your own) and Pass the Picture get the new page and tools too;
   Draw for fun can play its drawing back.
-=======
 ## Shapestorm's multiplier on the bar is a number
 
 - The bar over the game drew Shapestorm's multiplier as a dot for each step (its stat is "mult",
   not "multiplier", so it wasn't taken for one), which at ×40 ran far past the edge. It's ×N now,
   like Shitstorm's. And any stat past 8 is drawn as a number rather than dots, and a row of dots
   can't grow past its cell, so the same can't happen to another game's stat.
->>>>>>> origin/main
