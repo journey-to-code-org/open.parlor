@@ -837,6 +837,9 @@ function Grid({ grid, view, names, mine, side, titled, scale, picked, asking, on
         style={three.style}
         role="group"
         aria-label={`${named(grid.label, names)}, ${grid.rows} by ${grid.cols}. Arrow keys move around it.`}
+        // A controller's d-pad walks the board as the arrow keys do, and starts here (arcade/padFocus.ts).
+        data-pad-arrows=""
+        data-pad-home=""
         onKeyDown={onKey}
         onPointerDownCapture={(e) => (pointer.current = e.pointerType || "mouse")}
         onPointerLeave={() => setOverCol(null)}

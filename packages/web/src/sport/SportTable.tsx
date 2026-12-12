@@ -885,6 +885,8 @@ export function SportTable({ view, names, act, onLeave, banner, chat, together, 
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={cancelPull}
+            // A controller starts here: its d-pad aims and sets the power, A shoots (arcade/padFocus.ts).
+            data-pad-home=""
             onKeyDown={onKeyDown}
           >
             <canvas ref={glCanvas} className="sport-gl" aria-hidden />

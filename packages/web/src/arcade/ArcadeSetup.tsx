@@ -15,6 +15,7 @@ import { Choice, Toggle } from "../RulesEditor";
 import { SetupLayout } from "../SetupLayout";
 import { OFFLINE_LINE, useOnline } from "../offline";
 import { arcadeSays, arcadeTagline } from "./flavour";
+import { PadMapping } from "./PadMapping";
 import { loadAimAssist, loadArcadeBest, loadArcadeCrew, loadArcadeHouse, loadArcadeRules, loadAutofire, loadMyHouses, saveArcadeCrew, saveArcadeHouse, saveAimAssist, saveArcadeRules, saveAutofire, type ArcadeRules } from "../storage";
 import { boardOf, fetchRuns, OFF_THE_BOARD, type HouseRun } from "./scores";
 import { HOUSE_MODE, loadStormMode, stormMode } from "./storm/mode";
@@ -397,7 +398,8 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
         </>
       }
       table={
-        id === "skyfire" ? (
+        <>
+        {id === "skyfire" ? (
           <Toggle label="Guns fire by themselves" description="Off: hold Z or Space to fire. On a touch screen they always fire while your finger is down." checked={autofire} onChange={setAutofire} />
         ) : id === "shapestorm" ? (
           <>
@@ -412,7 +414,9 @@ export function ArcadeSetup({ game: id, onHome, onPlay, onTogether }: Props) {
           <Toggle label="Friends take turns here" description="With more than one player, the others are people on this device taking turns at the same controls, a ball each, instead of computer players." checked={friends} onChange={(on) => (setFriends(on), savePinballFriends(on))} />
         ) : (
           <p className="fine">Sounds follow the switch at the bottom of the game's screen.</p>
-        )
+        )}
+        <PadMapping game={id} />
+        </>
       }
       about={
         <>

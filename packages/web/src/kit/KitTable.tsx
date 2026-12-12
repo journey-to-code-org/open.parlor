@@ -444,6 +444,7 @@ export function KitTable({
           <div
             {...holding.hand}
             className={`hand sortable ${breathe ? "breathe" : ""}`}
+            data-pad-home=""
             role="group"
             aria-label="Your hand"
             style={{ "--n": view.hand.length } as React.CSSProperties}
