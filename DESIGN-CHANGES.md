@@ -723,3 +723,10 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - Tunables gained a colour shape (#rrggbb) for this; the admin form shows it as a colour picker.
 - Promoting writes packages/web/src/arcade/pinball/theme.json, which the table reads before what's
   saved.
+
+## Shapestorm's multiplier on the bar is a number
+
+- The bar over the game drew Shapestorm's multiplier as a dot for each step (its stat is "mult",
+  not "multiplier", so it wasn't taken for one), which at ×40 ran far past the edge. It's ×N now,
+  like Shitstorm's. And any stat past 8 is drawn as a number rather than dots, and a row of dots
+  can't grow past its cell, so the same can't happen to another game's stat.
