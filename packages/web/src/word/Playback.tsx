@@ -3,12 +3,8 @@
 // drawing as they're thrown.
 import type { WordDrawing, WordStroke } from "@journey-to-code/games";
 import { useEffect, useRef, useState } from "react";
-import { inkLayer, inkLength, paintPage } from "./ink";
+import { inkLayer, inkLength, paintPage, playbackClock } from "./ink";
 
-/** How long a playback takes: quick for a few lines, never long for a busy picture. */
-export function playbackMs(strokes: readonly WordStroke[]): number {
-  return Math.max(2500, Math.min(9000, inkLength(strokes) * 9));
-}
 
 /**
  * A drawing on its page, drawn again as it was made when `playing` (a fresh `round` starts it over),
@@ -38,13 +34,14 @@ export function Playback({ strokes, label, playing = true, round = 0, onDone, cl
       still();
       return;
     }
-    const ms = playbackMs(strokes);
+    // At the speed it was drawn (each stroke says how long it took), a slow drawing sped up to fit.
+    const clock = playbackClock(strokes);
     let begun = 0;
     let frame = requestAnimationFrame(function tick(now) {
       begun ||= now;
-      const t = Math.min(1, (now - begun) / ms);
-      paintPage(pen, inkLayer(strokes, px, px, t * all), px, px);
-      if (t < 1) frame = requestAnimationFrame(tick);
+      const t = now - begun;
+      paintPage(pen, inkLayer(strokes, px, px, t >= clock.total ? all : clock.at(t)), px, px);
+      if (t < clock.total) frame = requestAnimationFrame(tick);
       else done.current?.();
     });
     return () => cancelAnimationFrame(frame);

@@ -131,6 +131,39 @@ function fill(ink: CanvasRenderingContext2D, stroke: WordStroke, w: number, h: n
   ink.putImageData(image, 0, 0);
 }
 
+/**
+ * A playback's clock: how far into the drawing (in `inkLength`'s count) it is `t` ms in. Each line
+ * takes as long as it took to draw (`ms`, when it says), or a steady pace by its points; a fill a
+ * moment; and a little pause between strokes. A slow drawing is sped up to fit in `most` ms, a
+ * quick one never goes faster than it was drawn.
+ */
+export function playbackClock(strokes: readonly WordStroke[], most = 12_000) {
+  const PAUSE = 140;
+  const spans = strokes.map((s) => (s.fill ? 320 : (s.ms ?? (s.points.length / 2) * 9)));
+  const raw = spans.reduce((a, b) => a + b + PAUSE, 0);
+  const k = raw > most ? most / raw : 1;
+  const total = Math.max(1, raw * k);
+  return {
+    total,
+    at(t: number) {
+      let left = t / k;
+      let done = 0;
+      for (let i = 0; i < strokes.length; i++) {
+        const s = strokes[i]!;
+        const len = s.fill ? FILL_LENGTH : s.points.length / 2;
+        if (left >= spans[i]!) {
+          done += len;
+          left -= spans[i]! + PAUSE;
+          if (left < 0) return done;
+          continue;
+        }
+        return done + (len * left) / spans[i]!;
+      }
+      return done;
+    },
+  };
+}
+
 /** How long a drawing is, as a playback counts it: a point of a line is one, a fill is a few. */
 export function inkLength(strokes: readonly WordStroke[]): number {
   return strokes.reduce((n, s) => n + (s.fill ? FILL_LENGTH : s.points.length / 2), 0);

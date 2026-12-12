@@ -243,6 +243,14 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
     }
   };
   const sendStroke = (stroke: WordStroke) => send({ type: view.canvas!.draw!.type, stroke });
+  // A reaction at most every quarter of a second: a finger drummed on the button isn't a stream of moves.
+  // (The game also caps how many a seat throws at one drawing.)
+  const lastThrow = useRef(0);
+  const throwIt = (emoji: string) => {
+    if (performance.now() - lastThrow.current < 250) return;
+    lastThrow.current = performance.now();
+    void send({ type: view.canvas!.react!.type, emoji });
+  };
 
   // A real keyboard: letters, Backspace and Enter, unless someone is typing in the chat.
   const keys = useRef({ add, back, submit, name });
@@ -336,7 +344,7 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
           {view.canvas?.react && !watching && !view.result && (
             <div className="draw-react" role="group" aria-label="React to the drawing">
               {view.canvas.react.emoji.map((emoji) => (
-                <button key={emoji} type="button" className="draw-react-btn" aria-label={`Throw ${emoji}`} onClick={() => void send({ type: view.canvas!.react!.type, emoji })}>
+                <button key={emoji} type="button" className="draw-react-btn" aria-label={`Throw ${emoji}`} onClick={() => throwIt(emoji)}>
                   {emoji}
                 </button>
               ))}
@@ -601,7 +609,7 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
       {view.result && !view.over && (
         <div className="sheet">
           {/* A drawing just finished: played back as it was drawn, the word now out. */}
-          {view.game === "drawguess" && view.canvas && view.canvas.strokes.length > 0 && <DrawnAgain view={view} react={watching ? null : (emoji) => void send({ type: view.canvas!.react!.type, emoji })} />}
+          {view.game === "drawguess" && view.canvas && view.canvas.strokes.length > 0 && <DrawnAgain view={view} react={watching || !view.canvas?.react ? null : throwIt} />}
           <ResultTable result={view.result} names={names} me={me} />
           {!watching && view.choices ? (
             view.choices.options.map((o, i) => (

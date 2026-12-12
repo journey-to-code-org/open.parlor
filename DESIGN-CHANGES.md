@@ -734,9 +734,14 @@ each drawing and a gallery at the end; hints, "so close!", reactions and better 
   over the paper, so the rubber rubs ink out back to the paper (and not to white), and a fill flows up
   to the lines. Lines are smoothed through every point the screen saw (coalesced pointer events), a
   long jump drawn straight so a quick corner stays a corner.
-- Tools in a tray under the page: a pen, the paint pot and the rubber; fifteen colours; four widths.
-- After each drawing it's played back, stroke by stroke as it was made (a fill counts as a few
-  points' time), over two and a half to nine seconds, with the result: "Again", "Keep the picture"
+- Tools in a tray under the page: a pen, the paint pot and the rubber; sixteen colours (white is a
+  paint again: the rubber is a pen of its own, so old drawings that rubbed out with white look as
+  they did); four widths.
+- A reaction at most every quarter of a second from one device (and the game caps each seat at
+  twenty a drawing).
+- After each drawing it's played back, stroke by stroke at the speed it was drawn (each stroke
+  says how long it took; a fill is a moment, and there's a breath between strokes; a slow drawing is
+  sped up to fit in twelve seconds), with the result: "Again", "Keep the picture"
   (a 1000-pixel PNG), and reactions now it's out. Someone who'd rather less motion sees it finished.
 - At the end, the gallery: every drawing, pinned up a little crooked, with what it was, who drew
   it, who got it and the reactions; one tapped is played back big, to play again or keep.

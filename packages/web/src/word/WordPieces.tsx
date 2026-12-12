@@ -6,7 +6,7 @@
 // - PlaceBoard: a board tiles are put on from your own hand (Criss-Crosswords). Tap a tile in your
 //   hand, then a square; tap a tile you put down to take it back.
 // - Canvas: a picture drawn a stroke at a time (Draw & Guess), with pens to draw it with.
-import { CANVAS_COLORS, CANVAS_ERASER, CANVAS_SIZES, STROKE_POINTS, type PlacedTile, type WordBoard, type WordCanvas, type WordStroke } from "@journey-to-code/games";
+import { CANVAS_COLORS, CANVAS_ERASER, CANVAS_SIZES, STROKE_MS, STROKE_POINTS, type PlacedTile, type WordBoard, type WordCanvas, type WordStroke } from "@journey-to-code/games";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { inkKeeper, inkLayer, paintPage } from "./ink";
 
@@ -249,6 +249,8 @@ export function Canvas({ canvas, onStroke, children }: { canvas: WordCanvas; onS
   /** Strokes drawn here that the table hasn't sent back yet: shown meanwhile, so the line doesn't vanish as the finger lifts. */
   const [waiting, setWaiting] = useState<WordStroke[]>([]);
   const live = useRef<number[] | null>(null);
+  /** When the line being drawn was begun, so it can say how long it took (for a playback at the speed it was drawn). */
+  const began = useRef(0);
   const keeper = useRef(inkKeeper());
   const scratch = useRef<HTMLCanvasElement | null>(null);
   const draw = canvas.draw;
@@ -319,6 +321,7 @@ export function Canvas({ canvas, onStroke, children }: { canvas: WordCanvas; onS
     if (tool === "fill") return send({ points: point(e), color, size, fill: true });
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     live.current = point(e);
+    began.current = performance.now();
     redraw();
   };
   const move = (e: React.PointerEvent) => {
@@ -339,7 +342,8 @@ export function Canvas({ canvas, onStroke, children }: { canvas: WordCanvas; onS
     const line = live.current;
     live.current = null;
     if (!line) return;
-    send({ points: line, color: penColor, size });
+    const ms = Math.min(STROKE_MS, Math.max(1, Math.round(performance.now() - began.current)));
+    send({ points: line, color: penColor, size, ms });
   };
 
   return (
