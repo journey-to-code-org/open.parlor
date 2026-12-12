@@ -724,6 +724,25 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - Promoting writes packages/web/src/arcade/pinball/theme.json, which the table reads before what's
   saved.
 
+## Moments at the table, and the computer players have a word about them
+
+Asked for: make the games more fun with shared features, table sports and board & dice games first.
+
+- Every table sport and board or dice game marks its moments now (games 0.1.64: a strike, a hole in
+  one, a Yacht, checkmate, down a snake), and the table makes something of each (kit/MomentShow.tsx):
+  a small one is a word at the top for a second and a half; a big one a gold banner that pops in;
+  one to remember a bigger banner with confetti and the winning fanfare. A bad one (a gutter ball, a
+  snake, a bust) is a groan in grey. Who it was is under it ("You" for you). Only what happens with
+  the table open is shown: nothing from before it opened.
+- On a green, a lane or a table, the moment waits for the ball to stop rolling (the table's `shown`
+  view already does). Bowling's moments are its callout under the ball, as they always were; the
+  callout now says the bigger ones in the game's words (DOUBLE!, TURKEY! 🦃, THE 7-10, PICKED UP!), and
+  the banner stays out of bowling, so nothing is said twice.
+- Computer players talk about moments (games 0.1.64, `reactToMoment`): the one whose moment it was
+  crows or groans, and another cheers or ribs them. The bigger the moment, the likelier; on a green
+  they wait for the ball to stop. It's in the chat bubbles they already had for hello and the end,
+  at a table in the browser and at a table on the server alike (games.ts, `talk.react`).
+- Wins in a row and your record were there already (record.ts): nothing new was needed for streaks.
 ## Draw & Guess: a sketchbook, its drawings played back, and more to it
 
 Asked for: record the drawings, and make it look better and more fun. Asked which: a playback after

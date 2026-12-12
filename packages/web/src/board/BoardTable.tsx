@@ -30,6 +30,7 @@ import { cellName, cellsAfter, colOf, kitGame, rowOf, type BoardGrid, type Board
 import { type TableSettings } from "@journey-to-code/rules";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bubble, TableChat, useBubbles, type ChatProps } from "../Chat";
+import { MomentShow } from "../kit/MomentShow";
 import { Confetti } from "../Confetti";
 import { placingSetting } from "../display";
 import { loadFeedbackSettings, play, saveFeedbackSettings } from "../feedback/sounds";
@@ -487,6 +488,7 @@ export function BoardTable({ view, names, act, onLeave, banner, watching, togeth
           <Bubble key={`${s}-${m.at}`} message={m} seat={s} />
         ))}
       </div>
+      <MomentShow moment={view.moment} names={names} me={watching ? null : me} />
 
       {view.result && !view.over && (
         <div className="sheet">

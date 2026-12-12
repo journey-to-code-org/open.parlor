@@ -3,7 +3,7 @@
 // A room's options say which game it is. Spades rooms keep the options they always had (the house
 // rules themselves), so tables and logs from before there were other games still work; any other
 // game's options carry `game`.
-import { KIT_GAMES, isBoardGame, isFieldGame, isKitGame, isSportGame, isWordGame, kitGame, kitGreet, reactToKit, type KitGameId, type ThinkBudget } from "@journey-to-code/games";
+import { KIT_GAMES, isBoardGame, isFieldGame, isKitGame, isSportGame, isWordGame, kitGame, kitGreet, reactToKit, reactToMoment, type KitGameId, type Moment, type ThinkBudget } from "@journey-to-code/games";
 import { palaceGreet, palaceReplyTo, reactToPalace, type PalaceState } from "@journey-to-code/palace";
 import { sharedView, type RoomDefinition } from "@journey-to-code/rooms/server";
 import { cleanSettings, greet, reactToMove, replyTo, type GameState, type RulePreset, type Seat } from "@journey-to-code/rules";
@@ -232,7 +232,19 @@ export const talk = {
     if (game === "palace") return reactToPalace(before as PalaceState, after as PalaceState, cast);
     if (game === "spades") return reactToMove(before as GameState, after as GameState, cast as { bots: { seat: Seat; name: string }[] });
     const kit = kitGame(game)!;
-    return reactToKit(kit.summary(before), kit.summary(after), cast);
+    const said = reactToKit(kit.summary(before), kit.summary(after), cast);
+    // A moment (a strike, a Yacht, checkmate: on a sport's or a board's view): the one whose it is,
+    // if a bot, crows or groans, and another has a word. On a green or a lane after the ball has
+    // stopped rolling on the screens. Views are the same for every seat as far as a moment goes.
+    if (isSportGame(game) || isBoardGame(game)) {
+      const was = (kit.view(before, 0) as { moment?: Moment | null }).moment?.id ?? 0;
+      const now = (kit.view(after, 0) as { moment?: Moment | null }).moment;
+      if (now && now.id > was) {
+        const wait = isSportGame(game) ? 3200 : 0;
+        said.push(...reactToMoment(now, cast).map((r) => ({ ...r, delay: r.delay + wait })));
+      }
+    }
+    return said;
   },
   // Anything but spades answers in the shared reply lines (they're the same cast).
   reply: (game: GameId, text: string, seat: number, cast: Cast): Remark[] =>
