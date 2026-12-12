@@ -738,7 +738,7 @@ Asked for: make the games more fun with shared features, table sports and board 
   view already does). Bowling's moments are its callout under the ball, as they always were; the
   callout now says the bigger ones in the game's words (DOUBLE!, TURKEY! 🦃, THE 7-10, PICKED UP!), and
   the banner stays out of bowling, so nothing is said twice.
-- Computer players talk about moments (rules 0.1.1, `reactToMoment`): the one whose moment it was
+- Computer players talk about moments (games 0.1.64, `reactToMoment`): the one whose moment it was
   crows or groans, and another cheers or ribs them. The bigger the moment, the likelier; on a green
   they wait for the ball to stop. It's in the chat bubbles they already had for hello and the end,
   at a table in the browser and at a table on the server alike (games.ts, `talk.react`).
