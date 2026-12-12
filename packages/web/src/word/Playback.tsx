@@ -2,7 +2,7 @@
 // Draw & Guess, and in the gallery at the end), the gallery itself, and reactions flying up off a
 // drawing as they're thrown.
 import type { WordDrawing, WordStroke } from "@journey-to-code/games";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { inkLayer, inkLength, paintPage, playbackClock } from "./ink";
 
 
@@ -14,6 +14,12 @@ export function Playback({ strokes, label, playing = true, round = 0, onDone, cl
   const ref = useRef<HTMLCanvasElement>(null);
   const done = useRef(onDone);
   done.current = onDone;
+  // The drawing as it is, not the list it came in: the table hands over a fresh copy of the same
+  // strokes with every change at the table (a reaction thrown, someone pressing "Next drawing"), and
+  // a playback that started over each time would never get to the end.
+  const drawing = useMemo(() => strokes.map((s) => `${s.color}/${s.size}/${s.fill ? 1 : 0}/${s.points.join(",")}`).join("|"), [strokes]);
+  const latest = useRef(strokes);
+  latest.current = strokes;
 
   useEffect(() => {
     const el = ref.current;
@@ -28,6 +34,7 @@ export function Playback({ strokes, label, playing = true, round = 0, onDone, cl
     };
     const px = size();
     const pen = el.getContext("2d")!;
+    const strokes = latest.current;
     const all = inkLength(strokes);
     const still = () => paintPage(pen, inkLayer(strokes, px, px), px, px);
     if (!playing || !strokes.length || matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -45,7 +52,8 @@ export function Playback({ strokes, label, playing = true, round = 0, onDone, cl
       else done.current?.();
     });
     return () => cancelAnimationFrame(frame);
-  }, [strokes, playing, round]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawing, playing, round]);
 
   return <canvas ref={ref} className={`draw-canvas playback${className ? ` ${className}` : ""}`} role="img" aria-label={label} />;
 }
