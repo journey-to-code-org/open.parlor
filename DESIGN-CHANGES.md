@@ -786,3 +786,9 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - An arcade game, Zubra Quest, Air Hockey, Pink Slips and Delbie's Counter read the controller
   themselves, and claim it while they're open (pad.ts, `claimPad`), so the two never both act.
 - Nothing is polled until a controller is plugged in.
+## Shapestorm's multiplier on the bar is a number
+
+- The bar over the game drew Shapestorm's multiplier as a dot for each step (its stat is "mult",
+  not "multiplier", so it wasn't taken for one), which at ×40 ran far past the edge. It's ×N now,
+  like Shitstorm's. And any stat past 8 is drawn as a number rather than dots, and a row of dots
+  can't grow past its cell, so the same can't happen to another game's stat.
