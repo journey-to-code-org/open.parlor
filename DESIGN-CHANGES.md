@@ -723,3 +723,66 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - Tunables gained a colour shape (#rrggbb) for this; the admin form shows it as a colour picker.
 - Promoting writes packages/web/src/arcade/pinball/theme.json, which the table reads before what's
   saved.
+
+## Controllers at the arcade, with their buttons mapped
+
+- Every game played at the arcade table (Shitstorm, Shapestorm, Iceberg Ahead!, Chip Stack, Tower
+  of Ryan) takes a controller. Each game's setup screen has "Playing with a controller? Set its
+  buttons": every move with its button, "Change" to press the one you want (Escape or eight seconds
+  without a press cancels), and "Back to the usual buttons". Mappings are kept in this browser, one
+  per game.
+- A controller's buttons are held down as the keys the game already answers to (pad.ts), so the
+  games' controls didn't change. Shapestorm's sticks stay sticks (the mapping only says which stick
+  moves and which aims; giving one move the other's stick swaps them), and its second to fourth
+  controllers use the same mapping.
+- Start pauses, or once a game is over plays again, in every game.
+- A button given to a move is taken from whatever move had it, so one button never does two things.
+- Tower of Ryan: the d-pad or stick moves a cursor over the field (the first press shows it where
+  it is), the shoulders go through the shop, A builds what's picked or picks out the tower there
+  (with a controller, A builds straight away, as a mouse click does: the cursor has already shown
+  where it would go and what it'd reach), B puts it down, X upgrades, Y sells, RT sends the next
+  wave, LT undoes, Back raids, the left stick's press is the blizzard. A held direction repeats.
+- Chip Stack: up and down (or the shoulders) go through the shop, picked out in gold and kept in
+  sight; Y buys it.
+- Air Hockey: a mallet on the stick, as far as a held key moves it in a tick at full tilt. The
+  first controller moved takes the near end, the next the far end; the far end's player faces the
+  other way, so their stick is turned round to match.
+- Zubra Quest: the d-pad or stick walks (and goes up and down the title's list, repeating when
+  held), A and B are the game's A and B, Y or RB changes tool, Start begins or pauses.
+- Pink Slips is its own game in a frame and knows only keys: the parlor presses the controller's
+  buttons into the frame as the keys they're mapped to (RT gas, LT brake or clutch, the shoulders
+  shift, X nitrous, A picks, B goes back). Its mapping is behind a 🎮 button in its top bar, as it
+  has no setup screen.
+- Delbie's Counter is forms: the shoulders (or d-pad left and right) go from one thing on the
+  screen to the next, into the components' shadow roots and only within a dialog when one's open;
+  A presses a button, tab or choice, or is Enter on anything else; the arrows go to what has the
+  focus (a list, a choice); B is Escape. A number field (the change to hand back, a count) is dialled:
+  up and down a dollar, left and right a cent.
+- A field that wants words (a part's name at the counter, a name for the leaderboard) brings up a
+  keyboard on the screen when a controller presses A on it: the d-pad moves round it, A types, B
+  rubs out (and with nothing left puts it away), Done puts it away and sends the field's form (so
+  "Put me on it" goes at once). The first letter of an empty field is a capital, as on a phone.
+  It's only for a controller: only a controller's A brings it up (a tap, a click or a key on a
+  field never does), and it goes the moment a real keyboard is typed on (the key still types) or
+  the screen is touched or clicked anywhere but on it; while it's up its keys can be tapped. It draws itself (not from the stylesheet), so it looks the same
+  inside a component or a dialog; with a dialog open it goes inside it, so the dialog doesn't shut
+  it out. The shoulders finish with the field and go on to the next thing.
+- On a plain button, or a field for words with no list to it, the d-pad goes between things, so
+  the d-pad alone gets round a form; in a list, a choice or a combobox the arrows are its own.
+- When an arcade game is paused or over, a controller also works the card on the screen, as it
+  works the counter: its buttons, and the name for the leaderboard on that keyboard. That card's
+  buttons are the ones every other screen has (set in any table's ⚙︎ sheet). Start doesn't start
+  the next game while a name is being typed there.
+- A controller works every screen now, not only the arcade's (arcade/PadAnywhere.tsx, mounted once
+  for the whole app): the card, board, word, sport and field tables, the menus and setup screens.
+  The bumpers go on to the next thing and back; A presses (plays a card, taps a cell, shoots, picks);
+  B goes back (closes a sheet); the d-pad goes to whatever has the focus as the keyboard's arrows
+  would, so it walks a board's cells and aims a shot (up and down the power), and on a plain button
+  it goes to the nearest thing that way on the screen. Text fields bring up the keyboard on the
+  screen. Its buttons can be changed in the ⚙︎ sheet at any table.
+- Two marks on a page help it: `data-pad-arrows` on something whose arrows are its own (a board's
+  grid), and `data-pad-home` on where the controller starts when nothing has the focus: the board,
+  the stage to aim on, your hand of cards, the word game's keyboard.
+- An arcade game, Zubra Quest, Air Hockey, Pink Slips and Delbie's Counter read the controller
+  themselves, and claim it while they're open (pad.ts, `claimPad`), so the two never both act.
+- Nothing is polled until a controller is plugged in.
