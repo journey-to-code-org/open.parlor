@@ -836,3 +836,10 @@ each drawing and a gallery at the end; hints, "so close!", reactions and better 
   not "multiplier", so it wasn't taken for one), which at ×40 ran far past the edge. It's ×N now,
   like Shitstorm's. And any stat past 8 is drawn as a number rather than dots, and a row of dots
   can't grow past its cell, so the same can't happen to another game's stat.
+
+## Draw & Guess: the playback no longer starts over
+
+Reported: the replay "repeats strangely". It started over every time the table changed at all: the
+table hands over a fresh copy of the same strokes with every move anyone makes (a reaction thrown,
+someone pressing "Next drawing"), and the playback started again on each new copy. It now starts
+again only when the drawing itself is different, or when "Again" is pressed.
