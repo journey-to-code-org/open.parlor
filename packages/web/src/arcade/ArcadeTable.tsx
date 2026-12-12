@@ -820,11 +820,16 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     // once the game is over starts the next.
     freshPadMap();
     const release = claimPad();
-    const pad = padPoller(id, (key, down, repeat) => press(key === "pause" ? (over && !shared ? "enter" : "p") : key, down, repeat));
+    const pad = padPoller(id, (key, down, repeat) => {
+      // Start is "play again" on the end card, but not while a name is being typed there on the keyboard.
+      if (key === "pause" && card.typing()) return;
+      press(key === "pause" ? (over && !shared ? "enter" : "p") : key, down, repeat);
+    });
     // Paused or over, a controller also works the card on the screen: its buttons, and the name for
-    // the leaderboard, on a keyboard of its own (padFocus.ts). It moves as Delbie's Counter's does.
+    // the leaderboard, on a keyboard of its own (padFocus.ts). Its buttons are the ones everywhere
+    // else has (set in any table's ⚙︎ sheet).
     const card = padFocus(() => document.querySelector(".arcade-sheet"));
-    const cardPad = padPoller("counter", card);
+    const cardPad = padPoller("everywhere", card);
     let carding = false;
     let padFrame = requestAnimationFrame(function padTick() {
       pad.poll();

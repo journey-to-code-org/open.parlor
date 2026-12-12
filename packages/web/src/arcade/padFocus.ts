@@ -208,6 +208,8 @@ export function padFocus(root: () => ParentNode | null) {
   return Object.assign(send, {
     /** Put the keyboard away, if it's up (the screen is going). */
     close: () => board?.close(),
+    /** Whether the keyboard is up: something is being typed. */
+    typing: () => board !== null,
   });
 }
 

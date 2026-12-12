@@ -771,7 +771,8 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
   the d-pad alone gets round a form; in a list, a choice or a combobox the arrows are its own.
 - When an arcade game is paused or over, a controller also works the card on the screen, as it
   works the counter: its buttons, and the name for the leaderboard on that keyboard. That card's
-  buttons follow Delbie's Counter's mapping.
+  buttons are the ones every other screen has (set in any table's ⚙︎ sheet). Start doesn't start
+  the next game while a name is being typed there.
 - A controller works every screen now, not only the arcade's (arcade/PadAnywhere.tsx, mounted once
   for the whole app): the card, board, word, sport and field tables, the menus and setup screens.
   The bumpers go on to the next thing and back; A presses (plays a card, taps a cell, shoots, picks);
