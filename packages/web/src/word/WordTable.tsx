@@ -493,7 +493,7 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
 
         {/* A keyboard, for typing a word anywhere, or naming one letter. */}
         {((entry && !pool && !traceBoard) || pick) && (
-          <div className="word-keyboard" role="group" aria-label={pick ? pick.prompt : entry!.prompt}>
+          <div className="word-keyboard" role="group" aria-label={pick ? pick.prompt : entry!.prompt} data-pad-home="">
             <p className="word-prompt">{pick ? pick.prompt : entry!.prompt}</p>
             {ROWS.map((row, r) => (
               <div key={r} className="word-key-row">

@@ -1,4 +1,5 @@
 import { Component, StrictMode, type ReactNode } from "react";
+import { PadAnywhere } from "./arcade/PadAnywhere";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { noteError, openReport, watchForErrors } from "./bugReport";
@@ -77,6 +78,7 @@ function start() {
       <OfflineGames />
       <ReportProblem />
       <GameRequest />
+      <PadAnywhere />
     </StrictMode>,
   );
 }

@@ -1,6 +1,7 @@
 // Keys and fingers turned into a pilot's controls for a tick. Each arcade game has its own idea
 // of an input, so each has its own controls here; the arcade table asks for the ones that go with
 // its game.
+import { loadPadMap, padHas, padStick, type PadMap } from "./pad";
 import { SHAPESTORM_FIELD, SHAPESTORM_NO_AIM, SHAPESTORM_SPEED, SKYFIRE_SPEED, type ArcadeGameId, type BulwarkInput, type ChipStackInput, type PinballInput, type ShapestormInput, type SkyfireInput, type TowerKind } from "@journey-to-code/games";
 
 export interface ArcadeControls<I> {
@@ -146,21 +147,31 @@ export function assistAim(angle: number, ship: [number, number] | null, targets:
 /** How far a controller's stick has to go before it counts. */
 const STICK_DEAD = 0.25;
 
+/** Shapestorm's controller mapping, read again when a new game begins (see `freshPadMap`). */
+let stormMap: PadMap | null = null;
+/** Read the controller mapping afresh: it may have been changed on the setup screen. */
+export function freshPadMap() {
+  stormMap = null;
+}
+
 /**
- * A controller (gamepad) as Shapestorm's controls: the left stick moves, the right stick aims (and
- * so fires), and a bumper, a trigger or A is a bomb. Null when there's no controller in that place,
- * or it hasn't been touched since it was plugged in (a controller lying on the sofa isn't a pilot).
+ * A controller (gamepad) as Shapestorm's controls: as the mapping says (pad.ts), by default the left
+ * stick moves, the right stick aims (and so fires), and a bumper, a trigger or A is a bomb. Null when
+ * there's no controller in that place, or it hasn't been touched since it was plugged in (a
+ * controller lying on the sofa isn't a pilot).
  */
 export function shapestormPad(index: number): ShapestormInput | null {
   if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return null;
   const pad = navigator.getGamepads()[index];
   if (!pad || !pad.connected) return null;
-  const ax = pad.axes[0] ?? 0;
-  const ay = pad.axes[1] ?? 0;
-  const rx = pad.axes[2] ?? 0;
-  const ry = pad.axes[3] ?? 0;
-  const pressed = (i: number) => !!pad.buttons[i]?.pressed;
-  const bomb = pressed(0) || pressed(4) || pressed(5) || pressed(6) || pressed(7);
+  const map = (stormMap ??= loadPadMap("shapestorm"));
+  const moveStick = padStick(map, "move", 0) * 2;
+  const aimStick = padStick(map, "aim", 1) * 2;
+  const ax = pad.axes[moveStick] ?? 0;
+  const ay = pad.axes[moveStick + 1] ?? 0;
+  const rx = pad.axes[aimStick] ?? 0;
+  const ry = pad.axes[aimStick + 1] ?? 0;
+  const bomb = (map.bomb ?? []).some((c) => padHas(pad, c));
   const moving = Math.hypot(ax, ay) > STICK_DEAD;
   const aiming = Math.hypot(rx, ry) > STICK_DEAD;
   if (moving || aiming || bomb) touchedPads.add(index);
@@ -389,8 +400,9 @@ export function chipStackControls(): ArcadeControls<ChipStackInput> {
  * (or the right Shift) the right; Space or the down arrow, held, pulls the plunger back; X and .
  * nudge left and right. On a touch screen a finger on the left half is the left flipper and one on
  * the right half the right (both at once to launch, or any finger while a ball's on the plunger),
- * and a quick flick upward nudges that way. A controller: the shoulder buttons or triggers flip, A
- * launches, the left stick pushed hard left or right nudges.
+ * and a quick flick upward nudges that way. A controller holds down these keys, as its mapping says
+ * (pad.ts): by default the shoulder buttons or triggers flip, A launches, the left stick pushed hard
+ * left or right nudges.
  */
 export function pinballControls(options: { bounds: () => DOMRect | null; ready: () => boolean }): ArcadeControls<PinballInput> {
   const keys = new Set<string>();
@@ -401,27 +413,18 @@ export function pinballControls(options: { bounds: () => DOMRect | null; ready: 
     const box = options.bounds();
     return box && x < box.left + box.width / 2 ? "left" : "right";
   };
-  const pad = () => {
-    if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return null;
-    return [...navigator.getGamepads()].find((p) => p && p.connected) ?? null;
-  };
   return {
     specialLabel: "Nudge",
     read() {
-      const p = pad();
-      const pressed = (i: number) => !!p?.buttons[i]?.pressed;
       const touch = [...fingers.values()];
       // While a ball waits on the plunger, a finger anywhere is the plunger, not a flipper.
       const waiting = options.ready();
       const touchLeft = !waiting && touch.some((f) => f.half === "left");
       const touchRight = !waiting && touch.some((f) => f.half === "right");
-      const left = keys.has("z") || keys.has("arrowleft") || keys.has("shiftleft") || pressed(4) || pressed(6) || touchLeft;
-      const right = keys.has("/") || keys.has("arrowright") || keys.has("shiftright") || pressed(5) || pressed(7) || touchRight;
+      const left = keys.has("z") || keys.has("arrowleft") || keys.has("shiftleft") || touchLeft;
+      const right = keys.has("/") || keys.has("arrowright") || keys.has("shiftright") || touchRight;
       // Held pulls the plunger back; let go to launch.
-      const launch = keys.has(" ") || keys.has("arrowdown") || keys.has("enter") || pressed(0) || (waiting && touch.length > 0);
-      const stick = p?.axes[0] ?? 0;
-      if (stick < -0.85 && nudgeTicks === 0) nudge = -1;
-      if (stick > 0.85 && nudgeTicks === 0) nudge = 1;
+      const launch = keys.has(" ") || keys.has("arrowdown") || keys.has("enter") || (waiting && touch.length > 0);
       // A nudge is a moment: held for a few ticks, then let go, so the next one counts.
       let out = 0;
       if (nudge !== 0) {

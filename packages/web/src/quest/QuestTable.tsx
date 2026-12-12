@@ -9,6 +9,7 @@
 // A game on the kit has to end, so a hero left alone for five minutes goes to sleep. That is for
 // logs and tests. Here the game simply stops when nobody has touched it for a while, or the page
 // is hidden, and waits.
+import { claimPad, padPoller } from "../arcade/pad";
 import { QUEST_TOOLS, zubraQuest, type ArcadeView, type QuestInput, type QuestState } from "@journey-to-code/games";
 import { useEffect, useRef, useState } from "react";
 import { setArcadeSound, wakeArcadeSound } from "../arcade/sounds";
@@ -173,10 +174,15 @@ export function QuestTable({ rules, seed, onLeave }: Props) {
 
     const onKey = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      const isDown = e.type === "keydown";
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "tab"].includes(key)) e.preventDefault();
+      press(key, e.type === "keydown", e.repeat);
+    };
+    /** A key down or up, from the keyboard or a controller (pad.ts holds its buttons down as keys). */
+    const press = (key: string, isDown: boolean, repeat: boolean) => {
+      const e = { repeat };
       if (isDown) wakeArcadeSound();
-      if (isDown && !e.repeat) {
+      // On the title's list a held stick goes on down it; in play a held direction is just held.
+      if (isDown && (!e.repeat || (l.mode === "title" && !l.how))) {
         if (l.mode === "title" && !l.how) {
           const menu = linesRef.current;
           if (key === "arrowup" || key === "w") l.choice = (l.choice + menu.length - 1) % menu.length;
@@ -190,7 +196,14 @@ export function QuestTable({ rules, seed, onLeave }: Props) {
       if (isDown) l.keys.add(key);
       else l.keys.delete(key);
     };
-    const onBlur = () => { l.keys.clear(); l.stick = [0, 0]; l.a = false; l.b = false; };
+    // A controller: Start begins, pauses or carries on, as Enter does.
+    const release = claimPad();
+    const pad = padPoller("zubraquest", (key, down, repeat) => press(key === "pause" ? "enter" : key, down, !!repeat));
+    let padFrame = requestAnimationFrame(function padTick() {
+      pad.poll();
+      padFrame = requestAnimationFrame(padTick);
+    });
+    const onBlur = () => { pad.clear(); l.keys.clear(); l.stick = [0, 0]; l.a = false; l.b = false; };
     const onHide = () => document.hidden && pause();
     /** A finger on the title screen picks the line it is on. */
     const tap = (e: PointerEvent) => {
@@ -216,6 +229,8 @@ export function QuestTable({ rules, seed, onLeave }: Props) {
       cancelAnimationFrame(raf);
       music.stop();
       keep();
+      cancelAnimationFrame(padFrame);
+      release();
       removeEventListener("keydown", onKey);
       removeEventListener("keyup", onKey);
       removeEventListener("blur", onBlur);

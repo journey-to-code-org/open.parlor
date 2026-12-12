@@ -1,4 +1,5 @@
 import { PACES, SKILLS, TURN_TIMERS, type TableSettings } from "@journey-to-code/rules";
+import { PadMapping } from "./arcade/PadMapping";
 import { createContext, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Choice } from "./RulesEditor";
@@ -356,6 +357,8 @@ export function TableSettingsButton({
               <PlayersFields />
               {!solo && <h3>On this device</h3>}
               <DisplayFields sport={sport} stones={stones} depth={depth} cards={cards} chips={chips} />
+              {/* A controller's buttons, for every table that isn't an arcade game's (those set theirs on their own setup screens). */}
+              <PadMapping game="everywhere" />
               {anythingMoved && (
                 <button type="button" className="link" onClick={putEverythingBack}>
                   Put the buttons I've moved back
