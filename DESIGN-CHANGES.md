@@ -723,3 +723,24 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - Tunables gained a colour shape (#rrggbb) for this; the admin form shows it as a colour picker.
 - Promoting writes packages/web/src/arcade/pinball/theme.json, which the table reads before what's
   saved.
+
+## Draw & Guess: a sketchbook, its drawings played back, and more to it
+
+Asked for: record the drawings, and make it look better and more fun. Asked which: a playback after
+each drawing and a gallery at the end; hints, "so close!", reactions and better tools; a sketchbook look.
+
+- The page is a sketchbook's (word/ink.ts): warm paper with a little grain, ruled faintly with a
+  margin, a spiral binding along the top; the table is a wooden desk. Ink is on a layer of its own
+  over the paper, so the rubber rubs ink out back to the paper (and not to white), and a fill flows up
+  to the lines. Lines are smoothed through every point the screen saw (coalesced pointer events), a
+  long jump drawn straight so a quick corner stays a corner.
+- Tools in a tray under the page: a pen, the paint pot and the rubber; fifteen colours; four widths.
+- After each drawing it's played back, stroke by stroke as it was made (a fill counts as a few
+  points' time), over two and a half to nine seconds, with the result: "Again", "Keep the picture"
+  (a 1000-pixel PNG), and reactions now it's out. Someone who'd rather less motion sees it finished.
+- At the end, the gallery: every drawing, pinned up a little crooked, with what it was, who drew
+  it, who got it and the reactions; one tapped is played back big, to play again or keep.
+- Reactions thrown fly up off the page and fade; only ones thrown after the drawing was first seen fly.
+- "So close!" shows to the guesser in a pill under the word; hint letters land in the tiles.
+- Draw for fun (the sketchbook on your own) and Pass the Picture get the new page and tools too;
+  Draw for fun can play its drawing back.
