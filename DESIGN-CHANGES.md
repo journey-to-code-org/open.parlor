@@ -723,3 +723,21 @@ Asked for, after Wizard Pinball looked flat and empty: a tilted 3-D table, ramps
 - Tunables gained a colour shape (#rrggbb) for this; the admin form shows it as a colour picker.
 - Promoting writes packages/web/src/arcade/pinball/theme.json, which the table reads before what's
   saved.
+
+## Controllers at the arcade, with their buttons mapped
+
+- Every game played at the arcade table (Shitstorm, Shapestorm, Iceberg Ahead!, Chip Stack, Tower
+  of Ryan) takes a controller. Each game's setup screen has "Playing with a controller? Set its
+  buttons": every move with its button, "Change" to press the one you want (Escape or eight seconds
+  without a press cancels), and "Back to the usual buttons". Mappings are kept in this browser, one
+  per game.
+- A controller's buttons are held down as the keys the game already answers to (pad.ts), so the
+  games' controls didn't change. Shapestorm's sticks stay sticks (the mapping only says which stick
+  moves and which aims; giving one move the other's stick swaps them), and its second to fourth
+  controllers use the same mapping.
+- Start pauses, or once a game is over plays again, in every game.
+- A button given to a move is taken from whatever move had it, so one button never does two things.
+- Tower of Ryan's building still needs a finger or the mouse (a controller sends waves, undoes,
+  raids and calls the blizzard); Chip Stack's controller taps and catches the gold but doesn't shop.
+  Air Hockey, Zubra Quest, Pink Slips and Delbie's Counter have screens of their own and aren't
+  covered yet.

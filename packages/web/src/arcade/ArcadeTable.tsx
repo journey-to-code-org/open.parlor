@@ -15,7 +15,8 @@ import { loadAimAssist, loadArcadeBest, loadArcadeHouse, loadAutofire, loadName,
 import { boardOf, OFF_THE_BOARD, sendRun, sendToLeaders, type HouseRun } from "./scores";
 import { leadersHere, raceUrl, sendOn } from "../leaders";
 import { wants3d } from "../display";
-import { controlsFor, shapestormPad, type ShapestormPads } from "./controls";
+import { controlsFor, freshPadMap, shapestormPad, type ShapestormPads } from "./controls";
+import { padPoller } from "./pad";
 import { createPredictor, type Frame } from "./predict";
 import { mountArcadeSheets, type SheetsProps } from "../solid/arcade/Sheets";
 import { LiveSolidIsland } from "../wifi/island";
@@ -750,8 +751,12 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       // Pinball tells the two Shift keys apart: a flipper each.
       const key = id === "pinball" && e.key === "Shift" ? e.code.toLowerCase() : e.key.toLowerCase();
-      const down = e.type === "keydown";
       if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(key)) e.preventDefault();
+      press(key, e.type === "keydown", e.repeat);
+    };
+    /** A key down or up, from the keyboard or from a controller (which holds keys down as its mapping says). */
+    const press = (key: string, down: boolean, repeat = false) => {
+      const e = { repeat };
       if (down) wake();
       if (down && !e.repeat && over && key === "enter" && !shared) return setRun((n) => n + 1);
       const build = wildBuild(game.view(state).build);
@@ -800,7 +805,16 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       if (down && !e.repeat && !over && !shared && (key === "p" || key === "escape")) return setPaused((p) => !p);
       controls.key(key, down);
     };
+    // A controller: its buttons are keys, as its mapping on the setup screen says. Start pauses, or
+    // once the game is over starts the next.
+    freshPadMap();
+    const pad = padPoller(id, (key, down) => press(key === "pause" ? (over && !shared ? "enter" : "p") : key, down));
+    let padFrame = requestAnimationFrame(function padTick() {
+      pad.poll();
+      padFrame = requestAnimationFrame(padTick);
+    });
     const onBlur = () => {
+      pad.clear();
       controls.clear();
       pause();
     };
@@ -914,6 +928,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
       clearTimeout(again);
       socket?.close();
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(padFrame);
       removeEventListener("keydown", onKey);
       removeEventListener("keyup", onKey);
       removeEventListener("blur", onBlur);

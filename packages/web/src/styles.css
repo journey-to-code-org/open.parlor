@@ -4069,3 +4069,11 @@ button.word-tile:active:not(:disabled) { transform: translateY(2px); }
 .leaders-hall { margin-top: 28px; }
 .leaders-hall details { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.05); }
 .leaders-hall ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* A game's controller mapping, on its setup screen. */
+.pad-mapping { margin-top: 12px; }
+.pad-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.pad-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); font-size: 0.9rem; }
+.pad-list li.listening { outline: 2px solid var(--gold); }
+.pad-list .pad-bound { color: var(--gold); text-align: right; }
+@media (max-width: 420px) { .pad-list li { grid-template-columns: 1fr auto; } .pad-list .pad-bound { grid-column: 1; text-align: left; } }
