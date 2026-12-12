@@ -678,7 +678,7 @@ chat-room.house-chat .chat-bars { --chart-1: var(--felt); }
 .setup.embedded { padding-top: 16px; gap: 12px; }
 .setup.embedded a { color: var(--gold); }
 /* An arcade or idle game keeps its own screens in the embed, without the way back to the front page. */
-.in-embed .all-games, .in-embed .delbies-back, .in-embed .pinks-back { display: none; }
+.in-embed .all-games, .in-embed .delbies-back, .in-embed .pinks-back:not(.pinks-pad) { display: none; }
 
 /* Table settings: the ⚙︎ beside the sound toggle, and its sheet. */
 .settings-toggle {
@@ -4069,3 +4069,15 @@ button.word-tile:active:not(:disabled) { transform: translateY(2px); }
 .leaders-hall { margin-top: 28px; }
 .leaders-hall details { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.05); }
 .leaders-hall ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* A game's controller mapping, on its setup screen. */
+.pad-mapping { margin-top: 12px; }
+.pad-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.pad-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); font-size: 0.9rem; }
+.pad-list li.listening { outline: 2px solid var(--gold); }
+.pad-list .pad-bound { color: var(--gold); text-align: right; }
+@media (max-width: 420px) { .pad-list li { grid-template-columns: 1fr auto; } .pad-list .pad-bound { grid-column: 1; text-align: left; } }
+/* Chip Stack: the shop item a controller has picked out. */
+.arcade-good.picked { outline: 3px solid var(--gold); outline-offset: 1px; }
+/* Pink Slips: a controller's buttons, over the top of the game. */
+.shootout-pad { max-height: 60dvh; overflow: auto; padding: 10px 16px; background: #1b1824; border-bottom: 1px solid var(--edge); color: #f1eef6; }

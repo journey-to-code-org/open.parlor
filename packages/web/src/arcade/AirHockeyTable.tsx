@@ -10,6 +10,7 @@ import { AIRHOCKEY_MALLET_SPEED, airHockey, type AirHockeyInput, type AirHockeyR
 import { useEffect, useRef, useState } from "react";
 import { loadFeedbackSettings, saveFeedbackSettings } from "../feedback/sounds";
 import type { ArcadeRules } from "../storage";
+import { claimPad, connectedPads, loadPadMap, padPoller, padStick, padStickAt } from "./pad";
 import { blip, notes, setArcadeSound, wakeArcadeSound } from "./sounds";
 
 interface Props {
@@ -114,7 +115,35 @@ export function AirHockeyTable({ rules, seats, seed, onLeave }: Props) {
       }
     }
 
+    // Controllers: the first one whose stick moves takes the near end, the next the far end. The far
+    // end's player sits facing the other way, so their stick is turned round to match.
+    const stick = padStick(loadPadMap("airhockey"), "move", 0);
+    const padEnds: string[] = [];
+    const padMoved = [false, false];
+    function padSteer() {
+      padMoved.fill(false);
+      for (const p of connectedPads()) {
+        const who = p.id + p.index;
+        const [x, y] = padStickAt(p, stick);
+        if ((x || y) && !padEnds.includes(who) && padEnds.length < seats) padEnds.push(who);
+        const end = padEnds.indexOf(who);
+        if (end < 0 || (!x && !y)) continue;
+        const turn = end === 1 ? -1 : 1;
+        const at = game.view(state).rink!.ends[end]!;
+        targets[end] = { x: Math.max(0, Math.min(W, Math.round(at.x + x * turn * AIRHOCKEY_MALLET_SPEED))), y: Math.max(0, Math.min(H, Math.round(at.y + y * turn * AIRHOCKEY_MALLET_SPEED))) };
+        padMoved[end] = true;
+      }
+    }
+    // Start pauses, or once it's over plays again.
+    const release = claimPad();
+    const pad = padPoller("airhockey", (key, down) => {
+      if (key !== "pause" || !down) return;
+      if (over) setRun((n) => n + 1);
+      else setPaused((p) => !p);
+    });
+
     function tick() {
+      padSteer();
       // Held keys walk a mallet's target along from wherever the mallet is.
       for (let end = 0; end < seats; end++) {
         const [left, right, up, down] = KEYS[end]!;
@@ -126,7 +155,7 @@ export function AirHockeyTable({ rules, seats, seed, onLeave }: Props) {
       }
       game.step(state, [targets[0], two ? targets[1] : null]);
       // A key's nudge is used up by the tick it was for.
-      for (let end = 0; end < seats; end++) if (KEYS[end]!.some((k) => keys.has(k))) targets[end] = null;
+      for (let end = 0; end < seats; end++) if (KEYS[end]!.some((k) => keys.has(k)) || padMoved[end]) targets[end] = null;
       const view = game.view(state);
       hear(view);
       const puck = view.rink!.puck;
@@ -280,6 +309,7 @@ export function AirHockeyTable({ rules, seats, seed, onLeave }: Props) {
 
     function loop(now: number) {
       raf = requestAnimationFrame(loop);
+      pad.poll();
       const dt = Math.min(100, now - last);
       last = now;
       if (!pausedRef.current && !over) {
@@ -374,6 +404,7 @@ export function AirHockeyTable({ rules, seats, seed, onLeave }: Props) {
     wakeArcadeSound();
     return () => {
       cancelAnimationFrame(raf);
+      release();
       removeEventListener("keydown", onKey);
       removeEventListener("keyup", onKey);
       removeEventListener("blur", onBlur);

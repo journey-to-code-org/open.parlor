@@ -581,6 +581,7 @@ export function FieldTable({ view, names, act, onLeave, banner, chat, settings, 
             onPointerMove={(e) => dragging && aimAt(e)}
             onPointerUp={() => setDragging(false)}
             onPointerCancel={() => setDragging(false)}
+            data-pad-home=""
             onKeyDown={onKeyDown}
           >
             <canvas ref={glCanvas} className="field-gl" hidden={!glowing} aria-hidden />
