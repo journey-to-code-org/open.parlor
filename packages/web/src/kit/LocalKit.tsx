@@ -13,10 +13,10 @@ import { mountRejoin } from "../solid/wifi/Rejoin";
 import { SolidIsland } from "../wifi/island";
 import { PassCurtain } from "./PassCurtain";
 import { addGame, harder, RecordShown, type GameRecord } from "../record";
-import { GameError, isBoardGame, kitGame, kitGreet, reactToKit, type KitGameId, type KitRemark } from "@journey-to-code/games";
+import { GameError, isBoardGame, isSportGame, kitGame, kitGreet, reactToKit, type KitGameId, type KitRemark, type Moment } from "@journey-to-code/games";
 import { palaceReplyTo } from "@journey-to-code/palace";
 import type { ChatMessage } from "@journey-to-code/rooms/client";
-import { mulberry32, paceDelay, personaFor, pickPersonas, styleFor } from "@journey-to-code/rules";
+import { mulberry32, paceDelay, personaFor, pickPersonas, reactToMoment, styleFor } from "@journey-to-code/rules";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadTableSettings, saveTableSettings } from "../storage";
 import { TableTime } from "../board/SeatClock";
@@ -241,10 +241,20 @@ export function LocalKit({ game: id, name, others, guests, rules, seats, seed, o
     [names],
   );
   const before = useRef<unknown>(null);
+  /** The moment last talked about (a strike, a Yacht: `moment` on the view). */
+  const lastMoment = useRef<number | null>(null);
   useEffect(() => {
     if (!before.current) speak(kitGreet(cast, undefined, id));
     else if (before.current !== state) speak(reactToKit(game.summary(before.current), game.summary(state), cast), true);
     before.current = state;
+    // A moment: whoever's it is, if a computer player, crows or groans, and one of the others has a word.
+    // On a green or a lane it waits for the ball to stop rolling on the screen.
+    const moment = (game.view(state, 0) as { moment?: Moment | null }).moment;
+    if (moment && lastMoment.current !== null && moment.id > lastMoment.current) {
+      const wait = isSportGame(id) ? 3200 : 0;
+      speak(reactToMoment(moment, cast).map((r) => ({ ...r, delay: r.delay + wait })));
+    }
+    lastMoment.current = moment?.id ?? 0;
   }, [state, cast, speak]);
 
   const send = async (text: string) => {

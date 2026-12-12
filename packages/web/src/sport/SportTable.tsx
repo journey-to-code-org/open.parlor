@@ -21,6 +21,7 @@ import { angleTo, kitGame, UNITS_PER_METRE, type SportBody, type SportCard, type
 import { type TableSettings } from "@journey-to-code/rules";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bubble, TableChat, useBubbles, type ChatProps } from "../Chat";
+import { MomentShow } from "../kit/MomentShow";
 import { Confetti } from "../Confetti";
 import { loadFeedbackSettings, play, saveFeedbackSettings } from "../feedback/sounds";
 import { named } from "../kit/named";
@@ -985,6 +986,8 @@ export function SportTable({ view, names, act, onLeave, banner, chat, together, 
           <Bubble key={`${s}-${m.at}`} message={m} seat={s} />
         ))}
       </div>
+      {/* Once the ball has stopped (`shown` waits for it). Bowling's strike, spare and gutter ball have their own callout. */}
+      <MomentShow moment={rolling ? null : shown.moment} names={names} me={me} skip={(m) => shown.game === "bowling" && ["Strike!", "Spare!", "Gutter ball"].includes(m.text)} />
 
       {cardOpen && shown.card && (
         <>

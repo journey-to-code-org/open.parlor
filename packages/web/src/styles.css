@@ -4069,3 +4069,17 @@ button.word-tile:active:not(:disabled) { transform: translateY(2px); }
 .leaders-hall { margin-top: 28px; }
 .leaders-hall details { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.05); }
 .leaders-hall ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* A moment at the table (kit/MomentShow.tsx): a word at the top for a small one, a banner that pops for a big one. */
+.moment-show { position: fixed; left: 50%; top: 18%; z-index: 40; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; padding: 8px 18px; border-radius: 999px; pointer-events: none; text-align: center; white-space: nowrap; background: rgba(20, 16, 10, 0.78); color: #fff7e0; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); animation: moment-in 0.35s cubic-bezier(0.2, 1.6, 0.4, 1), moment-out 0.4s ease-in forwards; animation-delay: 0s, var(--moment-stay, 1.2s); }
+.moment-show .moment-text { font-weight: 800; font-size: 1.05rem; letter-spacing: 0.01em; }
+.moment-show .moment-who { font-size: 0.75rem; opacity: 0.8; }
+.moment-show.size-2 { --moment-stay: 2s; top: 22%; padding: 12px 26px; border-radius: 18px; background: linear-gradient(180deg, #ffd86b, #e8a92a); color: #2a1a00; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.6), 0 10px 30px rgba(0, 0, 0, 0.4); }
+.moment-show.size-2 .moment-text { font-size: 1.5rem; }
+.moment-show.size-3 { --moment-stay: 3s; top: 26%; padding: 16px 32px; border-radius: 22px; background: radial-gradient(circle at 50% 30%, #fff3b0, #ffc93c 45%, #e07b12); color: #2a1300; box-shadow: 0 0 0 4px #fff, 0 0 40px rgba(255, 200, 60, 0.8), 0 14px 40px rgba(0, 0, 0, 0.45); }
+.moment-show.size-3 .moment-text { font-size: clamp(1.8rem, 7vw, 2.6rem); text-shadow: 0 2px 0 rgba(255, 255, 255, 0.5); }
+.moment-show.mood-bad { background: rgba(40, 46, 60, 0.86); color: #dfe6f2; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.moment-show.mood-bad.size-2, .moment-show.mood-bad.size-3 { background: linear-gradient(180deg, #5a6478, #3a4152); color: #eef2f8; }
+@keyframes moment-in { from { transform: translateX(-50%) scale(0.4) rotate(-6deg); opacity: 0; } }
+@keyframes moment-out { to { transform: translateX(-50%) translateY(-24px) scale(0.9); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .moment-show { animation: moment-out 0.3s ease-in forwards; animation-delay: var(--moment-stay, 1.2s); } }
