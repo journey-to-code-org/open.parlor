@@ -6,8 +6,9 @@
 // - PlaceBoard: a board tiles are put on from your own hand (Criss-Crosswords). Tap a tile in your
 //   hand, then a square; tap a tile you put down to take it back.
 // - Canvas: a picture drawn a stroke at a time (Draw & Guess), with pens to draw it with.
-import { CANVAS_COLORS, CANVAS_SIZES, STROKE_POINTS, type PlacedTile, type WordBoard, type WordCanvas, type WordStroke } from "@journey-to-code/games";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CANVAS_COLORS, CANVAS_ERASER, CANVAS_SIZES, STROKE_MS, STROKE_POINTS, type PlacedTile, type WordBoard, type WordCanvas, type WordStroke } from "@journey-to-code/games";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { inkKeeper, inkLayer, paintPage } from "./ink";
 
 // ---- A square to trace words on ------------------------------------------------------------------
 
@@ -227,48 +228,55 @@ export function PlaceBoard({
 // ---- A picture ------------------------------------------------------------------------------------
 
 /** Draws a stroke on a 2D context whose canvas is `w` pixels wide; points run 0 to 1000. */
-function paint(pen: CanvasRenderingContext2D, stroke: WordStroke, w: number) {
-  const k = w / 1000;
-  pen.strokeStyle = CANVAS_COLORS[stroke.color] ?? "#000";
-  pen.fillStyle = pen.strokeStyle;
-  pen.lineWidth = (CANVAS_SIZES[stroke.size] ?? 10) * k;
-  pen.lineCap = "round";
-  pen.lineJoin = "round";
-  const p = stroke.points;
-  if (p.length === 2) {
-    // A dot.
-    pen.beginPath();
-    pen.arc(p[0]! * k, p[1]! * k, pen.lineWidth / 2, 0, Math.PI * 2);
-    pen.fill();
-    return;
-  }
-  pen.beginPath();
-  pen.moveTo(p[0]! * k, p[1]! * k);
-  for (let i = 2; i < p.length; i += 2) pen.lineTo(p[i]! * k, p[i + 1]! * k);
-  pen.stroke();
-}
-
 /** Fewer points for the same line: drop any closer than this to the one kept before it. */
 const STEP = 6;
 
-export function Canvas({ canvas, onStroke }: { canvas: WordCanvas; onStroke: (stroke: WordStroke) => Promise<boolean> }) {
+/** The pens in the box, the rubber apart: it's a tool of its own. */
+const PENS = CANVAS_COLORS.map((hex, i) => ({ hex, i })).filter((p) => p.i !== CANVAS_ERASER);
+const SIZE_NAMES = ["Fine", "Medium", "Thick", "Huge"];
+type Tool = "pen" | "fill" | "rubber";
+
+/**
+ * The drawing on the table, on a sketchbook's page (ink.ts). The artist draws with a finger or the
+ * mouse: a pen (a box of colours, four widths), the paint pot (a fill, up to the lines), and the
+ * rubber. Anything put over the picture (reactions flying up) goes in `children`.
+ */
+export function Canvas({ canvas, onStroke, children }: { canvas: WordCanvas; onStroke: (stroke: WordStroke) => Promise<boolean>; children?: ReactNode }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [color, setColor] = useState(0);
   const [size, setSize] = useState(1);
+  const [tool, setTool] = useState<Tool>("pen");
   /** Strokes drawn here that the table hasn't sent back yet: shown meanwhile, so the line doesn't vanish as the finger lifts. */
   const [waiting, setWaiting] = useState<WordStroke[]>([]);
   const live = useRef<number[] | null>(null);
+  /** When the line being drawn was begun, so it can say how long it took (for a playback at the speed it was drawn). */
+  const began = useRef(0);
+  const keeper = useRef(inkKeeper());
+  const scratch = useRef<HTMLCanvasElement | null>(null);
   const draw = canvas.draw;
+  const penColor = tool === "rubber" ? CANVAS_ERASER : color;
 
   const redraw = () => {
     const el = ref.current;
     if (!el) return;
-    const w = el.width;
+    const { width: w, height: h } = el;
     const pen = el.getContext("2d")!;
-    pen.fillStyle = "#ffffff";
-    pen.fillRect(0, 0, w, el.height);
-    for (const s of [...canvas.strokes, ...waiting]) paint(pen, s, w);
-    if (live.current) paint(pen, { points: live.current, color, size }, w);
+    let layer = keeper.current([...canvas.strokes, ...waiting], w, h);
+    if (live.current) {
+      // The line being drawn goes on a copy, so the rubber rubs out as it goes without touching what's kept.
+      const copy = (scratch.current ??= document.createElement("canvas"));
+      if (copy.width !== w || copy.height !== h) {
+        copy.width = w;
+        copy.height = h;
+      }
+      const c = copy.getContext("2d")!;
+      c.globalCompositeOperation = "copy";
+      c.drawImage(layer, 0, 0);
+      c.globalCompositeOperation = "source-over";
+      inkLayer([{ points: live.current, color: penColor, size }], w, h, Infinity, { canvas: copy, count: 0 });
+      layer = copy;
+    }
+    paintPage(pen, layer, w, h);
   };
 
   // Sharp on every screen: as many pixels as the box has, times the screen's density.
@@ -303,53 +311,91 @@ export function Canvas({ canvas, onStroke }: { canvas: WordCanvas; onStroke: (st
     const clamp = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
     return [clamp(((e.clientX - box.left) / box.width) * 1000), clamp(((e.clientY - box.top) / box.height) * 1000)];
   };
+  const send = (stroke: WordStroke) => {
+    setWaiting((w) => [...w, stroke]);
+    void onStroke(stroke).then((ok) => !ok && setWaiting((w) => w.filter((s) => s !== stroke)));
+  };
   const start = (e: React.PointerEvent) => {
     if (!draw) return;
     e.preventDefault();
+    if (tool === "fill") return send({ points: point(e), color, size, fill: true });
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     live.current = point(e);
+    began.current = performance.now();
     redraw();
   };
   const move = (e: React.PointerEvent) => {
     const line = live.current;
     if (!line) return;
-    const [x, y] = point(e);
-    const lx = line[line.length - 2]!;
-    const ly = line[line.length - 1]!;
-    if (Math.hypot(x - lx, y - ly) < STEP || line.length >= STROKE_POINTS * 2) return;
-    line.push(x, y);
+    // Every point the screen saw since the last frame, so a quick line stays smooth.
+    const seen = typeof e.nativeEvent.getCoalescedEvents === "function" ? e.nativeEvent.getCoalescedEvents() : [];
+    for (const one of seen.length ? seen : [e.nativeEvent]) {
+      const [x, y] = point(one as unknown as React.PointerEvent);
+      const lx = line[line.length - 2]!;
+      const ly = line[line.length - 1]!;
+      if (Math.hypot(x - lx, y - ly) < STEP || line.length >= STROKE_POINTS * 2) continue;
+      line.push(x, y);
+    }
     redraw();
   };
   const end = () => {
     const line = live.current;
     live.current = null;
     if (!line) return;
-    const stroke = { points: line, color, size };
-    setWaiting((w) => [...w, stroke]);
-    void onStroke(stroke).then((ok) => !ok && setWaiting((w) => w.filter((s) => s !== stroke)));
+    const ms = Math.min(STROKE_MS, Math.max(1, Math.round(performance.now() - began.current)));
+    send({ points: line, color: penColor, size, ms });
   };
 
   return (
     <div className="draw-area">
-      <canvas
-        ref={ref}
-        className={`draw-canvas${draw ? " drawing" : ""}`}
-        role="img"
-        aria-label={draw ? "Your drawing: draw with your finger or the mouse" : `The drawing, ${canvas.strokes.length} ${canvas.strokes.length === 1 ? "stroke" : "strokes"} so far`}
-        onPointerDown={start}
-        onPointerMove={move}
-        onPointerUp={end}
-        onPointerCancel={end}
-      />
+      <div className="draw-paper">
+        <canvas
+          ref={ref}
+          className={`draw-canvas${draw ? ` drawing tool-${tool}` : ""}`}
+          role="img"
+          aria-label={draw ? "Your drawing: draw with your finger or the mouse" : `The drawing, ${canvas.strokes.length} ${canvas.strokes.length === 1 ? "stroke" : "strokes"} so far`}
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={end}
+          onPointerCancel={end}
+        />
+        {children}
+      </div>
       {draw && (
-        <div className="draw-pens" role="group" aria-label="Pens">
-          {CANVAS_COLORS.map((hex, i) => (
-            <button key={hex} type="button" className={`draw-pen${color === i ? " on" : ""}`} style={{ background: hex }} aria-label={i === CANVAS_COLORS.length - 1 ? "White, to rub out" : `Pen ${i + 1}`} aria-pressed={color === i} onClick={() => setColor(i)} />
-          ))}
-          <span className="draw-sizes">
+        <div className="draw-tools">
+          <div className="draw-kinds" role="group" aria-label="Tools">
+            {(
+              [
+                ["pen", "✏️", "Pen"],
+                ["fill", "🪣", "Paint pot: fill a shape"],
+                ["rubber", "🩹", "Rubber"],
+              ] as const
+            ).map(([key, icon, label]) => (
+              <button key={key} type="button" className={`draw-kind${tool === key ? " on" : ""}`} aria-label={label} title={label} aria-pressed={tool === key} onClick={() => setTool(key)}>
+                {icon}
+              </button>
+            ))}
+          </div>
+          <div className="draw-pens" role="group" aria-label="Colours">
+            {PENS.map(({ hex, i }) => (
+              <button
+                key={hex}
+                type="button"
+                className={`draw-pen${color === i && tool !== "rubber" ? " on" : ""}`}
+                style={{ background: hex }}
+                aria-label={`Colour ${i + 1}`}
+                aria-pressed={color === i}
+                onClick={() => {
+                  setColor(i);
+                  if (tool === "rubber") setTool("pen");
+                }}
+              />
+            ))}
+          </div>
+          <span className="draw-sizes" role="group" aria-label="Widths">
             {CANVAS_SIZES.map((w, i) => (
-              <button key={w} type="button" className={`draw-size${size === i ? " on" : ""}`} aria-label={["Thin", "Medium", "Thick"][i] ?? `Size ${i + 1}`} aria-pressed={size === i} onClick={() => setSize(i)}>
-                <span style={{ width: 4 + i * 6, height: 4 + i * 6 }} />
+              <button key={w} type="button" className={`draw-size${size === i ? " on" : ""}`} aria-label={SIZE_NAMES[i] ?? `Width ${i + 1}`} aria-pressed={size === i} disabled={tool === "fill"} onClick={() => setSize(i)}>
+                <span style={{ width: 3 + i * 6, height: 3 + i * 6, background: tool === "rubber" ? "#fbf5e6" : CANVAS_COLORS[color] }} />
               </button>
             ))}
           </span>

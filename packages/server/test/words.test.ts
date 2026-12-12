@@ -142,7 +142,12 @@ describe("watching the word games with hidden parts", () => {
     s = game.apply(s, 0, { type: "stroke", stroke });
     const word = (s as { prompt: string }).prompt;
     const watched = watchView("drawguess", [0, 1, 2].map((seat) => game.view(s, seat))) as WordView;
-    expect(watched.canvas).toEqual({ strokes: [stroke], draw: null });
+    expect(watched.canvas).toEqual({ strokes: [stroke], draw: null, reactions: [], react: null });
+    // A near miss is told to the guesser and the artist alone: a watcher sees neither it nor the note.
+    s = game.apply(s, 1, { type: "guess", word: `${word}s` });
+    const after = watchView("drawguess", [0, 1, 2].map((seat) => game.view(s, seat))) as WordView;
+    expect(after.whisper ?? null).toBeNull();
+    expect(JSON.stringify(after)).not.toContain(`${word}s`);
     expect(JSON.stringify(watched)).not.toContain(`"${word}"`);
     expect(watched.boards.flatMap((b) => b.rows.flat()).every((t) => !t.letter)).toBe(true);
   });

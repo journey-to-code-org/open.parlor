@@ -151,7 +151,11 @@ export function watchView(game: GameId, views: unknown[]): unknown {
     const open: Any[] = seats.map((v) => ({
       ...v,
       boards: Array.isArray(v.boards) ? v.boards.filter((b) => (b as Any).owner === undefined) : [],
-      ...(v.canvas ? { canvas: { ...(v.canvas as Any), draw: null } } : {}),
+      // A watcher throws nothing at a drawing, and isn't told what a seat was told alone ("so close!",
+      // and the near misses the artist sees): left in, those would make the seats' words differ and drop them all.
+      ...(v.canvas ? { canvas: { ...(v.canvas as Any), draw: null, ...("react" in (v.canvas as Any) ? { react: null } : {}) } } : {}),
+      ...("whisper" in v ? { whisper: null } : {}),
+      ...(Array.isArray(v.words) ? { words: (v.words as Any[]).filter((w) => w.note !== "close") } : {}),
     }));
     // A tile the seats see differently (the word in Draw & Guess: the artist sees it, a guesser
     // doesn't yet) is hidden from a watcher, as it is from the seats that can't see it.
