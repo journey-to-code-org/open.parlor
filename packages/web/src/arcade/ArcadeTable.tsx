@@ -1489,8 +1489,11 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
           {!build && !market && cells.map(({ stat: s, meter }) => (
             <div className="arcade-cell" key={s.key}>
               <small>{says(s.label)}</small>
-              {s.key === "multiplier" ? (
+              {/* A multiplier is a number (Shapestorm's is "mult", up to 99); so is any count too long for dots. */}
+              {s.key === "multiplier" || s.key === "mult" ? (
                 <b data-hot={s.value >= 8 ? 2 : s.value >= 3 ? 1 : 0}>×{s.value}</b>
+              ) : s.value > PIPS_MOST ? (
+                <b className={`arcade-pips ${s.key}`}>{s.value}</b>
               ) : (
                 <b className={`arcade-pips ${s.key}`} aria-label={`${s.value}${s.max ? ` of ${s.max}` : ""}`}>
                   {"●".repeat(s.value) || "–"}
@@ -1540,6 +1543,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     </main>
   );
 }
+
+/** The most a stat is drawn as dots (bombs, power); past that it's a number, so it can't run off the bar. */
+const PIPS_MOST = 8;
 
 export { LIVE_ARCADE, isLiveArcade } from "./live";
 
