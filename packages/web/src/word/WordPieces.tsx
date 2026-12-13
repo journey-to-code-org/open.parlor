@@ -6,9 +6,10 @@
 // - PlaceBoard: a board tiles are put on from your own hand (Criss-Crosswords). Tap a tile in your
 //   hand, then a square; tap a tile you put down to take it back.
 // - Canvas: a picture drawn a stroke at a time (Draw & Guess), with pens to draw it with.
-import { CANVAS_COLORS, CANVAS_ERASER, CANVAS_SIZES, STROKE_MS, STROKE_POINTS, type PlacedTile, type WordBoard, type WordCanvas, type WordStroke } from "@journey-to-code/games";
+import { CANVAS_COLORS, CANVAS_ERASER, CANVAS_SIZES, STROKE_MS, type PlacedTile, type WordBoard, type WordCanvas, type WordStroke } from "@journey-to-code/games";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { inkKeeper, inkLayer, paintPage } from "./ink";
+import { extend, strokeKey } from "./pen";
 
 // ---- A square to trace words on ------------------------------------------------------------------
 
@@ -227,9 +228,16 @@ export function PlaceBoard({
 
 // ---- A picture ------------------------------------------------------------------------------------
 
-/** Draws a stroke on a 2D context whose canvas is `w` pixels wide; points run 0 to 1000. */
-/** Fewer points for the same line: drop any closer than this to the one kept before it. */
-const STEP = 6;
+/**
+ * Where the page is on the screen: the canvas inside any border it has (the picture is drawn
+ * inside it, so a point measured from the border's outer edge lands off to one side), scaled as the
+ * screen shows it.
+ */
+function pageBox(el: HTMLElement) {
+  const box = el.getBoundingClientRect();
+  const k = el.offsetWidth ? box.width / el.offsetWidth : 1;
+  return { left: box.left + el.clientLeft * k, top: box.top + el.clientTop * k, width: el.clientWidth * k || box.width, height: el.clientHeight * k || box.height };
+}
 
 /** The pens in the box, the rubber apart: it's a tool of its own. */
 const PENS = CANVAS_COLORS.map((hex, i) => ({ hex, i })).filter((p) => p.i !== CANVAS_ERASER);
@@ -249,6 +257,8 @@ export function Canvas({ canvas, onStroke, children }: { canvas: WordCanvas; onS
   /** Strokes drawn here that the table hasn't sent back yet: shown meanwhile, so the line doesn't vanish as the finger lifts. */
   const [waiting, setWaiting] = useState<WordStroke[]>([]);
   const live = useRef<number[] | null>(null);
+  /** The finger (or mouse) drawing that line: a second finger landing meanwhile is a palm, not a new line. */
+  const pointer = useRef<number | null>(null);
   /** When the line being drawn was begun, so it can say how long it took (for a playback at the speed it was drawn). */
   const began = useRef(0);
   const keeper = useRef(inkKeeper());
@@ -284,7 +294,7 @@ export function Canvas({ canvas, onStroke, children }: { canvas: WordCanvas; onS
     const el = ref.current;
     if (!el) return;
     const fit = () => {
-      const px = Math.round(el.getBoundingClientRect().width * Math.min(2, devicePixelRatio || 1));
+      const px = Math.round(pageBox(el).width * Math.min(2, devicePixelRatio || 1));
       if (px && el.width !== px) {
         el.width = px;
         el.height = px;
@@ -299,15 +309,15 @@ export function Canvas({ canvas, onStroke, children }: { canvas: WordCanvas; onS
   // A stroke the table has taken back drops off the waiting list.
   useEffect(() => {
     if (!waiting.length) return;
-    const sent = new Set(canvas.strokes.map((s) => s.points.join(",")));
-    setWaiting((w) => w.filter((s) => !sent.has(s.points.join(","))));
+    const sent = new Set(canvas.strokes.map(strokeKey));
+    setWaiting((w) => w.filter((s) => !sent.has(strokeKey(s))));
   }, [canvas.strokes]);
   useEffect(() => {
     if (!canvas.strokes.length) setWaiting([]);
   }, [canvas.strokes.length]);
 
-  const point = (e: React.PointerEvent): [number, number] => {
-    const box = ref.current!.getBoundingClientRect();
+  const point = (e: { clientX: number; clientY: number }): [number, number] => {
+    const box = pageBox(ref.current!);
     const clamp = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
     return [clamp(((e.clientX - box.left) / box.width) * 1000), clamp(((e.clientY - box.top) / box.height) * 1000)];
   };
@@ -315,35 +325,49 @@ export function Canvas({ canvas, onStroke, children }: { canvas: WordCanvas; onS
     setWaiting((w) => [...w, stroke]);
     void onStroke(stroke).then((ok) => !ok && setWaiting((w) => w.filter((s) => s !== stroke)));
   };
+  /** The line drawn so far, sent; `ms` is how long the hand took over it. */
+  const sendLine = (points: number[]) => {
+    const ms = Math.min(STROKE_MS, Math.max(1, Math.round(performance.now() - began.current)));
+    send({ points, color: penColor, size, ms });
+  };
   const start = (e: React.PointerEvent) => {
     if (!draw) return;
     e.preventDefault();
+    if (live.current) {
+      if (e.pointerId !== pointer.current) return;
+      // The same pointer down again: its lift was never seen, so that line is over.
+      sendLine(live.current);
+      live.current = null;
+    }
     if (tool === "fill") return send({ points: point(e), color, size, fill: true });
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    pointer.current = e.pointerId;
     live.current = point(e);
     began.current = performance.now();
     redraw();
   };
   const move = (e: React.PointerEvent) => {
     const line = live.current;
-    if (!line) return;
+    if (!line || e.pointerId !== pointer.current) return;
     // Every point the screen saw since the last frame, so a quick line stays smooth.
     const seen = typeof e.nativeEvent.getCoalescedEvents === "function" ? e.nativeEvent.getCoalescedEvents() : [];
     for (const one of seen.length ? seen : [e.nativeEvent]) {
-      const [x, y] = point(one as unknown as React.PointerEvent);
-      const lx = line[line.length - 2]!;
-      const ly = line[line.length - 1]!;
-      if (Math.hypot(x - lx, y - ly) < STEP || line.length >= STROKE_POINTS * 2) continue;
-      line.push(x, y);
+      const [x, y] = point(one);
+      // A line too long for one stroke goes as it is, and carries on as the next.
+      const full = extend(line, x, y);
+      if (full) {
+        sendLine(full);
+        began.current = performance.now();
+      }
     }
     redraw();
   };
-  const end = () => {
+  const end = (e: React.PointerEvent) => {
     const line = live.current;
+    if (!line || e.pointerId !== pointer.current) return;
     live.current = null;
-    if (!line) return;
-    const ms = Math.min(STROKE_MS, Math.max(1, Math.round(performance.now() - began.current)));
-    send({ points: line, color: penColor, size, ms });
+    pointer.current = null;
+    sendLine(line);
   };
 
   return (

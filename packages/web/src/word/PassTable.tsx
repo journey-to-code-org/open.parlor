@@ -15,6 +15,7 @@ import { named } from "../kit/named";
 import { PlayAgain } from "../kit/PlayAgain";
 import { SoundButton } from "../SoundButton";
 import { TableSettingsButton } from "../TableSettings";
+import { inOrder } from "./pen";
 import { Canvas } from "./WordPieces";
 import type { WordTableProps } from "./WordTable";
 
@@ -51,18 +52,27 @@ export function PassTable({ view, names, act, onLeave, banner, chat, settings, w
   const waiting = view.phase === "play" && !form && !drawing;
   const chain = view.chain ?? null;
 
+  /** A move made, and whether the table took it (if not, why is shown). */
+  const answer = async (move: Record<string, unknown>) => {
+    const refused = await act(move);
+    if (refused) {
+      setError(named(refused, names));
+      play("nope");
+      return false;
+    }
+    setError(null);
+    return true;
+  };
+  // Strokes go one after another without waiting for a button's turn, so a quick run of lines all
+  // arrive; a button pressed straight after a line ("Pass it on") goes after it, not before.
+  const drawn = useRef(inOrder());
+  const sendStroke = (stroke: WordStroke) => drawn.current.add(() => answer({ type: "stroke", stroke }));
   const send = async (move: Record<string, unknown>) => {
     if (busy) return false;
     setBusy(true);
     try {
-      const refused = await act(move);
-      if (refused) {
-        setError(named(refused, names));
-        play("nope");
-        return false;
-      }
-      setError(null);
-      return true;
+      await drawn.current.settled();
+      return await answer(move);
     } finally {
       setBusy(false);
     }
@@ -116,7 +126,7 @@ export function PassTable({ view, names, act, onLeave, banner, chat, settings, w
         <Seats view={view} names={names} nameOf={nameOf} />
 
         {view.phase === "play" && writing && <Write key={`write-${step?.at}`} onSend={(text) => send({ type: "write", text })} busy={busy} />}
-        {view.phase === "play" && drawing && <Draw key={`draw-${step?.at}`} view={view} busy={busy} send={send} />}
+        {view.phase === "play" && drawing && <Draw key={`draw-${step?.at}`} view={view} busy={busy} send={send} sendStroke={sendStroke} />}
         {view.phase === "play" && guessing && <Guess key={`guess-${step?.at}`} strokes={view.canvas!.strokes} busy={busy} onSend={(text) => send({ type: "guess", text })} />}
         {view.phase === "play" && (waiting || watching) && <Waiting view={view} names={names} me={me} watching={!!watching} />}
 
@@ -215,7 +225,7 @@ function Write({ onSend, busy }: { onSend: (text: string) => Promise<boolean>; b
 }
 
 /** A drawing step: what to draw, big, over the page and the pens. */
-function Draw({ view, busy, send }: { view: WordView; busy: boolean; send: (move: Record<string, unknown>) => Promise<boolean> }) {
+function Draw({ view, busy, send, sendStroke }: { view: WordView; busy: boolean; send: (move: Record<string, unknown>) => Promise<boolean>; sendStroke: (stroke: WordStroke) => Promise<boolean> }) {
   const what = /“(.*)”/.exec(view.question ?? "")?.[1] ?? view.question ?? "";
   const drawn = view.canvas!.strokes.length;
   return (
@@ -224,7 +234,7 @@ function Draw({ view, busy, send }: { view: WordView; busy: boolean; send: (move
         <span aria-hidden>🎨</span> Draw this:
       </p>
       <p className="ptp-prompt">“{what}”</p>
-      <Canvas canvas={view.canvas!} onStroke={(stroke: WordStroke) => send({ type: "stroke", stroke })} />
+      <Canvas canvas={view.canvas!} onStroke={sendStroke} />
       <p className="ptp-fine">No letters or numbers! Just draw it. 😉</p>
       <div className="ptp-actions">
         <button type="button" className="secondary" disabled={!drawn || busy} onClick={() => void send({ type: "undo" })}>

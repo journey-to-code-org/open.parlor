@@ -25,7 +25,7 @@ import { gameEmoji, gameName, type GameId } from "./games.js";
 import { kitOptions } from "./kit.js";
 import { standing } from "./spectate.js";
 import { Picture, rgb, type RGB } from "./paint.js";
-import { CANVAS_COLORS, CANVAS_SIZES } from "@journey-to-code/games";
+import { CANVAS_COLORS, CANVAS_ERASER, CANVAS_SIZES } from "@journey-to-code/games";
 
 interface Docs {
   get(collection: string, key: string): Record<string, unknown> | undefined;
@@ -167,14 +167,23 @@ export function tvScreen(game: GameId, view: unknown, room: RoomDoc<unknown>, dr
   return { ...base, layout: v.over ? "over" : "scores", count: standing(room.summary, names), players: names.map((name, i) => ({ name, done: false, score: scores[i] ?? 0, gained: 0, bot: !!room.seats[i]?.bot })), narration: named(v.narration, names) };
 }
 
-/** A drawing from a drawing game (points 0 to 1000 across a square page), painted `px` pixels a side. */
-export function paintDrawing(strokes: { points: number[]; color: number; size: number }[], px: number): Picture {
-  const pic = new Picture(px, px, [255, 255, 255]);
+/**
+ * A drawing from a drawing game (points 0 to 1000 across a square page), painted `px` pixels a
+ * side: lines, the paint pot's fills (poured up to the lines, as the page on a phone does), and
+ * the rubber, which takes it back to the paper.
+ */
+export function paintDrawing(strokes: { points: number[]; color: number; size: number; fill?: boolean }[], px: number): Picture {
+  const paper: RGB = [255, 255, 255];
+  const pic = new Picture(px, px, paper);
   const k = px / 1000;
   for (const st of strokes) {
-    const c = rgb(CANVAS_COLORS[st.color] ?? "#1d1a16");
-    const w = Math.max(2, (CANVAS_SIZES[st.size] ?? 10) * k);
+    const c = st.color === CANVAS_ERASER ? paper : rgb(CANVAS_COLORS[st.color] ?? "#1d1a16");
     const p = st.points;
+    if (st.fill) {
+      if (p.length >= 2) pic.flood(p[0]! * k, p[1]! * k, c);
+      continue;
+    }
+    const w = Math.max(2, (CANVAS_SIZES[st.size] ?? 10) * k);
     if (p.length === 2) pic.circle(p[0]! * k, p[1]! * k, w / 2, c);
     for (let i = 2; i + 1 < p.length; i += 2) pic.line(p[i - 2]! * k, p[i - 1]! * k, p[i]! * k, p[i + 1]! * k, w, c);
   }

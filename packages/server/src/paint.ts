@@ -81,6 +81,32 @@ export class Picture {
     this.circle(x2, y2, r, c);
   }
 
+  /**
+   * Paint poured in at a place: every pixel joined to it that is near enough its colour (within
+   * `tolerance` on each of red, green and blue) takes `c`, up to whatever is drawn round it.
+   */
+  flood(x: number, y: number, c: RGB, tolerance = 48) {
+    const x0 = Math.min(this.w - 1, Math.max(0, Math.round(x)));
+    const y0 = Math.min(this.h - 1, Math.max(0, Math.round(y)));
+    const start = y0 * this.w + x0;
+    const seed = [this.px[start * 3]!, this.px[start * 3 + 1]!, this.px[start * 3 + 2]!];
+    if (seed[0] === c[0] && seed[1] === c[1] && seed[2] === c[2]) return;
+    const like = (i: number) => Math.abs(this.px[i * 3]! - seed[0]!) < tolerance && Math.abs(this.px[i * 3 + 1]! - seed[1]!) < tolerance && Math.abs(this.px[i * 3 + 2]! - seed[2]!) < tolerance;
+    const done = new Uint8Array(this.w * this.h);
+    const stack = [start];
+    done[start] = 1;
+    while (stack.length) {
+      const i = stack.pop()!;
+      this.px.set(c, i * 3);
+      const xi = i % this.w;
+      for (const j of [xi > 0 ? i - 1 : -1, xi < this.w - 1 ? i + 1 : -1, i >= this.w ? i - this.w : -1, i < this.w * (this.h - 1) ? i + this.w : -1]) {
+        if (j < 0 || done[j]) continue;
+        done[j] = 1;
+        if (like(j)) stack.push(j);
+      }
+    }
+  }
+
   png(): Buffer {
     const raw = Buffer.alloc((this.w * 3 + 1) * this.h);
     for (let y = 0; y < this.h; y++) {
