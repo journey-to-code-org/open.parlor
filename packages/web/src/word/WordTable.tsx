@@ -29,6 +29,7 @@ import { RoomPanel } from "../room/RoomPanel";
 import { SoundButton } from "../SoundButton";
 import { TableSettingsButton } from "../TableSettings";
 import { Canvas, PlaceBoard, TraceGrid, type TraceFlash } from "./WordPieces";
+import { inOrder } from "./pen";
 import { FlyingReactions, Gallery, Playback, savePicture } from "./Playback";
 
 export { PassTable } from "./PassTable";
@@ -128,18 +129,27 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
     turnSeen.current = view.turn;
   }, [view.turn]);
 
+  /** A move made, and whether the table took it (if not, why is shown). */
+  const answer = async (move: Record<string, unknown>) => {
+    const refused = await act(move);
+    if (refused) {
+      setError(named(refused, names));
+      play("nope");
+      return false;
+    }
+    setError(null);
+    return true;
+  };
+  // Strokes and reactions go one after another without waiting for a button's turn: a quick run of
+  // lines drawn mustn't lose the ones made while the first was on its way.
+  const drawn = useRef(inOrder());
   const send = async (move: Record<string, unknown>) => {
     if (busy) return false;
     setBusy(true);
     try {
-      const refused = await act(move);
-      if (refused) {
-        setError(named(refused, names));
-        play("nope");
-        return false;
-      }
-      setError(null);
-      return true;
+      // An Undo or "Done" pressed straight after a line goes after it, not before.
+      await drawn.current.settled();
+      return await answer(move);
     } finally {
       setBusy(false);
     }
@@ -242,14 +252,18 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
       setChosen(null);
     }
   };
-  const sendStroke = (stroke: WordStroke) => send({ type: view.canvas!.draw!.type, stroke });
+  const sendStroke = (stroke: WordStroke) => {
+    const type = view.canvas!.draw!.type;
+    return drawn.current.add(() => answer({ type, stroke }));
+  };
   // A reaction at most every quarter of a second: a finger drummed on the button isn't a stream of moves.
   // (The game also caps how many a seat throws at one drawing.)
   const lastThrow = useRef(0);
   const throwIt = (emoji: string) => {
     if (performance.now() - lastThrow.current < 250) return;
     lastThrow.current = performance.now();
-    void send({ type: view.canvas!.react!.type, emoji });
+    const type = view.canvas!.react!.type;
+    void drawn.current.add(() => answer({ type, emoji }));
   };
 
   // A real keyboard: letters, Backspace and Enter, unless someone is typing in the chat.
