@@ -1,6 +1,7 @@
 // Parlor Commando's page: the Go game (games/commando) played with the keyboard or a pad, and drawn
 // from the atlas art/cut.py makes. The game decides everything; this file only asks it what to draw
-// and adds what is for show: the place behind, the ground's look, things standing about, and
+// and adds what is for show: the place behind and its life (scenery.ts), the ground's look, things
+// standing about, and
 // everything that moves (motion.ts): dust, sparks, wrecks, the air of each place, the bar's little
 // animations. The sounds are in sound.ts.
 //
@@ -30,6 +31,7 @@ import warehouseUrl from "../../games/commando/art/out/warehouse.webp?url";
 import wasm from "../../games/commando/commando.wasm?url";
 import { AIRS, Motion, breathe, easeBack, easeOut, rnd } from "./motion.ts";
 import { D, DRAW, EVENT, FLAG, H, INPUT, PHASE, POSE, THING, TILE, loadCommando, type Commando, type GameEvent } from "./sim.ts";
+import { SCENES, drawScene } from "./scenery.ts";
 import { play, toggleMute, wake } from "./sound.ts";
 import { BIG_BOOM, BOOM, LOOKS, playerFrame, thingFrame, wreck, type Atlas } from "./sprites.ts";
 import "./page.css";
@@ -549,6 +551,8 @@ function draw(now: number) {
   // The place, far off: a quarter as fast as the level, every other copy turned round so they join,
   // and a little bigger than the screen so its own painted floor sinks behind the ground.
   const back = Math.floor(cam / 4);
+  if (air.lightning && !calm && clock - since.lightning > 200 && Math.random() < 0.006) since.lightning = clock;
+  const flash = air.lightning && !calm ? Math.max(0, 1 - (clock - since.lightning) / 26) : 0;
   for (let i = Math.floor(back / W); i * W - back < W + 8; i++) {
     const x = i * W - back;
     ctx.save();
@@ -557,6 +561,8 @@ function draw(now: number) {
       ctx.drawImage(backdrop, -x - W, -22, W, HGT + 22);
     } else ctx.drawImage(backdrop, x, -22, W, HGT + 22);
     ctx.restore();
+    // The painting's own life: its smoke, fires, lamps, water and birds (scenery.ts).
+    if (!calm) drawScene(ctx, SCENES[placeNow]!, backdrop, x, -22, W, HGT + 22, i % 2 === 1, t, blob, flash);
   }
   // Later rounds are darker.
   if (round > 0) {
@@ -578,8 +584,6 @@ function draw(now: number) {
     // Firelight from below, never still.
     if (air.glow) light(air.glow, W / 2, HGT + 30, 300, 0.1 + 0.035 * Math.sin(t * 7) + 0.03 * Math.sin(t * 13.3));
     if (air.lightning) {
-      if (clock - since.lightning > 200 && Math.random() < 0.006) since.lightning = clock;
-      const flash = 1 - (clock - since.lightning) / 26;
       if (flash > 0) {
         ctx.fillStyle = `rgba(215, 190, 255, ${0.3 * flash * (clock % 6 < 3 ? 1 : 0.4)})`;
         ctx.fillRect(-4, -4, W + 8, HGT + 8);
