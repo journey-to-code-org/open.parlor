@@ -267,7 +267,7 @@ const ELSEWHERE: { id: string; name: string; emoji: string; blurb: string; categ
     id: "cinderkeep",
     name: "Cinderkeep",
     emoji: "🕯️",
-    blurb: "A side-on action platformer through a dark keep: sword, shield and roll, ambushes behind shut gates, a locked door, ledges that give way, and the Keeper at the end. Keyboard, controller or thumbs.",
+    blurb: "A side-on action platformer through a dark keep, where every jump is stronger than the last and the more you move the faster you run. Sword, shield and roll, an ambush behind shut gates, chains to climb, and the Keeper at the bottom of it all.",
     category: "arcade",
     group: undefined,
     seats: [1, 1],

@@ -24,6 +24,7 @@ function loadSave(): Progress | null {
       done: kept.done.filter((n): n is number => Number.isInteger(n)), checkpoint: number(kept.checkpoint, -1), maxHp: Math.max(5, Math.min(9, number(kept.maxHp, 5))),
       feather: kept.feather === true, blade: kept.blade === true, keys: number(kept.keys, 0), gems: number(kept.gems, 0), deaths: number(kept.deaths, 0), time: number(kept.time, 0),
       boss: kept.boss === true, won: kept.won === true || fresh.won,
+      jumpForce: number(kept.jumpForce, -1), baseJump: number(kept.baseJump, -1), speed: number(kept.speed, -1),
     };
   } catch {
     return null;
@@ -56,7 +57,7 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
   // The art packs, if they have been put in public/cinder/art/.
   useEffect(() => {
     let live = true;
-    void loadArt(`${import.meta.env.BASE_URL}cinder/art/`, level.sheet).then((found) => { if (live) setArt(found); });
+    void loadArt(`${import.meta.env.BASE_URL}cinder/art/`, level.sheets).then((found) => { if (live) setArt(found); });
     return () => { live = false; };
   }, [level]);
 
@@ -66,16 +67,17 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
     setMode("play");
   }, [level]);
 
-  // `?lantern=3` starts at the fourth lantern with everything found before it in hand, and `&col=`
-  // puts the hero at a column from there: for looking at one part of the level.
+  // `?lantern=3` starts at the fourth lantern; `&col=` and `&row=` stand him on a tile instead, and
+  // `&jump=` and `&speed=` give his legs those numbers: for looking at one part of the level.
   useEffect(() => {
     const wanted = new URLSearchParams(location.search).get("lantern");
     if (wanted === null) return;
     const lanterns = level.events.map((e, i) => (e.type === "checkpoint" ? i : -1)).filter((i) => i >= 0);
     const n = Math.max(0, Math.min(lanterns.length - 1, Number(wanted) || 0));
-    begin({ ...newProgress(), checkpoint: lanterns[n]!, feather: true, blade: n >= 3, keys: n === 2 ? 1 : 0 });
-    const col = Number(new URLSearchParams(location.search).get("col")), sim = simRef.current;
-    if (col > 0 && sim) { sim.player.x = col * 16 + 8; sim.player.safe = 2; while (sim.solid(col, Math.floor((sim.player.y - 1) / 16)) && sim.player.y > 64) sim.player.y -= 16; }
+    const q = new URLSearchParams(location.search);
+    begin({ ...newProgress(), checkpoint: lanterns[n]!, jumpForce: Number(q.get("jump")) || -1, speed: Number(q.get("speed")) || -1 });
+    const col = Number(q.get("col")), row = Number(q.get("row")), sim = simRef.current;
+    if (col > 0 && row > 0 && sim) Object.assign(sim.player, { x: col * 16 + 8, y: row * 16, safe: 2 });
   }, [level, begin]);
 
   // The keyboard and controller, and the pause they ask for.
@@ -182,7 +184,7 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
         {mode === "title" && (
           <div className="cinder__sheet cinder__sheet--title">
             <h1>Cinderkeep</h1>
-            <p className="cinder__lede">A dark keep, a sword, a shield and a long way through. Find the Feather and the Ember Blade, light the lanterns, and bring down the Keeper.</p>
+            <p className="cinder__lede">A dark keep, a sword and a shield. Every jump you make is stronger than the last, and the more you move the faster you run. Light the lanterns, bring down the Keeper, and find the way out.</p>
             <div className="cinder__buttons">
               {saved && !saved.won && saved.checkpoint >= 0 && <ActionButton onClick={() => begin(saved)}>Carry on</ActionButton>}
               <ActionButton variant={saved && !saved.won && saved.checkpoint >= 0 ? "outline" : undefined} onClick={() => { keep(null); setSaved(null); begin(newProgress()); }}>New game</ActionButton>
@@ -230,7 +232,7 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
         {mode === "won" && result && (
           <div className="cinder__sheet cinder__sheet--title">
             <h1>Out of the keep</h1>
-            <p className="cinder__lede">The Keeper is down and the stairs lead up into the morning.</p>
+            <p className="cinder__lede">The Keeper is down and the way out stands open.</p>
             <dl className="cinder__tally">
               <div><dt>Time</dt><dd>{clock(result.time)}</dd></div>
               <div><dt>Gems</dt><dd>{result.gems}</dd></div>

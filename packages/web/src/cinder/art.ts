@@ -1,12 +1,8 @@
 // Cinderkeep's pictures. The game began as a Unity project whose art is two packs: "Hero and
 // Opponents" (by Szadzi art: the hero and five enemies, a file a frame) and "PlatformerSet1" (the
-// tile sheet, backdrops, torches, diamonds). Those files are not in this repository. Put the two
-// folders, as they are in the Unity project's Assets folder, into
-//
-//   packages/web/public/cinder/art/
-//
-// and the game draws with them. Until then it draws stand-ins of its own (draw.ts), and any single
-// file that is missing falls back to its stand-in too.
+// tile sheets, backdrops, torches, diamonds). They are in packages/web/public/cinder/art/, in the
+// folders they had in the Unity project's Assets folder. If the folder is empty the game draws
+// stand-ins of its own (draw.ts), and any single file that is missing falls back to its stand-in.
 import type { EnemyKind } from "./level";
 import type { EnemyState, PlayerState } from "./sim";
 
@@ -20,10 +16,12 @@ const anim = (files: string[], fps: number, loop = true): Anim => ({ files, fps,
 
 export type HeroAnim = Exclude<PlayerState, "attack"> | "attack0" | "attack1" | "attack2";
 export const HERO_ANIMS: Record<HeroAnim, Anim> = {
-  idle: anim(frames(`${HERO}Idle/idle-with-weapon-`, 6), 8),
-  run: anim(frames(`${HERO}Run/run-`, 12), 18),
-  jump: anim(frames(`${HERO}Jump/jump-`, 7), 14, false),
-  fall: anim(frames(`${HERO}Jump/jump-`, 14).slice(7), 14, false),
+  // These four are the clips the Unity project's Animator had, frame for frame, at its twelve a second.
+  idle: anim([...frames(`${HERO}Idle/idle-`, 6), ...frames(`${HERO}Idle/idle-with-weapon-`, 6)], 12),
+  run: anim(frames(`${HERO}Run/run-`, 12), 12),
+  jump: anim(frames(`${HERO}Jump/jump-`, 7), 12, false),
+  fall: anim(frames(`${HERO}Jump/jump-`, 14).slice(8), 12, false),
+  // The rest the project had not got to; the pack has frames for them.
   attack0: anim(frames(`${HERO}Attacks/attack-A`, 8), 30, false),
   attack1: anim(frames(`${HERO}Attacks/attack-B`, 7), 26, false),
   attack2: anim(frames(`${HERO}Attacks/attack-C`, 10), 24, false),
@@ -47,17 +45,28 @@ const enemy = (n: number, counts: Record<EnemyAnim, number>, walk = "walk-"): Re
     jump: anim(frames(`${at}jump-`, counts.jump), 10, false),
   };
 };
-/** Which of the pack's five opponents each kind of enemy is drawn as. The Keeper is the third, bigger. */
+/**
+ * Which of the pack's five opponents each kind of enemy is drawn as: a skeleton with a sword, a dead
+ * man behind a shield, a shadow that lies as a mound, a spearman, an archer. The Keeper is the
+ * spearman, far bigger.
+ */
 export const ENEMY_ANIMS: Record<EnemyKind | "keeper", Record<EnemyAnim, Anim>> = {
   grunt: enemy(1, { idle: 4, walk: 6, attack: 8, hurt: 3, dead: 4, jump: 6 }),
   shield: enemy(2, { idle: 4, walk: 6, attack: 12, hurt: 3, dead: 4, jump: 5 }),
   brute: enemy(3, { idle: 4, walk: 4, attack: 10, hurt: 3, dead: 5, jump: 0 }),
   leaper: enemy(4, { idle: 2, walk: 6, attack: 6, hurt: 3, dead: 4, jump: 5 }),
-  runner: enemy(5, { idle: 2, walk: 12, attack: 6, hurt: 4, dead: 4, jump: 6 }, "run-"),
-  keeper: enemy(3, { idle: 4, walk: 4, attack: 10, hurt: 3, dead: 5, jump: 0 }),
+  archer: enemy(5, { idle: 2, walk: 12, attack: 6, hurt: 4, dead: 4, jump: 6 }, "run-"),
+  keeper: enemy(4, { idle: 2, walk: 6, attack: 6, hurt: 3, dead: 4, jump: 5 }),
 };
 /** The pack's opponents are drawn facing this way (1 right, -1 left). Change it if one walks backwards. */
-export const ENEMY_FACES: Record<EnemyKind | "keeper", 1 | -1> = { grunt: 1, shield: 1, brute: 1, leaper: 1, runner: 1, keeper: 1 };
+export const ENEMY_FACES: Record<EnemyKind | "keeper", 1 | -1> = { grunt: 1, shield: 1, brute: 1, leaper: 1, archer: 1, keeper: 1 };
+/**
+ * How big a figure's pixels are drawn. In the Unity project a figure's picture was a hundred pixels
+ * to the unit and a tile (sixteen pixels) a quarter of a unit, so one of its pixels is 0.64 of a
+ * tile's. The Keeper is drawn bigger than the spearman it borrows.
+ */
+export const FIGURE_SCALE = 16 / 25;
+export const KEEPER_SCALE = 1.8;
 
 export function enemyAnim(state: EnemyState, kind: EnemyKind | "keeper"): EnemyAnim {
   const has = (name: EnemyAnim) => ENEMY_ANIMS[kind][name].files.length > 0;
@@ -84,11 +93,12 @@ export interface Sprite { image: HTMLImageElement; left: number; top: number; ri
 export interface Art {
   /** Whether the packs were found. */
   real: boolean;
-  sheet: HTMLImageElement | null;
+  /** The tile sheets, in the level's order. */
+  sheets: HTMLImageElement[];
   get(file: string): Sprite | undefined;
 }
 
-export const NO_ART: Art = { real: false, sheet: null, get: () => undefined };
+export const NO_ART: Art = { real: false, sheets: [], get: () => undefined };
 
 function load(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -116,24 +126,24 @@ function measure(image: HTMLImageElement): Sprite {
 }
 
 /**
- * Looks for the packs under `base` (the art folder's address, ending in a slash). The tile sheet is
- * asked for first: without it there is nothing to draw the level with, and the stand-ins are used.
+ * Looks for the packs under `base` (the art folder's address, ending in a slash). The tile sheets
+ * are asked for first: without them there is nothing to draw the level with, and the stand-ins are used.
  */
-export async function loadArt(base: string, sheetPath: string): Promise<Art> {
+export async function loadArt(base: string, sheetPaths: string[]): Promise<Art> {
   const url = (file: string) => base + file.split("/").map(encodeURIComponent).join("/");
+  let sheets: HTMLImageElement[];
   try {
     // A server that answers every unknown address with the page itself would "find" the sheet: ask what it is.
-    const probe = await fetch(url(sheetPath), { method: "HEAD" });
+    const probe = await fetch(url(sheetPaths[0] ?? ""), { method: "HEAD" });
     if (!probe.ok || !(probe.headers.get("content-type") ?? "").startsWith("image/")) return NO_ART;
+    sheets = await Promise.all(sheetPaths.map((path) => load(url(path))));
   } catch {
     return NO_ART;
   }
-  let sheet: HTMLImageElement;
-  try { sheet = await load(url(sheetPath)); } catch { return NO_ART; }
   const files = new Set<string>([...BACKDROPS, ...Object.values(SMALL).flatMap((a) => a.files), ...Object.values(HERO_ANIMS).flatMap((a) => a.files), ...Object.values(ENEMY_ANIMS).flatMap((set) => Object.values(set).flatMap((a) => a.files))]);
   const sprites = new Map<string, Sprite>();
   await Promise.all([...files].map(async (file) => { try { sprites.set(file, measure(await load(url(file)))); } catch { /* its stand-in is drawn */ } }));
-  return { real: true, sheet, get: (file) => sprites.get(file) };
+  return { real: true, sheets, get: (file) => sprites.get(file) };
 }
 
 /** The frame of an animation that is showing `t` seconds in. */

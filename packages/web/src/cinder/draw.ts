@@ -2,14 +2,15 @@
 // drawn a whole number of times bigger, so the pixels stay square. With the art packs in place
 // (art.ts) their pictures are used; without them, or for any one that is missing, a stand-in is
 // drawn here from plain shapes.
-import { BACKDROPS, ENEMY_ANIMS, ENEMY_FACES, enemyAnim, frameAt, HERO_ANIMS, SMALL, type Anim, type Art, type HeroAnim, type Sprite } from "./art";
-import { ADDED, EMPTY, GATE, T } from "./level";
+import { BACKDROPS, ENEMY_ANIMS, ENEMY_FACES, enemyAnim, FIGURE_SCALE, frameAt, HERO_ANIMS, KEEPER_SCALE, SMALL, type Anim, type Art, type HeroAnim, type Sprite } from "./art";
+import { EMPTY, T } from "./level";
 import { enemyStats, type Enemy, type Fx, type Player, type Sim } from "./sim";
 
-const VIEW_H = 232;
+// The Unity project's camera showed four units top to bottom: sixteen tiles.
+const VIEW_H = 256;
 const CHUNK = 32;
 const INK = "#0d0b16";
-const COLORS = { grunt: "#8a9a4a", shield: "#6d86a8", brute: "#a5483f", leaper: "#8d5fc0", runner: "#d98a3a", keeper: "#7a1f2b" } as const;
+const COLORS = { grunt: "#8a9a4a", shield: "#6d86a8", brute: "#a5483f", leaper: "#8d5fc0", archer: "#d98a3a", keeper: "#7a1f2b" } as const;
 
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; pull: number }
 interface Float { x: number; y: number; text: string; life: number; color: string }
@@ -89,6 +90,7 @@ export class Painter {
         case "roar": this.shake = 8; this.say("IT CALLS FOR HELP"); break;
         case "fell": this.flash = 0.25; break;
         case "respawn": this.first = true; break;
+        case "spent": this.burst(f.x, f.y + 30, 24, "#a8f0a0", 160, 60); this.say("JUMP POWER SPENT: IT BUILDS AGAIN"); break;
       }
     }
   }
@@ -131,17 +133,23 @@ export class Painter {
     for (const torch of sim.torches) if (seen(torch.x)) this.torch(torch.x, torch.y, time);
     const c0 = Math.floor(cx / T / CHUNK), c1 = Math.floor((cx + viewW) / T / CHUNK);
     for (let c = c0; c <= c1; c++) if (c >= 0 && c * CHUNK < level.width) ctx.drawImage(this.chunk(sim, c), c * CHUNK * T, 0);
-    for (const ladder of sim.ladders) if (seen(ladder.x)) this.ladder(ladder.x, ladder.y, ladder.h);
+    // With the art, the scene's own chains are already in the picture of the level.
+    if (!this.art.sheets.length) for (const ladder of sim.ladders) if (seen(ladder.x)) this.ladder(ladder.x, ladder.y, ladder.h);
     for (const spikes of sim.spikes) if (seen(spikes.x, spikes.w + 40)) this.spikes(spikes.x, spikes.y, spikes.w);
     for (const plat of sim.platforms) if (plat.state !== "gone" && seen(plat.x, 80)) this.platform(plat.x + (plat.state === "shaking" ? Math.sin(time * 70) * 1 : 0), plat.y, plat.w, plat.kind);
     for (const gate of sim.gates) if (gate.slide > 0.01 && seen(gate.col * T)) this.gate(gate.col * T, gate.top * T, (gate.bottom - gate.top + 1) * T, gate.slide, gate.door);
     for (const lantern of sim.lanterns) if (seen(lantern.x)) this.lantern(lantern.x, lantern.y, lantern.lit, time);
-    if (seen(sim.exit.x)) this.exit(sim.exit.x, sim.exit.y, time);
+    if (seen(sim.exit.x)) this.exit(sim.exit.x, sim.exit.y, time, sim.exitOpen);
     for (const item of sim.pickups) if (seen(item.x)) this.pickup(item.what, item.x, item.y + (item.event >= 0 ? Math.sin(time * 3 + item.x) * 2 : 0), time);
     for (const enemy of sim.enemies) if (seen(enemy.x, 80)) this.enemy(enemy, time);
     this.hero(p, sim, time);
     for (const saw of sim.saws) if (seen(saw.x)) this.saw(saw.x, saw.y, time);
     for (const shock of sim.shocks) this.shock(shock.x, shock.y, time);
+    for (const arrow of sim.arrows) {
+      const way = Math.sign(arrow.vx);
+      ctx.fillStyle = "#e8dcc0"; ctx.fillRect(Math.round(arrow.x - (way > 0 ? 10 : 0)), Math.round(arrow.y), 10, 1);
+      ctx.fillStyle = "#c7cedb"; ctx.fillRect(Math.round(arrow.x + (way > 0 ? 0 : -2)), Math.round(arrow.y) - 1, 2, 3);
+    }
 
     for (const s of this.sparks) {
       s.life -= dt; s.vy += s.pull * dt; s.x += s.vx * dt; s.y += s.vy * dt;
@@ -219,14 +227,24 @@ export class Painter {
     if (kept) return kept;
     const { level } = sim, canvas = document.createElement("canvas");
     canvas.width = CHUNK * T; canvas.height = level.height * T;
-    const ctx = canvas.getContext("2d")!, sheet = this.art.sheet;
-    const stone = (c: number, r: number) => c < 0 || c >= level.width || (r >= 0 && r < level.height && (level.tiles[r * level.width + c] === 1 || level.tiles[r * level.width + c] === ADDED));
+    const ctx = canvas.getContext("2d")!, sheets = this.art.sheets, c0 = index * CHUNK;
+    if (sheets.length) {
+      // With the art: what is behind, then the props, then the stone, each tile from its place on its sheet.
+      for (const cells of [level.back, level.decor, level.solid])
+        for (let i = 0; i < cells.length; i += 3) {
+          const c = cells[i]! - c0;
+          if (c < 0 || c >= CHUNK) continue;
+          const rect = level.rects[cells[i + 2]!]!, sheet = sheets[rect[0]!];
+          if (sheet) ctx.drawImage(sheet, rect[1]!, sheet.height - rect[2]! - rect[4]!, rect[3]!, rect[4]!, c * T, cells[i + 1]! * T, T, T);
+        }
+      this.chunks.set(index, canvas);
+      return canvas;
+    }
+    const stone = (c: number, r: number) => c < 0 || c >= level.width || (r >= 0 && r < level.height && level.tiles[r * level.width + c] === 1);
     for (let r = 0; r < level.height; r++)
-      for (let c = index * CHUNK; c < Math.min(level.width, (index + 1) * CHUNK); c++) {
-        const at = r * level.width + c, kind = level.tiles[at];
-        if (kind === EMPTY || kind === GATE) continue;
-        const x = (c - index * CHUNK) * T, y = r * T, rect = level.rects[level.piece[at]!];
-        if (sheet && rect) { ctx.drawImage(sheet, rect[0]!, sheet.height - rect[1]! - rect[3]!, rect[2]!, rect[3]!, x, y, T, T); continue; }
+      for (let c = c0; c < Math.min(level.width, c0 + CHUNK); c++) {
+        if (level.tiles[r * level.width + c] !== 1) continue;
+        const x = (c - c0) * T, y = r * T;
         // Stand-in stone: blocks of a few shades, a lit lip and moss where it is open above, shade where open below.
         const n = hash(c, r), open = !stone(c, r - 1);
         ctx.fillStyle = n < 0.33 ? "#393250" : n < 0.66 ? "#3f3759" : "#352e4a";
@@ -318,9 +336,16 @@ export class Painter {
     ctx.fillRect(x + 3, y - 23, 4, 6);
   }
 
-  private exit(x: number, y: number, time: number) {
+  private exit(x: number, y: number, time: number, open: boolean) {
     const { ctx } = this;
     ctx.fillStyle = "#2a2438"; ctx.fillRect(x - 10, y - 34, 20, 34);
+    if (!open) {
+      // Sealed: a dark door with a bar across it.
+      ctx.fillStyle = "#3a0d15"; ctx.fillRect(x - 7, y - 31, 14, 31);
+      ctx.fillStyle = "#8f9bb3"; ctx.fillRect(x - 9, y - 18, 18, 3);
+      ctx.fillStyle = "#5d527c"; ctx.fillRect(x - 12, y - 37, 24, 4);
+      return;
+    }
     const glow = ctx.createLinearGradient(0, y - 32, 0, y);
     glow.addColorStop(0, "#fff3c4"); glow.addColorStop(1, "#ffb347");
     ctx.fillStyle = glow; ctx.globalAlpha = 0.8 + Math.sin(time * 3) * 0.15; ctx.fillRect(x - 7, y - 31, 14, 31); ctx.globalAlpha = 1;
@@ -378,19 +403,20 @@ export class Painter {
 
   // ---------- Figures ----------
 
-  /** Draws a pack's frame with the figure's feet at x, y, sized so the figure standing is `tall`. */
-  private figure(file: string | undefined, standing: string | undefined, x: number, y: number, tall: number, face: number, white: boolean): boolean {
+  /**
+   * Draws a pack's frame with the figure's feet at x, y. Every frame of a figure is one size with
+   * the figure in the middle, as Unity placed it; its feet are where its standing frame's solid
+   * pixels end.
+   */
+  private figure(file: string | undefined, standing: string | undefined, x: number, y: number, scale: number, face: number, white: boolean): boolean {
     const sprite = this.art.get(file ?? ""), base = this.art.get(standing ?? "") ?? sprite;
     if (!sprite || !base) return false;
-    const { ctx } = this, k = tall / Math.max(8, base.bottom - base.top);
-    // Frames of one figure share a canvas, so the standing frame says where the feet are in all of them.
-    const same = sprite.image.width === base.image.width && sprite.image.height === base.image.height;
-    const ax = same ? (base.left + base.right) / 2 : (sprite.left + sprite.right) / 2, ay = same ? base.bottom : sprite.bottom;
+    const { ctx } = this, same = sprite.image.height === base.image.height;
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
-    ctx.scale(face * k, k);
+    ctx.scale(face * scale, scale);
     if (white) ctx.filter = "brightness(3)";
-    ctx.drawImage(sprite.image, -ax, -ay);
+    ctx.drawImage(sprite.image, -sprite.image.width / 2, -(same ? base.bottom : sprite.bottom));
     ctx.restore();
     return true;
   }
@@ -399,11 +425,11 @@ export class Painter {
     const { ctx } = this, y = p.state === "dead" || !p.ground ? p.y : this.heroY;
     if (p.safe > 0 && p.state !== "dead" && Math.floor(time * 20) % 2 === 0 && p.state !== "hurt") return;
     const name: HeroAnim = p.state === "attack" ? (`attack${p.combo}` as HeroAnim) : p.state;
-    if (this.figure(frameAt(HERO_ANIMS[name], p.t), HERO_ANIMS.idle.files[0], p.x, y, 40, p.face, p.state === "hurt" && p.t < 0.08)) return;
+    if (this.figure(frameAt(HERO_ANIMS[name], p.t), HERO_ANIMS.idle.files[0], p.x, y, FIGURE_SCALE, p.face, p.state === "hurt" && p.t < 0.08)) return;
     // The stand-in: a small knight in a teal tunic, with a red scarf, a shield and a sword.
     ctx.save();
     ctx.translate(Math.round(p.x), Math.round(y));
-    ctx.scale(p.face, 1);
+    ctx.scale(p.face * 0.9, 0.9);
     const run = p.state === "run" ? Math.sin(p.t * 22) : 0, bob = p.state === "idle" ? Math.round(Math.sin(time * 3)) : 0;
     const blade = sim.progress.blade ? "#ff9a3d" : "#dfe6f2";
     if (p.state === "roll") {
@@ -465,7 +491,7 @@ export class Painter {
     ctx.globalAlpha = dying;
     const anims = ENEMY_ANIMS[e.kind], name = enemyAnim(e.state, e.kind);
     const local = name === "walk" || name === "idle" ? time + e.id : e.state === "strike" ? e.t + stats.windup : e.t;
-    const drawn = this.figure(frameAt(anims[name], local), anims.idle.files[0], e.x, e.y, e.h * 1.08, e.face * ENEMY_FACES[e.kind], white);
+    const drawn = this.figure(frameAt(anims[name], local), anims.idle.files[0], e.x, e.y, FIGURE_SCALE * (e.kind === "keeper" ? KEEPER_SCALE : 1), e.face * ENEMY_FACES[e.kind], white);
     if (!drawn) this.standIn(e, time, white);
     ctx.globalAlpha = 1;
     // What it is about to do is told the same way whatever it is drawn with: a mark over its head while it winds up.
@@ -484,7 +510,7 @@ export class Painter {
 
   private standIn(e: Enemy, time: number, white: boolean) {
     const { ctx } = this, stats = enemyStats(e.kind), color = white ? "#ffffff" : COLORS[e.kind], dark = white ? "#ffffff" : INK;
-    const walk = e.state === "patrol" || e.state === "chase" || e.state === "charge" ? Math.sin(time * (e.kind === "runner" || e.state === "charge" ? 26 : 12) + e.id) : 0;
+    const walk = e.state === "patrol" || e.state === "chase" || e.state === "charge" ? Math.sin(time * (e.state === "charge" ? 26 : 12) + e.id) : 0;
     const wind = e.state === "windup" ? Math.min(1, e.t / stats.windup) : 0, w = e.w + 4, h = e.h;
     ctx.save();
     ctx.translate(Math.round(e.x), Math.round(e.y));
@@ -510,7 +536,7 @@ export class Painter {
     }
     if (e.kind === "brute") { ctx.fillStyle = dark; ctx.fillRect(-w / 2, -h - 3, w, 4); }
     if (e.kind === "leaper") { ctx.fillStyle = color; ctx.fillRect(-w / 2 + 1, -h - 5 + squash, 3, 6); ctx.fillRect(w / 2 - 4, -h - 5 + squash, 3, 6); }
-    if (e.kind === "runner") { ctx.fillStyle = dark; ctx.fillRect(-w / 2 - 6, -h + 6, 7, 2); ctx.fillRect(-w / 2 - 9, -h + 10, 9, 2); }
+    if (e.kind === "archer") { ctx.strokeStyle = white ? "#ffffff" : "#8a6642"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(w / 2 + 2, -h * 0.55, 9, -1.2, 1.2); ctx.stroke(); }
     if (e.kind === "shield" && (e.state === "patrol" || e.state === "chase" || e.state === "recover" && false)) { ctx.fillStyle = "#c7cedb"; ctx.fillRect(w / 2 - 1, -h + 6, 5, h * 0.62); ctx.fillStyle = "#6c7689"; ctx.fillRect(w / 2 + 1, -h + 14, 2, 6); }
     // its weapon: raised while winding up, swept through on the strike
     if (e.kind !== "leaper" && e.state !== "dead") {
@@ -532,7 +558,7 @@ export class Painter {
     const { viewW } = this, l = this.light.getContext("2d")!;
     l.globalCompositeOperation = "source-over";
     l.clearRect(0, 0, viewW, VIEW_H);
-    l.fillStyle = "rgba(9,7,18,0.62)";
+    l.fillStyle = "rgba(9,7,18,0.5)";
     l.fillRect(0, 0, viewW, VIEW_H);
     l.globalCompositeOperation = "destination-out";
     const pool = (x: number, y: number, r: number, strength = 1) => {
@@ -546,7 +572,7 @@ export class Painter {
     pool(p.x, p.y - 20, 92, 0.95);
     for (const t of sim.torches) pool(t.x, t.y - 14, 62 + Math.sin(time * 11 + t.x) * 3, 0.9);
     for (const lantern of sim.lanterns) if (lantern.lit) pool(lantern.x + 4, lantern.y - 20, 70, 0.95);
-    pool(sim.exit.x, sim.exit.y - 16, 80);
+    if (sim.exitOpen) pool(sim.exit.x, sim.exit.y - 16, 80);
     for (const item of sim.pickups) pool(item.x, item.y, item.what === "gem" ? 16 : 34, 0.7);
     for (const shock of sim.shocks) pool(shock.x, shock.y - 6, 30, 0.8);
     for (const e of sim.enemies) if (e.kind === "keeper") pool(e.x, e.y - 30, 70, 0.5);
@@ -578,6 +604,10 @@ export class Painter {
     for (let i = 0; i < progress.keys; i++, x += 16) this.pickup("key", x, 22, 0);
     if (progress.feather) { ctx.save(); ctx.translate(x, 22); ctx.scale(0.7, 0.7); this.pickup("feather", 0, 0, 0); ctx.restore(); x += 12; }
     if (progress.blade) { ctx.save(); ctx.translate(x, 23); ctx.scale(0.7, 0.7); this.pickup("blade", 0, 0, 0); ctx.restore(); }
+    // What his legs have come to, in the numbers the Unity project used.
+    ctx.textAlign = "left";
+    this.text(`JUMP ${progress.jumpForce.toFixed(2)}`, 6, 37, "#a8f0a0");
+    this.text(`SPEED ${progress.speed.toFixed(2)}`, 62, 37, "#8fd3ff");
     const total = Math.floor(progress.time);
     ctx.textAlign = "right";
     this.text(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`, viewW - 42, 13, "#b9b2c9");

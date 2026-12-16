@@ -1,7 +1,7 @@
 // Cinderkeep's rules: the hero, the things that fight him and everything the level's events do. No
 // drawing, no sound and no clock of its own: `step` moves the world on by one sixtieth of a second
 // from what is held on the pad, and says what happened (`fx`) for the page to show and play.
-import { ADDED, EMPTY, GATE, T, type EnemyKind, type Level, type LevelEvent, type PickupKind } from "./level";
+import { EMPTY, GATE, T, type EnemyKind, type Level, type LevelEvent, type PickupKind } from "./level";
 
 export const DT = 1 / 60;
 
@@ -24,8 +24,16 @@ export interface Progress {
   time: number;
   boss: boolean;
   won: boolean;
+  /**
+   * What his legs have come to, in the Unity project's own numbers (one unit is four tiles): how
+   * fast he leaves the ground, where that drops back to when it reaches its limit, and how fast he
+   * runs. Below zero means "not begun": the level's own starting numbers are used.
+   */
+  jumpForce: number;
+  baseJump: number;
+  speed: number;
 }
-export const newProgress = (): Progress => ({ done: [], checkpoint: -1, maxHp: 5, feather: false, blade: false, keys: 0, gems: 0, deaths: 0, time: 0, boss: false, won: false });
+export const newProgress = (): Progress => ({ done: [], checkpoint: -1, maxHp: 5, feather: false, blade: false, keys: 0, gems: 0, deaths: 0, time: 0, boss: false, won: false, jumpForce: -1, baseJump: -1, speed: -1 });
 
 export type PlayerState = "idle" | "run" | "jump" | "fall" | "attack" | "airAttack" | "roll" | "block" | "climb" | "hurt" | "dead";
 export interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean; face: 1 | -1 }
@@ -59,26 +67,35 @@ export interface Platform { id: number; kind: "still" | "falling" | "moving"; x:
 export interface Saw { x: number; y: number; x0: number; y0: number; x1: number; y1: number; period: number; t: number }
 export interface Pickup { event: number; what: PickupKind; x: number; y: number; vy: number; /** Seconds since it appeared. */ t: number }
 export interface Shock { x: number; y: number; vx: number; life: number }
+export interface Arrow { x: number; y: number; vx: number; life: number }
 export interface Gate { owner: number; col: number; top: number; bottom: number; shut: boolean; /** 0 open to 1 shut, for drawing. */ slide: number; door: boolean }
 export interface Lantern { event: number; x: number; y: number; lit: boolean }
 export interface Fx { type: string; x: number; y: number; n?: number }
 
 const STATS: Record<EnemyKind | "keeper", { hp: number; w: number; h: number; speed: number; sees: number; range: number; windup: number; strike: number; recover: number; reach: number; damage: number; heavy: boolean }> = {
-  grunt: { hp: 2, w: 14, h: 34, speed: 32, sees: 110, range: 24, windup: 0.4, strike: 0.15, recover: 0.6, reach: 26, damage: 1, heavy: false },
-  shield: { hp: 4, w: 14, h: 36, speed: 30, sees: 120, range: 26, windup: 0.5, strike: 0.15, recover: 0.9, reach: 28, damage: 1, heavy: false },
-  brute: { hp: 7, w: 18, h: 42, speed: 26, sees: 130, range: 36, windup: 0.75, strike: 0.2, recover: 0.9, reach: 42, damage: 2, heavy: true },
-  leaper: { hp: 3, w: 14, h: 30, speed: 40, sees: 150, range: 110, windup: 0.45, strike: 0, recover: 0.7, reach: 0, damage: 1, heavy: false },
-  runner: { hp: 2, w: 14, h: 34, speed: 120, sees: 170, range: 30, windup: 0.25, strike: 0.15, recover: 0.7, reach: 30, damage: 1, heavy: false },
-  keeper: { hp: 48, w: 30, h: 60, speed: 46, sees: 9999, range: 52, windup: 0.7, strike: 0.25, recover: 0.8, reach: 56, damage: 2, heavy: true },
+  // The pack's five opponents: a skeleton with a sword, a dead man behind a shield, a shadow that
+  // lies as a mound and lashes out, a spearman who lunges, an archer. He starts slow (64 pixels a
+  // second), so they are slower still.
+  grunt: { hp: 2, w: 14, h: 34, speed: 26, sees: 110, range: 28, windup: 0.45, strike: 0.15, recover: 0.6, reach: 32, damage: 1, heavy: false },
+  shield: { hp: 4, w: 14, h: 34, speed: 22, sees: 120, range: 26, windup: 0.5, strike: 0.15, recover: 0.9, reach: 28, damage: 1, heavy: false },
+  brute: { hp: 5, w: 20, h: 16, speed: 12, sees: 100, range: 36, windup: 0.7, strike: 0.25, recover: 1, reach: 44, damage: 2, heavy: true },
+  leaper: { hp: 3, w: 14, h: 34, speed: 30, sees: 150, range: 100, windup: 0.5, strike: 0, recover: 0.8, reach: 0, damage: 1, heavy: false },
+  archer: { hp: 2, w: 14, h: 34, speed: 24, sees: 210, range: 170, windup: 0.7, strike: 0.1, recover: 1.2, reach: 0, damage: 1, heavy: false },
+  keeper: { hp: 48, w: 30, h: 60, speed: 40, sees: 9999, range: 52, windup: 0.7, strike: 0.25, recover: 0.8, reach: 56, damage: 2, heavy: true },
 };
 export const enemyStats = (kind: EnemyKind | "keeper") => STATS[kind];
 
-const GRAVITY = 1000, MAX_FALL = 420, RUN = 125, JUMP = 385, SECOND_JUMP = 340, ROLL_SPEED = 205, ROLL_TIME = 0.42, CLIMB = 72;
-const STAND = 38, LOW = 18;
+// Unity's gravity, 9.81 units a second each second, at 64 pixels to the unit. The hero's own speeds
+// are not here: they come from the level (the numbers set on his scripts in the Unity scene) and grow.
+const GRAVITY = 9.81 * 64, MAX_FALL = 900, ROLL_TIME = 0.42, CLIMB = 72;
+/** Unity runs its physics fifty times a second; the speed's growth was written per step of that. */
+const UNITY_STEPS = 50;
+// A little under two tiles: the scene's tower of wedges leaves gaps exactly two tiles high.
+const STAND = 30, LOW = 15;
 /** Each blow of the three: how long it takes, and when in it the blade is out. */
 const BLOWS = [{ time: 0.28, from: 0.07, to: 0.18, damage: 1 }, { time: 0.28, from: 0.07, to: 0.18, damage: 1 }, { time: 0.42, from: 0.14, to: 0.28, damage: 2 }];
-/** The Keeper's hall is this many tiles high to its gates' tops. */
-const GATE_HEIGHT = 10;
+/** A gate reaches up to the stone over it, or this many tiles where there is only sky. */
+const GATE_HEIGHT = 14;
 
 export class Sim {
   readonly level: Level;
@@ -91,6 +108,7 @@ export class Sim {
   saws: Saw[] = [];
   pickups: Pickup[] = [];
   shocks: Shock[] = [];
+  arrows: Arrow[] = [];
   gates: Gate[] = [];
   lanterns: Lantern[] = [];
   spikes: { x: number; y: number; w: number }[] = [];
@@ -120,11 +138,20 @@ export class Sim {
   private lastSafe = { x: 0, y: 0 };
   private respawnIn = 0;
   private summoned = false;
+  /** Seconds left in which holding jump keeps him rising, and whether he has let go since leaving the ground. */
+  private rising = 0;
+  private letGo = true;
+  private was = { x: 0, y: 0 };
+  private hasBoss: boolean;
 
   constructor(level: Level, progress: Progress = newProgress()) {
     this.level = level;
     this.tiles = level.tiles.slice();
     this.progress = progress;
+    if (progress.jumpForce < 0) progress.jumpForce = level.player.jumpForce;
+    if (progress.baseJump < 0) progress.baseJump = level.player.baseJumpIncrement;
+    if (progress.speed < 0) progress.speed = level.player.speed;
+    this.hasBoss = level.events.some((e) => e.type === "boss");
     this.spawn();
   }
 
@@ -134,7 +161,7 @@ export class Sim {
   spawn() {
     const { level, progress } = this;
     this.tiles.set(level.tiles);
-    this.enemies = []; this.platforms = []; this.saws = []; this.pickups = []; this.shocks = []; this.gates = []; this.lanterns = [];
+    this.enemies = []; this.platforms = []; this.saws = []; this.pickups = []; this.shocks = []; this.arrows = []; this.gates = []; this.lanterns = [];
     this.spikes = []; this.ladders = []; this.torches = [];
     this.fight = -1; this.wave = 0; this.summoned = false; this.riding = null; this.freeze = 0;
     const done = new Set(progress.done);
@@ -161,7 +188,11 @@ export class Sim {
           break;
         }
         case "ambush": case "boss":
-          for (const col of [event.from, event.to]) this.gates.push({ owner: i, col, top: event.row - GATE_HEIGHT, bottom: event.row - 1, shut: false, slide: 0, door: false });
+          for (const col of [event.from, event.to]) {
+            let top = event.row - 1;
+            while (top > event.row - GATE_HEIGHT && level.tiles[(top - 1) * level.width + col] === EMPTY) top--;
+            this.gates.push({ owner: i, col, top, bottom: event.row - 1, shut: false, slide: 0, door: false });
+          }
           break;
       }
     });
@@ -170,7 +201,15 @@ export class Sim {
     const home = at?.type === "checkpoint" ? { x: at.col * T + T / 2, y: at.row * T } : { x: level.start.col * T + T / 2, y: this.groundBelow(level.start.col, level.start.row) };
     this.player = { x: home.x, y: home.y, vx: 0, vy: 0, w: 12, h: STAND, ground: true, face: 1, hp: progress.maxHp, state: "idle", t: 0, combo: 0, safe: 1, jumpsLeft: 0 };
     this.lastSafe = { ...home };
+    this.was = { ...home };
+    this.rising = 0; this.letGo = true;
   }
+
+  /** Whether the way out will open: not while the level's boss stands. */
+  get exitOpen() { return !this.hasBoss || this.progress.boss; }
+
+  /** Pixels to one of Unity's units. */
+  private get unit() { return this.level.unit; }
 
   private groundBelow(col: number, row: number) {
     for (let r = row; r < this.level.height; r++) if (this.solid(col, r)) return r * T;
@@ -211,8 +250,18 @@ export class Sim {
     return false;
   }
 
-  /** Moves a body by its speed, stopping it at stone. Says whether it ran into a wall. */
+  /**
+   * Moves a body by its speed, stopping it at stone. Says whether it ran into a wall. A fast body is
+   * moved in several short steps, so that nothing is passed through however strong his legs get.
+   */
   private move(b: Body, dt: number, platforms: boolean): boolean {
+    const steps = Math.min(400, Math.max(1, Math.ceil((Math.max(Math.abs(b.vx), Math.abs(b.vy)) * dt) / 6)));
+    let walled = false;
+    for (let i = 0; i < steps; i++) if (this.moveOnce(b, dt / steps, platforms)) walled = true;
+    return walled;
+  }
+
+  private moveOnce(b: Body, dt: number, platforms: boolean): boolean {
     let walled = false;
     const dx = b.vx * dt;
     if (dx !== 0) {
@@ -257,6 +306,10 @@ export class Sim {
     this.progress.time += DT;
     this.stepPlatforms();
     this.stepPlayer(input);
+    // As Character.cs has it: whenever he has moved, he runs a little faster from then on.
+    const p = this.player;
+    if (p.state !== "dead" && (p.x !== this.was.x || p.y !== this.was.y)) this.progress.speed += this.level.player.speedIncrement * UNITY_STEPS * DT;
+    this.was = { x: p.x, y: p.y };
     for (const enemy of this.enemies) this.stepEnemy(enemy);
     this.enemies = this.enemies.filter((e) => !(e.state === "dead" && e.t > 0.6));
     this.stepHazards();
@@ -333,7 +386,7 @@ export class Sim {
       else {
         p.vx = input.x * 40; p.vy = input.y * CLIMB;
         if (input.y === 0 && input.x === 0) p.t -= DT; // the climbing picture holds still when he does
-        if (pressed("jump")) { set("jump"); p.vy = input.y > 0 ? 0 : -JUMP * 0.8; this.fx.push({ type: "jump", x: p.x, y: p.y }); }
+        if (pressed("jump")) { set("jump"); if (input.y > 0) p.vy = 0; else this.jump(); }
         this.move(p, DT, false);
         // At the head of the ladder he steps off onto whatever is there.
         if (p.y <= ladder.y) { p.y = ladder.y; p.vy = 0; set("idle"); }
@@ -358,7 +411,8 @@ export class Sim {
     } else if (p.state === "attack" && pressed("attack")) this.queued = true;
 
     const state = p.state as PlayerState;
-    if (state === "roll") p.vx = p.face * ROLL_SPEED;
+    const run = this.progress.speed * this.unit;
+    if (state === "roll") p.vx = p.face * Math.max(150, run * 1.5);
     else if (state === "attack") p.vx *= 0.8;
     else if (state === "hurt") p.vx *= 0.94;
     else {
@@ -366,17 +420,20 @@ export class Sim {
       if (blocking) { set("block"); p.vx *= 0.7; if (input.x) p.face = input.x > 0 ? 1 : -1; }
       else {
         if (p.state === "block") set("idle");
-        const want = input.x * RUN, rate = p.ground ? 1400 : 900;
+        const want = input.x * run, rate = Math.max(1400, run * 12);
         p.vx += Math.max(-rate * DT, Math.min(rate * DT, want - p.vx));
         if (input.x && state !== "airAttack") p.face = input.x > 0 ? 1 : -1;
       }
       // Jumping: a press is remembered a moment, and so is the ground just left.
       if (this.buffer > 0 && !blocking) {
         if (input.y > 0 && wasRiding && p.ground) { this.dropping = 0.2; p.y += 2; this.buffer = 0; }
-        else if (this.coyote > 0) { p.vy = -JUMP; this.coyote = 0; this.buffer = 0; this.fx.push({ type: "jump", x: p.x, y: p.y }); }
-        else if (p.jumpsLeft > 0) { p.vy = -SECOND_JUMP; p.jumpsLeft--; this.buffer = 0; this.fx.push({ type: "jump2", x: p.x, y: p.y }); }
+        else if (this.coyote > 0) { this.coyote = 0; this.buffer = 0; this.jump(); }
+        // The Feather's second jump is as strong as his legs are now, but it is not a jump from the ground: it does not train them.
+        else if (p.jumpsLeft > 0) { p.vy = -this.progress.jumpForce * this.unit * 0.85; p.jumpsLeft--; this.buffer = 0; this.rising = 0; this.fx.push({ type: "jump2", x: p.x, y: p.y }); }
       }
-      if (!input.jump && p.vy < -150) p.vy = -150;
+      // While the button stays down he keeps leaving at the same speed, for as long as the jump lasts.
+      if (!input.jump) { this.rising = 0; this.letGo = true; }
+      else if (!this.letGo && this.rising > 0) { p.vy = -this.progress.jumpForce * this.unit; this.rising -= DT; }
     }
 
     p.vy = Math.min(MAX_FALL, p.vy + GRAVITY * DT);
@@ -387,6 +444,26 @@ export class Sim {
     }
     this.afterMove(p);
     this.strike(p);
+  }
+
+  /**
+   * A jump from the ground, as PlayerJump.cs has it: he leaves at his jump force, and the force
+   * then grows (twice over, as the script adds its increment twice), so the next jump is stronger.
+   * When the force reaches its limit it drops back to one and a bit, and the bit is bigger each time.
+   */
+  private jump() {
+    const { progress, player: p } = this, set = this.level.player;
+    p.vy = -progress.jumpForce * this.unit;
+    progress.jumpForce += set.jumpForceIncrement;
+    if (progress.jumpForce >= set.maxJumpForce) {
+      progress.jumpForce = 1 + progress.baseJump;
+      progress.baseJump += 0.1;
+      this.fx.push({ type: "spent", x: p.x, y: p.y - 30 });
+    }
+    progress.jumpForce += set.jumpForceIncrement;
+    this.rising = set.jumpTime + set.jumpTimeIncrement;
+    this.letGo = false;
+    this.fx.push({ type: "jump", x: p.x, y: p.y });
   }
 
   private afterMove(p: Player) {
@@ -495,6 +572,8 @@ export class Sim {
         if (!alive || (near > s.sees * 1.6 && e.owner < 0)) { to("patrol"); break; }
         const edge = e.ground && !this.standable(e.x + e.face * (e.w / 2 + 2), e.y);
         e.vx = near > s.range * 0.7 && !edge ? e.face * s.speed * fury : 0;
+        // An archer backs off from him when he is close, if there is floor behind it.
+        if (e.kind === "archer" && near < 70 && e.ground && this.standable(e.x - e.face * (e.w / 2 + 2), e.y)) e.vx = -e.face * s.speed;
         if (e.kind === "keeper") { this.keeperChooses(e, near); break; }
         if (near < s.range && (level || e.kind === "leaper") && e.t > 0.25 && e.ground) to("windup");
         break;
@@ -505,9 +584,10 @@ export class Sim {
         if (e.kind === "leaper" || e.move === "leap") {
           to("leap"); faceHim();
           const far = Math.max(-150, Math.min(150, dx / 0.62));
-          e.vx = far; e.vy = e.kind === "keeper" ? -420 : -310; e.ground = false;
+          e.vx = far; e.vy = e.kind === "keeper" ? -265 : -195; e.ground = false;
           this.fx.push({ type: "leap", x: e.x, y: e.y });
         } else if (e.move === "charge") { to("charge"); e.vx = e.face * 250 * fury; this.fx.push({ type: "charge", x: e.x, y: e.y }); }
+        else if (e.kind === "archer") { to("strike"); faceHim(); this.arrows.push({ x: e.x + e.face * 10, y: e.y - 22, vx: e.face * 230, life: 2 }); this.fx.push({ type: "loose", x: e.x, y: e.y - 22 }); }
         else { to("strike"); this.fx.push({ type: e.kind === "keeper" ? "slam" : "swipe", x: e.x + e.face * s.reach * 0.6, y: e.y - e.h * 0.5 }); if (e.kind === "keeper") this.shockwaves(e.x + e.face * 30, e.y); }
         break;
       }
@@ -555,7 +635,9 @@ export class Sim {
     if (furious && !this.summoned) {
       this.summoned = true;
       this.fx.push({ type: "roar", x: e.x, y: e.y - 40 });
-      for (const side of [-1, 1]) { const ally = this.enemy("grunt", e.x + side * 60, e.y - 120, e.owner); ally.state = "chase"; this.enemies.push(ally); this.fx.push({ type: "poof", x: ally.x, y: ally.y }); }
+      // Its help rises from the floor beside it, always inside the hall: anywhere else it might never be reached.
+      const hall = this.level.events[e.owner], lo = hall?.type === "boss" ? (hall.from + 2) * T : e.x - 60, hi = hall?.type === "boss" ? (hall.to - 1) * T : e.x + 60;
+      for (const side of [-1, 1]) { const ally = this.enemy("grunt", Math.max(lo, Math.min(hi, e.x + side * 60)), e.y, e.owner); ally.state = "recover"; this.enemies.push(ally); this.fx.push({ type: "poof", x: ally.x, y: ally.y }); }
     }
     e.move = near < STATS.keeper.range ? "slam" : this.random() < (furious ? 0.45 : 0.6) ? "charge" : "leap";
     e.state = "windup"; e.t = 0;
@@ -586,6 +668,13 @@ export class Sim {
       if (Math.abs(p.x - shock.x) < 10 && p.y > shock.y - 14 && p.y - p.h < shock.y) if (this.hurt(1, shock.x) !== "missed") shock.life = 0;
     }
     this.shocks = this.shocks.filter((s) => s.life > 0);
+    for (const arrow of this.arrows) {
+      arrow.x += arrow.vx * DT;
+      arrow.life -= DT;
+      if (this.solid(Math.floor(arrow.x / T), Math.floor(arrow.y / T))) arrow.life = 0;
+      if (Math.abs(p.x - arrow.x) < p.w / 2 + 3 && arrow.y < p.y && arrow.y > p.y - p.h && this.hurt(1, arrow.x - Math.sign(arrow.vx) * 20) !== "missed") arrow.life = 0;
+    }
+    this.arrows = this.arrows.filter((a) => a.life > 0);
     for (const item of this.pickups) {
       item.t += DT;
       if (item.event < 0) { item.vy = Math.min(300, item.vy + 700 * DT); item.y += item.vy * DT; if (item.vy > 0 && this.solid(Math.floor(item.x / T), Math.floor((item.y + 8) / T))) { item.y = Math.floor((item.y + 8) / T) * T - 8; item.vy = 0; } }
@@ -638,7 +727,7 @@ export class Sim {
       gate.slide += Math.max(-DT * 2.5, Math.min(DT * 2.5, (gate.shut ? 1 : 0) - gate.slide));
     }
     if (this.fight >= 0 && !this.enemies.some((e) => e.owner === this.fight && e.state !== "dead")) this.nextWave();
-    if (Math.abs(p.x - this.exit.x) < 14 && Math.abs(p.y - this.exit.y) < 20 && p.ground) { progress.won = true; this.fx.push({ type: "won", x: p.x, y: p.y }); }
+    if (this.exitOpen && Math.abs(p.x - this.exit.x) < 14 && Math.abs(p.y - this.exit.y) < 20 && p.ground) { progress.won = true; this.fx.push({ type: "won", x: p.x, y: p.y }); }
   }
 
   private begin(event: Extract<LevelEvent, { type: "ambush" | "boss" }>, index: number) {
@@ -661,11 +750,11 @@ export class Sim {
     if (event.type === "ambush" && this.wave < event.waves.length) {
       const kinds = event.waves[this.wave]!, span = (event.to - event.from - 8) * T;
       kinds.forEach((kind, i) => {
-        // Dropped in from above, spread along the hall, but never on his head.
+        // They rise from the floor, spread along the hall, but never under his feet.
         let x = (event.from + 4) * T + (span * (i + 0.5)) / kinds.length;
         if (Math.abs(x - this.player.x) < 40) x += x < (event.from + event.to) * T / 2 ? 56 : -56;
-        const enemy = this.enemy(kind, x, event.row * T - 150 - i * 20, this.fight);
-        enemy.state = "chase";
+        const enemy = this.enemy(kind, x, event.row * T, this.fight);
+        enemy.state = "recover";
         this.enemies.push(enemy);
         this.fx.push({ type: "poof", x, y: enemy.y });
       });
@@ -697,5 +786,3 @@ export class Sim {
     return this.level.events.filter((e) => e.type === "pickup" && e.what === "gem").length;
   }
 }
-
-export { ADDED };
