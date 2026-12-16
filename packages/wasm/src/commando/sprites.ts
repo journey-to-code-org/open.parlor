@@ -39,6 +39,8 @@ export function playerFrame(atlas: Atlas, who: number, pose: number, flags: numb
         if (firing) return Math.floor(tics / 6) % 2 ? "zu.shoot.2" : "zu.shoot.1";
         return cycle(atlas, "zu.run", tics, 5);
       case POSE.AIR:
+        // Aiming up in the air, the gun points up: the shot leaves from there (sim/shots.go).
+        if (up(aim)) return "zu.shoot.3";
         if (firing) return "zu.shoot.6";
         // Somersaulting: the two tucked frames of the jump.
         return Math.floor(tics / 5) % 2 ? "zu.air.3" : "zu.air.2";
@@ -59,6 +61,7 @@ export function playerFrame(atlas: Atlas, who: number, pose: number, flags: numb
       if (firing) return Math.floor(tics / 6) % 2 ? "bra.shoot.5" : "bra.shoot.2";
       return cycle(atlas, "bra.run", tics, 6);
     case POSE.AIR:
+      if (up(aim)) return "bra.shoot.3";
       return firing ? "bra.shoot.2" : "bra.air.2";
     case POSE.PRONE:
       return "bra.shoot.4";

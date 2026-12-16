@@ -533,7 +533,7 @@ func TestCapsulesAndWeapons(t *testing.T) {
 		g := field(1)
 		g.P[0].X = 100 * Scale
 		g.P[0].HP = 1
-		g.add(Thing{Kind: Capsule, Active: 1, X: 160 * Scale, Y: floor - 6*Scale, W: 14 * Scale, H: 18 * Scale, HP: 1, Aux: weapon})
+		g.add(Thing{Kind: Capsule, Active: 1, X: 160 * Scale, Y: floor - 16*Scale, W: 14 * Scale, H: 18 * Scale, HP: 1, Aux: weapon})
 		steps(g, 30, Fire)
 		if count(g, Capsule) != 0 || count(g, Pickup) != 1 {
 			t.Fatalf("a shot capsule should drop what it holds: %d capsules, %d pickups", count(g, Capsule), count(g, Pickup))

@@ -795,7 +795,10 @@ function draw(now: number) {
         sprite(ghost.name, ghost.x - cam, ghost.y, ghost.left, hitSheet);
       });
       ctx.globalAlpha = 1;
-      sprite(name, x, y, facingLeft, sheet!, 1 + 0.16 * landed - 0.1 * sprung, 1 - 0.16 * landed + 0.12 * sprung);
+      // Zu has no picture lying down: the crouch stands in, pressed lower, which puts the pistol
+      // where the game fires a lying shot from.
+      const low = who === 0 && pose === POSE.PRONE ? 0.8 : 1;
+      sprite(name, x, y, facingLeft, sheet!, 1 + 0.16 * landed - 0.1 * sprung, (1 - 0.16 * landed + 0.12 * sprung) * low);
     } else if (kind === DRAW.SHOT) {
       const angle = (-Math.PI / 4) * aim;
       if (pose >= 3 && !calm) {
