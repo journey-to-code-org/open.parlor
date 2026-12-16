@@ -156,7 +156,17 @@ func (g *Game) damage(t int, dmg, by int32) {
 	if th.Mod&Armoured != 0 {
 		score *= 2
 	}
-	g.P[by].Score += score
+	if isFoe(kind) {
+		// One after another, kills are worth more: twice, three times, up to five.
+		p := &g.P[by]
+		p.Combo = min(p.Combo+1, comboMost)
+		p.ComboT = comboTics
+		score *= p.Combo
+		if p.Combo > 1 {
+			g.event(EvCombo, by, p.Combo, th.X, mid)
+		}
+	}
+	g.award(by, score)
 	look := int32(0)
 	if isFoe(kind) {
 		look = th.Aux << 8
@@ -170,7 +180,12 @@ func (g *Game) damage(t int, dmg, by int32) {
 		th.Kind = Nothing
 		g.clear()
 	default:
-		th.Kind = Nothing
+		// Now and then one of them leaves a heart behind.
+		if isFoe(kind) && g.Between(0, 13) == 0 {
+			*th = Thing{Kind: Pickup, Active: 1, X: th.X, Y: th.Y, W: 14 * Scale, H: 14 * Scale, Aux: Heart}
+		} else {
+			th.Kind = Nothing
+		}
 	}
 }
 

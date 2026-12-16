@@ -32,7 +32,7 @@ import wasm from "../../games/commando/commando.wasm?url";
 import { AIRS, Motion, breathe, easeBack, easeOut, rnd } from "./motion.ts";
 import { D, DRAW, EVENT, FLAG, H, INPUT, PHASE, POSE, THING, TILE, loadCommando, type Commando, type GameEvent } from "./sim.ts";
 import { SCENES, drawScene } from "./scenery.ts";
-import { play, toggleMute, wake } from "./sound.ts";
+import { confirm, meter, play, song, toggleMute, wake } from "./sound.ts";
 import { BIG_BOOM, BOOM, LOOKS, playerFrame, thingFrame, wreck, type Atlas } from "./sprites.ts";
 import "./page.css";
 
@@ -50,8 +50,8 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)").matches || params.ha
 const root = document.getElementById("commando")!;
 root.innerHTML = `
   <canvas width="${W * ART}" height="${HGT * ART}" aria-label="The game"></canvas>
-  <p class="keys">Arrows or WASD to move and aim · Z or K to jump · X or J to shoot · Shift to stand and aim ·
-  down and jump to drop through a walkway · P to pause · M to mute · Esc for the title</p>`;
+  <p class="keys">Arrows or WASD to move and aim · Z or K to jump · X or J to shoot · C or L to dash through danger ·
+  Shift to stand and aim · down and jump to drop through a walkway · P to pause · M to mute · Esc for the title</p>`;
 const canvas = root.querySelector("canvas")!;
 const ctx = canvas.getContext("2d")!;
 
@@ -159,6 +159,7 @@ const KEYS: Record<string, number> = {
   KeyZ: INPUT.JUMP, KeyK: INPUT.JUMP, Space: INPUT.JUMP,
   KeyX: INPUT.FIRE, KeyJ: INPUT.FIRE,
   ShiftLeft: INPUT.HOLD, ShiftRight: INPUT.HOLD,
+  KeyC: INPUT.SPECIAL, KeyL: INPUT.SPECIAL,
 };
 let keys = 0;
 addEventListener("keydown", (e) => {
@@ -183,8 +184,9 @@ addEventListener("keyup", (e) => {
   keys &= ~(KEYS[e.code] ?? 0);
 });
 addEventListener("blur", () => (keys = 0));
+addEventListener("pointerdown", wake);
 
-/** A pad's buttons and stick, as an input byte: the standard mapping's A jumps, X or B shoots. */
+/** A pad's buttons and stick, as an input byte: the standard mapping's A jumps, X or the right trigger shoots, B dashes. */
 function pad(which: number): number {
   const p = navigator.getGamepads?.().filter((g) => g)[which];
   if (!p) return 0;
@@ -196,7 +198,8 @@ function pad(which: number): number {
   if (y < -0.4 || b(12)) bits |= INPUT.UP;
   if (y > 0.4 || b(13)) bits |= INPUT.DOWN;
   if (b(0)) bits |= INPUT.JUMP;
-  if (b(2) || b(1)) bits |= INPUT.FIRE;
+  if (b(2) || b(7)) bits |= INPUT.FIRE;
+  if (b(1)) bits |= INPUT.SPECIAL;
   if (b(4) || b(5)) bits |= INPUT.HOLD;
   return bits;
 }
@@ -232,8 +235,33 @@ let bannerWords = "";
 let bannerRed = false;
 let shake = 0;
 /** For each player: their aim and facing last drawn, the tics their squash, hurt and new gun began at, and the score shown. */
-const seats = [0, 1].map(() => ({ aim: 0, left: false, x: 0, y: 0, land: -999, jump: -999, hurt: -999, gun: -999, shown: 0, score: 0 }));
+const seats = [0, 1].map(() => ({ aim: 0, left: false, x: 0, y: 0, land: -999, jump: -999, hurt: -999, gun: -999, shown: 0, score: 0, trail: [] as { x: number; y: number; name: string; left: boolean }[] }));
 let bossShown = 0;
+/** Tics the game holds still for, on a big hit, so it lands. */
+let freeze = 0;
+/** What the stage just cleared paid out, for the tally. */
+let bonuses: { who: number; flawless: boolean; amount: number }[] = [];
+/** Where the screen was, last frame drawn: for placing a sound left or right. */
+let camNow = 0;
+
+/** The best run on this device: kept between visits, where the browser allows. */
+let best = { stage: 0, score: 0 };
+try {
+  best = { ...best, ...(JSON.parse(localStorage.getItem("commando.best") ?? "{}") as typeof best) };
+} catch {
+  // No storage here: the best run lasts as long as the page.
+}
+let newBest = false;
+function keepBest(stage: number, score: number) {
+  if (demo || score <= best.score) return;
+  best = { stage, score };
+  newBest = true;
+  try {
+    localStorage.setItem("commando.best", JSON.stringify(best));
+  } catch {
+    // As above.
+  }
+}
 /** The place the game is in, kept from the last frame drawn, for what happens between frames. */
 let placeNow = 0;
 
@@ -248,6 +276,10 @@ function begin(count: number) {
   keys = 0;
   mode = "play";
   for (const seat of seats) Object.assign(seat, { land: -999, jump: -999, hurt: -999, gun: -999, shown: 0, score: 0 });
+  bonuses = [];
+  newBest = false;
+  freeze = 0;
+  confirm();
   game.start(seed, players, Number(params.get("stage") ?? 1));
   for (const event of game.events()) happened(event);
   last = performance.now();
@@ -263,7 +295,7 @@ const METAL = ["#8a8f98", "#5c6068", "#e0a030", "#3a3c44"];
 
 /** What the page does about something that happened in the game: a sound, and something to see. */
 function happened(event: GameEvent) {
-  play(event);
+  play(event, placeNow, event.x || event.y ? Math.max(-1, Math.min(1, (event.x - camNow - W / 2) / (W * 0.55))) : 0);
   const { x, y } = event;
   const seat = seats[event.a & 1]!;
   switch (event.kind) {
@@ -281,6 +313,20 @@ function happened(event: GameEvent) {
       break;
     case EVENT.FOE_SHOT:
       if (event.b === 0) show(["spark.0"], x, y, 3);
+      break;
+    case EVENT.DASH:
+      motion.dust(x, y + 16, 5);
+      motion.sparks(x, y, 6, event.a === 0 ? "#63e0d2" : "#ffc94a", 1.6);
+      break;
+    case EVENT.LIFE:
+      motion.words(x, y, "EXTRA LIFE", "#7dff9a");
+      motion.sparks(x, y, 20, "#7dff9a", 2.6);
+      break;
+    case EVENT.COMBO:
+      motion.words(x, y - 24, `x${event.b}`, ["", "", "#fff", "#ffe28a", "#ffb050", "#ff6a5a"][event.b] ?? "#fff");
+      break;
+    case EVENT.BONUS:
+      bonuses.push({ who: event.a, flawless: event.b === 1, amount: event.x });
       break;
     case EVENT.SPARK:
       // Something thrown going off where it lands, or a shot ending on a wall.
@@ -312,6 +358,7 @@ function happened(event: GameEvent) {
         // It goes up all over, for as long as it takes to fall apart.
         for (let n = 0; n < 14; n++) shows.push({ frames: n % 3 ? BOOM : BIG_BOOM, x: x + ((n * 37) % 60) - 30, y: y + ((n * 53) % 64) - 32, born: clock + n * 10, rate: 5, feet: false, flip: false, turn: 0 });
         shake = 150;
+        freeze = 10;
         since.boom = clock;
       }
       // What it was worth, floating up from where it was.
@@ -325,6 +372,7 @@ function happened(event: GameEvent) {
       show(BIG_BOOM, x, y, 5);
       motion.sparks(x, y, 16, "#ffb050", 3.4);
       shake = 12;
+      freeze = 3;
       since.boom = clock;
       break;
     case EVENT.DIED:
@@ -337,6 +385,7 @@ function happened(event: GameEvent) {
       show(["spark.2", "spark.0"], x, y, 4);
       motion.sparks(x, y, 8, "#ff6a5a");
       shake = 5;
+      freeze = 3;
       seat.hurt = clock;
       break;
     case EVENT.PICKUP:
@@ -351,21 +400,30 @@ function happened(event: GameEvent) {
       since.banner = since.stage = clock;
       shows = [];
       motion.bits = [];
+      bonuses = [];
       for (const each of seats) each.score = each.shown;
+      song((event.a - 1) % PLACES.length);
       break;
     case EVENT.BOSS:
       bannerWords = "WARNING";
       bannerRed = true;
       since.banner = clock;
+      song(placeNow, true);
       break;
     case EVENT.CLEARED:
       since.cleared = clock;
+      bonuses = [];
+      song(null);
       for (let n = 0; n < 60; n++) motion.add({ x: rnd(0, W), y: rnd(-20, 0), vx: rnd(-0.4, 0.4), vy: rnd(0.6, 1.6), g: 0.01, max: rnd(90, 170), size: 2, colour: ["#ffd75a", "#63e0d2", "#ff7a5a", "#fff"][n % 4]!, screen: true, sway: 0.6 });
       break;
-    case EVENT.OVER:
+    case EVENT.OVER: {
       over = true;
       since.over = clock;
+      song(null);
+      const hud = game.frame().hud;
+      keepBest(hud[H.STAGE] ?? 1, Math.max(hud[H.PLAYER + 1] ?? 0, hud[H.PLAYER + H.PER_PLAYER + 1] ?? 0));
       break;
+    }
   }
 }
 
@@ -376,6 +434,7 @@ function frame(now: number) {
       breathe(motion, AIRS[8]!, W, HGT);
       motion.step();
     }
+    song("title");
     drawTitle(now);
     last = now;
     if (pad(0) & INPUT.JUMP) begin(1);
@@ -383,6 +442,11 @@ function frame(now: number) {
     let tics = Math.min(Math.floor((now - last) / TIC), 6);
     last = tics === 6 ? now : last + tics * TIC;
     while (tics-- > 0 && !paused) {
+      // A big hit holds everything still for a few frames, so it lands.
+      if (freeze > 0) {
+        freeze--;
+        continue;
+      }
       // Bra is whoever holds a second pad, or the computer.
       game.step(demo ? game.bot(0) : keys | pad(0), players === 2 ? (pads() > 1 ? pad(1) : game.bot(1)) : 0);
       clock++;
@@ -525,14 +589,14 @@ function drawTitle(now: number) {
   ctx.restore();
   ctx.globalAlpha = 1;
   text("1  ONE PLAYER      2  TWO PLAYERS (BRA IS THE COMPUTER, OR A SECOND PAD)", W / 2, 238, 7, "#fff", "center");
-  text("MOVE: ARROWS / WASD    JUMP: Z    SHOOT: X    STAND AND AIM: SHIFT", W / 2, 251, 7, "#b9b2c6", "center");
-  text("EVERY STAGE IS MADE FROM A SEED, AND EACH IS HOTTER THAN THE LAST", W / 2, 263, 6, "#7d768c", "center");
+  text("MOVE: ARROWS / WASD    JUMP: Z    SHOOT: X    DASH: C    STAND AND AIM: SHIFT", W / 2, 251, 7, "#b9b2c6", "center");
+  text(best.score ? `BEST RUN ON THIS DEVICE: ${best.score} · STAGE ${best.stage}` : "EVERY STAGE IS MADE FROM A SEED, AND EACH IS HOTTER THAN THE LAST", W / 2, 263, 6, best.score ? "#ffd75a" : "#7d768c", "center");
   ctx.textAlign = "left";
 }
 
 function draw(now: number) {
   const { hud, rows } = game.frame();
-  const cam = hud[H.CAM_X] ?? 0;
+  const cam = (camNow = hud[H.CAM_X] ?? 0);
   const stage = hud[H.STAGE] ?? 1;
   placeNow = (stage - 1) % PLACES.length;
   const place = PLACES[placeNow]!;
@@ -693,7 +757,17 @@ function draw(now: number) {
       // Squashed for a moment on landing, stretched on taking off.
       const landed = calm ? 0 : Math.max(0, 1 - (clock - seat.land) / 9);
       const sprung = calm ? 0 : Math.max(0, 1 - (clock - seat.jump) / 9);
-      sprite(playerFrame(atlas, who, pose, flags, aim, tics), x, y, facingLeft, sheet!, 1 + 0.16 * landed - 0.1 * sprung, 1 - 0.16 * landed + 0.12 * sprung);
+      const name = playerFrame(atlas, who, pose, flags, aim, tics);
+      // In a dash, it leaves itself behind for a moment.
+      if (flags & FLAG.DASHING) seat.trail.push({ x: row[D.X] ?? 0, y, name, left: facingLeft });
+      else if (seat.trail.length) seat.trail.shift();
+      if (seat.trail.length > 6) seat.trail.shift();
+      seat.trail.forEach((ghost, n) => {
+        ctx.globalAlpha = 0.1 + 0.07 * n;
+        sprite(ghost.name, ghost.x - cam, ghost.y, ghost.left, hitSheet);
+      });
+      ctx.globalAlpha = 1;
+      sprite(name, x, y, facingLeft, sheet!, 1 + 0.16 * landed - 0.1 * sprung, 1 - 0.16 * landed + 0.12 * sprung);
     } else if (kind === DRAW.SHOT) {
       const angle = (-Math.PI / 4) * aim;
       if (pose >= 3 && !calm) {
@@ -774,7 +848,7 @@ function draw(now: number) {
   // The bar along the top: a face, hearts, lives, the gun and the score for each player.
   for (let i = 0; i < (hud[H.SEATS] ?? 1); i++) {
     const seat = seats[i]!;
-    const [lives = 0, score = 0, hearts = 0, weapon = 0] = hud.subarray(H.PLAYER + i * H.PER_PLAYER, H.PLAYER + (i + 1) * H.PER_PLAYER);
+    const [lives = 0, score = 0, hearts = 0, weapon = 0, combo = 0] = hud.subarray(H.PLAYER + i * H.PER_PLAYER, H.PLAYER + (i + 1) * H.PER_PLAYER);
     // The score runs up to what it is; a hit rattles the hearts; a new gun pops in.
     seat.shown += Math.ceil((score - seat.shown) / 6);
     const rattle = calm ? 0 : Math.max(0, 1 - (clock - seat.hurt) / 24);
@@ -791,6 +865,8 @@ function draw(now: number) {
     text(String(seat.shown).padStart(6, "0"), left + 27, 24, 9, seat.shown < score ? "#ffd75a" : "#fff");
     text(`x${Math.max(lives, 0)}`, left + 66, 24, 7, "#b9b2c6");
     if (weapon > 0) sprite(`pickup.${weapon}`, left + 97, 16, false, sheet!, pop, pop);
+    // Kills one after another: the combo, bigger and hotter the higher it is.
+    if (combo > 1) text(`x${combo}`, i === 0 ? left + 112 : left - 4, 22 + (calm ? 0 : Math.sin(clock / 3) * 0.8), 8 + combo, ["", "", "#fff", "#ffe28a", "#ffb050", "#ff6a5a"][combo] ?? "#fff", i === 0 ? "left" : "right");
   }
   text(`STAGE ${stage}`, W / 2, 11, 8, "#fff", "center");
   text(place.name, W / 2, 20, 6, "#b9b2c6", "center");
@@ -822,9 +898,22 @@ function draw(now: number) {
   if (over) {
     ctx.fillStyle = `rgba(11, 8, 16, ${0.55 * easeOut((clock - since.over) / 40)})`;
     ctx.fillRect(0, 0, W, HGT);
-    band("GAME OVER", clock - since.over, 0, `YOU REACHED STAGE ${stage} · SEED ${seed} · ENTER TO GO AGAIN`, "#ff7a5a");
+    band("GAME OVER", clock - since.over, 0, `${newBest ? "A NEW BEST · " : ""}YOU REACHED STAGE ${stage} · SEED ${seed} · ENTER TO GO AGAIN`, "#ff7a5a");
   } else if (paused) band("PAUSED", 999, 0);
-  else if (hud[H.PHASE] === PHASE.CLEARED) band("STAGE CLEARED", clock - since.cleared, 0);
+  else if (hud[H.PHASE] === PHASE.CLEARED) {
+    band("STAGE CLEARED", clock - since.cleared, 0);
+    // What it paid, a line at a time.
+    bonuses.forEach((bonus, n) => {
+      const age = clock - since.cleared - 30 - n * 26;
+      if (age < 0) return;
+      const grow = calm ? 1 : easeBack(age / 14);
+      ctx.save();
+      ctx.translate(W / 2, 166 + n * 13);
+      ctx.scale(grow, grow);
+      text(`${(hud[H.SEATS] ?? 1) > 1 ? (bonus.who === 0 ? "ZU · " : "BRA · ") : ""}${bonus.flawless ? "NOT A SCRATCH" : "QUICK WORK"}  +${bonus.amount}`, 0, 0, 9, bonus.flawless ? "#7dff9a" : "#9fe8ff", "center");
+      ctx.restore();
+    });
+  }
   else if (clock - since.banner < 150) band(bannerWords, clock - since.banner, 150, "", bannerRed ? "#ff5a3c" : "#ffd75a");
 
   // A stage opens out of the dark, and closes into it.
@@ -836,5 +925,7 @@ function draw(now: number) {
   ctx.textAlign = "left";
 }
 
+// For checking the sound by measurement (?probe): what is coming out right now.
+if (params.has("probe")) Object.assign(window, { commandoProbe: { meter, wake, song } });
 if (params.has("players")) begin(params.get("players") === "2" ? 2 : 1);
 requestAnimationFrame(frame);

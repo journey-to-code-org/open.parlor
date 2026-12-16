@@ -114,7 +114,7 @@ describe("what the page reads", () => {
     expect(things).toContain(THING.GRUNT);
     game.start(1, 2);
     const hud = game.frame().hud;
-    expect([...hud.subarray(H.PLAYER, H.PLAYER + 4)]).toEqual([3, 0, 3, 0]);
+    expect([...hud.subarray(H.PLAYER, H.PLAYER + H.PER_PLAYER)]).toEqual([3, 0, 3, 0, 0]);
     expect(hud[H.STAGE]).toBe(1);
     const tiles = game.tiles();
     expect(tiles[game.shape.levelW * (game.shape.levelH - 1)]).toBe(TILE.SOLID);

@@ -484,7 +484,7 @@ func TestShootingAGrunt(t *testing.T) {
 	for i := 0; i < 200 && count(g, Grunt) == 1; i++ {
 		g.Step([2]uint8{Fire, 0})
 	}
-	if count(g, Grunt) != 0 || g.P[0].Score != 100 {
+	if count(g, Grunt) != 0 || g.P[0].Score != 100 || g.P[0].Combo != 1 {
 		t.Fatalf("two pistol shots should down a grunt for 100: score %d", g.P[0].Score)
 	}
 }
@@ -625,8 +625,9 @@ func TestTheBossEndsTheStage(t *testing.T) {
 	}
 	score := g.P[0].Score
 	g.damage(int(g.Boss-1), 100000, 0)
-	if g.Phase != Cleared || g.P[0].Score != score+2500 || count(g, Boss) != 0 {
-		t.Fatalf("downing the boss clears the stage for 2500: phase %d, score +%d", g.Phase, g.P[0].Score-score)
+	// 2,500 for the boss, 2,000 more for coming through unhurt, and something for being quick.
+	if gained := g.P[0].Score - score; g.Phase != Cleared || gained < 2500+flawless || gained > 2500+flawless+parTics/2 || count(g, Boss) != 0 {
+		t.Fatalf("downing the boss unhurt clears the stage for 4500 and a bonus for speed: phase %d, score +%d", g.Phase, gained)
 	}
 	g.P[0].Weapon = GunM
 	steps(g, between+1, 0)
@@ -765,5 +766,154 @@ func TestATorchersFireGoesOverSomeoneLyingDown(t *testing.T) {
 	steps(g, 500, Down)
 	if g.P[0].HP != hearts {
 		t.Fatal("a torcher's fire should go over a player lying down")
+	}
+}
+
+// ---- what makes it kinder and quicker to play ----
+
+func TestAJumpJustAfterTheEdgeStillCounts(t *testing.T) {
+	g := field(1)
+	g.fill(10, groundRow, 20, LevelH-1, Empty)
+	g.P[0].X = 9*Tile*Scale + 8*Scale
+	// Run off the edge, and press jump a few tics later, in the air.
+	for g.P[0].Ground == 1 {
+		g.Step([2]uint8{Right, 0})
+	}
+	steps(g, 3, Right)
+	y := g.P[0].Y
+	steps(g, 6, Right|Jump)
+	if g.P[0].Y >= y {
+		t.Fatal("a jump pressed three tics after leaving an edge should still happen")
+	}
+	// But not long after.
+	g = field(1)
+	g.fill(10, groundRow, 20, LevelH-1, Empty)
+	g.P[0].X = 9*Tile*Scale + 8*Scale
+	for g.P[0].Ground == 1 {
+		g.Step([2]uint8{Right, 0})
+	}
+	steps(g, coyoteTics+3, Right)
+	y = g.P[0].Y
+	steps(g, 6, Right|Jump)
+	if g.P[0].Y < y {
+		t.Fatal("a jump pressed long after leaving an edge should not happen")
+	}
+}
+
+func TestAJumpPressedJustBeforeLandingStillCounts(t *testing.T) {
+	g := field(1)
+	for steps(g, 1, Jump); g.P[0].VY <= 0; {
+		g.Step([2]uint8{Jump, 0})
+	}
+	steps(g, 1, 0)
+	// Coming down: press jump a few tics above the ground and let go again.
+	for g.P[0].Y < floor-12*Scale {
+		g.Step([2]uint8{0, 0})
+	}
+	steps(g, 1, Jump)
+	jumped := false
+	for i := 0; i < 12; i++ {
+		g.Step([2]uint8{Jump, 0})
+		for e := int32(0); e < g.Events; e++ {
+			jumped = jumped || g.Ev[e].Kind == EvJump
+		}
+	}
+	if !jumped {
+		t.Fatal("a jump pressed just before landing should happen on landing")
+	}
+}
+
+func TestTheDash(t *testing.T) {
+	g := field(1)
+	x := g.P[0].X
+	steps(g, 1, Special)
+	steps(g, dashTics-1, 0)
+	if moved := g.P[0].X - x; moved != dashTics*dashSpeed {
+		t.Fatalf("a dash should carry %d units, not %d", dashTics*dashSpeed, moved)
+	}
+	// Nothing hurts in it, and it can't be done again at once.
+	g = field(1)
+	steps(g, 1, Special)
+	g.hurt(0)
+	if g.P[0].HP != hearts {
+		t.Fatal("a dash should go through what would hurt")
+	}
+	steps(g, dashTics, 0)
+	x = g.P[0].X
+	steps(g, 1, 0)
+	steps(g, 3, Special)
+	if g.P[0].X != x {
+		t.Fatal("a second dash should have to wait")
+	}
+	// In the air it holds its height, once to a jump.
+	g = field(1)
+	steps(g, 12, Jump)
+	y := g.P[0].Y
+	steps(g, 1, Jump|Special)
+	steps(g, dashTics-1, Jump)
+	if g.P[0].Y > y {
+		t.Fatal("a dash in the air should not fall")
+	}
+	g.P[0].DashCool = 0
+	x = g.P[0].X
+	steps(g, 1, 0)
+	steps(g, 3, Special)
+	if g.P[0].X != x || g.P[0].Ground == 1 {
+		t.Fatalf("there should be one dash to a jump: moved %d", g.P[0].X-x)
+	}
+}
+
+func TestCombosAndLives(t *testing.T) {
+	g := field(1)
+	g.Peace = 0
+	// Six grunts downed one after another: 100, 200, 300, 400, 500, 500.
+	for n := 0; n < 6; n++ {
+		g.addFoe(Grunt, 300, groundRow*Tile, 0)
+		for i := range g.Things {
+			if g.Things[i].Kind == Grunt {
+				g.Things[i].Active = 1
+				g.damage(i, 99, 0)
+			}
+		}
+	}
+	if g.P[0].Score != 2000 || g.P[0].Combo != comboMost {
+		t.Fatalf("six kills in a row should be worth 2000 at a combo of %d: %d at %d", comboMost, g.P[0].Score, g.P[0].Combo)
+	}
+	// It lapses in time, and being hurt ends it.
+	steps(g, comboTics+1, 0)
+	if g.P[0].Combo != 0 {
+		t.Fatal("a combo should lapse")
+	}
+	// A life at every 20,000.
+	g.award(0, lifeEvery*2-2000)
+	if g.P[0].Lives != lives+2 {
+		t.Fatalf("40,000 points should have earned two lives: %d", g.P[0].Lives)
+	}
+	g.P[0].Lives = mostLives
+	g.award(0, lifeEvery)
+	if g.P[0].Lives != mostLives {
+		t.Fatal("lives stop at nine")
+	}
+}
+
+func TestBeingHurtCostsTheFlawlessBonus(t *testing.T) {
+	bonus := func(hurt bool) int32 {
+		g := &Game{}
+		g.Reset(11, 1)
+		if hurt {
+			g.hurt(0)
+		}
+		g.Played = parTics // no bonus for speed
+		before := g.P[0].Score
+		for i := range g.Things {
+			if g.Things[i].Kind == Boss {
+				g.Things[i].Active = 1
+				g.damage(i, 100000, 0)
+			}
+		}
+		return g.P[0].Score - before - 2500
+	}
+	if clean, hit := bonus(false), bonus(true); clean != flawless || hit != 0 {
+		t.Fatalf("clearing a stage unhurt is worth %d more, and nothing if hurt: %d and %d", flawless, clean, hit)
 	}
 }

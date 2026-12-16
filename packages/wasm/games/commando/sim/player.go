@@ -34,17 +34,47 @@ func (g *Game) player(i int32, in int32) {
 		p.VX = runSpeed * p.Facing
 	}
 
-	// Jumping, dropping through a walkway, and letting go of jump early.
-	if pressed&Jump != 0 && p.Ground == 1 {
-		if down && g.onWalkway(p) {
-			p.Drop = dropTics
-			p.Ground = 0
-			p.Y += Scale
-		} else {
-			p.VY = -jumpV
-			p.Ground = 0
-			prone = false
-			g.event(EvJump, i, 0, p.X, p.Y)
+	// Jumping, with a little grace either side of the ground; dropping through a walkway; and
+	// letting go of jump early.
+	if p.Ground == 1 {
+		p.Coyote, p.AirDash = coyoteTics, 0
+	} else if p.Coyote > 0 {
+		p.Coyote--
+	}
+	if pressed&Jump != 0 {
+		p.Buffer = bufferTics
+	} else if p.Buffer > 0 {
+		p.Buffer--
+	}
+	if pressed&Jump != 0 && p.Ground == 1 && down && g.onWalkway(p) {
+		p.Drop, p.Ground, p.Coyote, p.Buffer = dropTics, 0, 0, 0
+		p.Y += Scale
+	} else if p.Buffer > 0 && p.Coyote > 0 && p.VY >= 0 {
+		p.VY = -jumpV
+		p.Ground, p.Coyote, p.Buffer = 0, 0, 0
+		prone = false
+		g.event(EvJump, i, 0, p.X, p.Y)
+	}
+
+	// The dash: a burst the way you face that nothing can hurt you in.
+	if p.DashCool > 0 {
+		p.DashCool--
+	}
+	if pressed&Special != 0 && p.Dash == 0 && p.DashCool == 0 && (p.Ground == 1 || p.AirDash == 0) {
+		p.Dash, p.DashCool = dashTics, dashEvery
+		if p.Ground == 0 {
+			p.AirDash = 1
+		}
+		g.event(EvDash, i, 0, p.X, p.Y-16*Scale)
+	}
+	if p.Dash > 0 {
+		p.Dash--
+		p.VX = dashSpeed * p.Facing
+		prone = false
+	}
+	if p.ComboT > 0 {
+		if p.ComboT--; p.ComboT == 0 {
+			p.Combo = 0
 		}
 	}
 	if in&Jump == 0 && p.VY < -jumpCut {
@@ -57,6 +87,9 @@ func (g *Game) player(i int32, in int32) {
 	p.VY += gravity
 	if p.VY > maxFall {
 		p.VY = maxFall
+	}
+	if p.Dash > 0 && p.VY > 0 {
+		p.VY = 0 // a dash in the air doesn't fall
 	}
 	h := int32(standH)
 	if prone {
@@ -204,10 +237,12 @@ func (g *Game) onWalkway(p *Player) bool {
 // hurt takes a heart off a player, unless they are shielded; the last heart is a life.
 func (g *Game) hurt(i int32) {
 	p := &g.P[i]
-	if p.In == 0 || p.Pose == Dead || p.Shield > 0 || g.Phase != Playing {
+	if p.In == 0 || p.Pose == Dead || p.Shield > 0 || p.Dash > 0 || g.Phase != Playing {
 		return
 	}
 	p.HP--
+	p.Hurts++
+	p.Combo, p.ComboT = 0, 0
 	if p.HP <= 0 {
 		g.die(i)
 		return
@@ -223,6 +258,8 @@ func (g *Game) die(i int32) {
 	p.Pose, p.Anim = Dead, 0
 	p.VX, p.VY, p.Ground = 0, 0, 0
 	p.HP, p.Weapon = 0, Pistol
+	p.Combo, p.ComboT, p.Dash = 0, 0, 0
+	p.Hurts++
 	p.Lives--
 	p.DeadFor = respawn
 }

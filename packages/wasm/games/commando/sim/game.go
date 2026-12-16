@@ -20,7 +20,7 @@ package sim
 import "unsafe"
 
 // Version changes whenever a step would play out differently, so a replay knows it is stale.
-const Version = 4
+const Version = 5
 
 const (
 	// Scale is how many units make a pixel.
@@ -60,7 +60,7 @@ const (
 	Fire  = 32
 	// Hold keeps the player standing still while they aim.
 	Hold = 64
-	// Special is spare for now.
+	// Special is the dash: a short burst the way you face, through anything that would hurt.
 	Special = 128
 )
 
@@ -126,6 +126,26 @@ const (
 	dropTics = 12  // tics a player falls through walkways after dropping
 	lives    = 3
 	hearts   = 3
+
+	// A little grace, so jumps land the way they were meant: for this many tics after walking off
+	// an edge you can still jump, and a jump pressed this many tics before landing still happens.
+	coyoteTics = 6
+	bufferTics = 6
+
+	// The dash: how fast, how long, and how long before the next. One to a jump in the air.
+	dashSpeed = 1024 // 4 px
+	dashTics  = 13
+	dashEvery = 42
+
+	// Kills one after another build a combo, up to five times the score; it lapses after this long.
+	comboTics = 150
+	comboMost = 5
+	// A life for every so many points.
+	lifeEvery = 20000
+	mostLives = 9
+	// What clearing a stage unhurt is worth, and the time under which there is a bonus for speed.
+	flawless = 2000
+	parTics  = 6000
 	between  = 180 // tics between a boss going down and the next stage
 )
 
@@ -148,6 +168,10 @@ const (
 	EvStage     = 15 // a: the stage starting
 	EvBoss      = 16 // the boss has woken
 	EvSwing     = 17 // a brute has swung
+	EvDash      = 18 // a: player
+	EvLife      = 19 // a: player, who has earned a life
+	EvBonus     = 20 // a: player, b: 0 for speed, 1 for clearing a stage unhurt; x: how much
+	EvCombo     = 21 // a: player, b: the combo now
 )
 
 // Kinds of thing.
@@ -210,6 +234,15 @@ type Player struct {
 	Weapon   int32
 	Score    int32
 	Prev     int32 // last tic's input
+	Coyote   int32 // tics left in which a jump still counts, after leaving the ground
+	Buffer   int32 // tics left in which a pressed jump still waits for the ground
+	Dash     int32 // tics left of a dash
+	DashCool int32 // tics until the next dash
+	AirDash  int32 // 1 once it has dashed in this jump
+	Combo    int32 // kills in a row
+	ComboT   int32 // tics until the combo lapses
+	NextLife int32 // the score the next life comes at
+	Hurts    int32 // hearts lost this stage
 }
 
 // Shot is one of the players' shots in the air.
@@ -271,6 +304,7 @@ type Game struct {
 	Seats   int32
 	Stage   int32 // from 1; it is also the heat
 	Wait    int32 // tics until the next stage, while Cleared
+	Played  int32 // tics played of this stage
 	Peace   int32 // 1: stages are made with nothing in them (for tests of the levels alone)
 	CamX    int32 // the left of the screen, in units; it only moves forward
 	Boss    int32 // the boss's place in Things plus one, once it has woken
@@ -301,6 +335,7 @@ func (g *Game) ResetAt(seed uint32, players int, stage int32, peace bool) {
 		p := &g.P[i]
 		p.In = 1
 		p.Lives = lives
+		p.NextLife = lifeEvery
 	}
 	g.Stage = max(1, stage)
 	g.startStage()
@@ -317,7 +352,7 @@ func (g *Game) startStage() {
 	for i := 0; i < 8; i++ {
 		g.Rnd()
 	}
-	g.CamX, g.Boss, g.BossMax = 0, 0, 0
+	g.CamX, g.Boss, g.BossMax, g.Played = 0, 0, 0, 0
 	g.Shots = [MaxShots]Shot{}
 	g.EShots = [MaxEShots]EShot{}
 	g.build()
@@ -327,7 +362,7 @@ func (g *Game) startStage() {
 			continue
 		}
 		weapon := p.Weapon
-		*p = Player{In: 1, Lives: p.Lives, Score: p.Score, Weapon: weapon, HP: hearts, Facing: 1, Ground: 1}
+		*p = Player{In: 1, Lives: p.Lives, Score: p.Score, NextLife: p.NextLife, Weapon: weapon, HP: hearts, Facing: 1, Ground: 1}
 		p.X = (48 + 24*i) * Scale
 		p.Y = groundRow * Tile * Scale
 	}
@@ -388,6 +423,9 @@ func (g *Game) Step(in [MaxPlayers]uint8) {
 			return
 		}
 	}
+	if g.Phase == Playing {
+		g.Played++
+	}
 	for i := int32(0); i < g.Seats; i++ {
 		g.player(i, int32(in[i]))
 	}
@@ -430,10 +468,35 @@ func (g *Game) clear() {
 			g.Things[i].Kind = Nothing
 		}
 	}
+	g.event(EvCleared, g.Stage, 0, 0, 0)
+	// Everyone still standing gets their hearts back, something for being quick, and more for
+	// coming through unhurt.
 	for i := int32(0); i < g.Seats; i++ {
-		if g.P[i].Pose != Dead {
-			g.P[i].HP = hearts
+		p := &g.P[i]
+		if p.In == 0 || p.Pose == Dead {
+			continue
+		}
+		p.HP = hearts
+		if quick := max(0, parTics-g.Played) / 20 * 10; quick > 0 {
+			g.award(i, quick)
+			g.event(EvBonus, i, 0, quick*Scale, 0)
+		}
+		if p.Hurts == 0 {
+			g.award(i, flawless)
+			g.event(EvBonus, i, 1, flawless*Scale, 0)
 		}
 	}
-	g.event(EvCleared, g.Stage, 0, 0, 0)
+}
+
+// award gives a player points, and a life each time the score passes another lifeEvery.
+func (g *Game) award(i, points int32) {
+	p := &g.P[i]
+	p.Score += points
+	for p.NextLife > 0 && p.Score >= p.NextLife {
+		p.NextLife += lifeEvery
+		if p.Lives < mostLives {
+			p.Lives++
+			g.event(EvLife, i, 0, p.X, p.Y-24*Scale)
+		}
+	}
 }

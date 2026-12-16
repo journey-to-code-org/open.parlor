@@ -234,7 +234,7 @@ func (g *Game) pickup(th *Thing) {
 			p.Weapon = th.Aux
 			p.Cooldown = 0
 		}
-		p.Score += 50
+		g.award(i, 50)
 		g.event(EvPickup, i, th.Aux, th.X, th.Y-8*Scale)
 		th.Kind = Nothing
 		return

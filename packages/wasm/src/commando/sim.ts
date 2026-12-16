@@ -6,7 +6,7 @@
 // module says what it was built with, and loading checks it agrees.
 import { goWasi } from "../../host/go.ts";
 
-/** The bits of a player's input byte. */
+/** The bits of a player's input byte. SPECIAL is the dash. */
 export const INPUT = { LEFT: 1, RIGHT: 2, UP: 4, DOWN: 8, JUMP: 16, FIRE: 32, HOLD: 64, SPECIAL: 128 } as const;
 
 /** PLAYING; OVER, with nobody left; CLEARED, between a boss going down and the next stage. */
@@ -32,13 +32,13 @@ export const PLACE = { REFINERY: 0, LAB: 1, WAREHOUSE: 2, GARAGE: 3, VALLEY: 4, 
 export const DRAW = { PLAYER: 1, SHOT: 2, FOE_SHOT: 3, THING: 4 } as const;
 
 /** Flags in a row's pose, above its low eight bits. */
-export const FLAG = { FLIP_X: 1, BLINK: 2, FIRING: 4, TOUGH: 8, MOVING: 16, STRUCK: 32 } as const;
+export const FLAG = { FLIP_X: 1, BLINK: 2, FIRING: 4, TOUGH: 8, MOVING: 16, STRUCK: 32, DASHING: 64 } as const;
 
 /** Columns of a row of the draw list. */
 export const D = { KIND: 0, WHO: 1, POSE: 2, AIM: 3, FRAME: 4, X: 5, Y: 6, COUNT: 7 } as const;
 
-/** The head-up numbers. Each player has four from PLAYER: lives, score, hearts, weapon. */
-export const H = { TIC: 0, PHASE: 1, CAM_X: 2, SEATS: 3, STAGE: 4, WAIT: 5, BOSS: 6, BOSS_MAX: 7, DRAWS: 8, PLAYER: 9, PER_PLAYER: 4, COUNT: 17 } as const;
+/** The head-up numbers. Each player has five from PLAYER: lives, score, hearts, weapon, combo. */
+export const H = { TIC: 0, PHASE: 1, CAM_X: 2, SEATS: 3, STAGE: 4, WAIT: 5, BOSS: 6, BOSS_MAX: 7, DRAWS: 8, PLAYER: 9, PER_PLAYER: 5, COUNT: 19 } as const;
 
 export const EVENT = {
   SHOT: 1,
@@ -58,6 +58,10 @@ export const EVENT = {
   STAGE: 15,
   BOSS: 16,
   SWING: 17,
+  DASH: 18,
+  LIFE: 19,
+  BONUS: 20,
+  COMBO: 21,
 } as const;
 
 /** What the module was built with, in the order its `shape` table has them. */
@@ -82,7 +86,7 @@ export interface Shape {
 const SHAPE: (keyof Shape)[] = ["version", "scale", "tile", "screenW", "screenH", "levelW", "levelH", "players", "events", "draws", "drawColumns", "hudColumns", "eventColumns", "hudPlayer", "hudPerPlayer", "places"];
 
 /** The version of the game this page was written for (sim.Version). */
-export const VERSION = 4;
+export const VERSION = 5;
 
 export interface GameEvent {
   kind: number;
@@ -152,7 +156,7 @@ export async function loadCommando(source: BufferSource | WebAssembly.Module, pr
   const words = (at: number, length: number) => new Int32Array(wasm.memory.buffer, at, length);
   const table = words(wasm.shape_at(), wasm.shape_length());
   const shape = Object.fromEntries(SHAPE.map((name, i) => [name, table[i] ?? 0])) as unknown as Shape;
-  if (shape.version !== VERSION || shape.drawColumns !== D.COUNT || shape.hudColumns !== H.COUNT || shape.hudPlayer !== H.PLAYER || shape.eventColumns !== 6 || shape.places !== PLACE.COUNT) {
+  if (shape.version !== VERSION || shape.drawColumns !== D.COUNT || shape.hudColumns !== H.COUNT || shape.hudPlayer !== H.PLAYER || shape.hudPerPlayer !== H.PER_PLAYER || shape.eventColumns !== 6 || shape.places !== PLACE.COUNT) {
     throw new Error(`the game module is version ${shape.version} with ${shape.drawColumns}-column draws; this page is for version ${VERSION} with ${D.COUNT}`);
   }
 

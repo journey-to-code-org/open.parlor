@@ -32,6 +32,8 @@ const (
 	Moving = 16
 	// Struck: a brute that has just swung.
 	Struck = 32
+	// Dashing: a player in a dash.
+	Dashing = 64
 )
 
 // DrawCols is how many numbers make a row of the draw list.
@@ -48,8 +50,8 @@ const (
 	DY     = 6
 )
 
-// The numbers of the head-up display. Each player has four from HPlayer: lives, score, hearts and
-// weapon.
+// The numbers of the head-up display. Each player has five from HPlayer: lives, score, hearts,
+// weapon and combo.
 const (
 	HTic = iota
 	HPhase
@@ -61,7 +63,7 @@ const (
 	HBossMax //
 	HDraws
 	HPlayer
-	HPerPlayer = 4
+	HPerPlayer = 5
 	HCount     = HPlayer + MaxPlayers*HPerPlayer
 )
 
@@ -122,6 +124,9 @@ func (f *Frame) Fill(g *Game) {
 		if p.Prev&Fire != 0 {
 			flags |= Firing
 		}
+		if p.Dash > 0 {
+			flags |= Dashing
+		}
 		row(DrawPlayer, i, p.Pose|flags<<8, p.Aim, p.Anim, p.X, p.Y)
 	}
 	for s := range g.Shots {
@@ -147,7 +152,7 @@ func (f *Frame) Fill(g *Game) {
 	}
 	for i := 0; i < MaxPlayers; i++ {
 		p := &g.P[i]
-		copy(f.Hud[HPlayer+i*HPerPlayer:], []int32{p.Lives, p.Score, p.HP, p.Weapon})
+		copy(f.Hud[HPlayer+i*HPerPlayer:], []int32{p.Lives, p.Score, p.HP, p.Weapon, p.Combo})
 	}
 }
 
