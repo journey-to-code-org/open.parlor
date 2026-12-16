@@ -4,7 +4,7 @@
 // drawn here from plain shapes.
 import { BACKDROPS, ENEMY_ANIMS, ENEMY_FACES, enemyAnim, frameAt, HERO_ANIMS, SMALL, type Anim, type Art, type HeroAnim, type Sprite } from "./art";
 import { ADDED, EMPTY, GATE, T } from "./level";
-import { enemyStats, type Enemy, type Fx, type Player, type Sim } from "./sim";
+import { enemyStats, JUMP_STAGES, jumpGain, type Enemy, type Fx, type Player, type Sim } from "./sim";
 
 const VIEW_H = 232;
 const CHUNK = 32;
@@ -89,6 +89,7 @@ export class Painter {
         case "roar": this.shake = 8; this.say("IT CALLS FOR HELP"); break;
         case "fell": this.flash = 0.25; break;
         case "respawn": this.first = true; break;
+        case "stronger": this.burst(f.x, f.y + 30, 16, "#a8f0a0", 120, 60); this.say(f.n === JUMP_STAGES ? "LEGS AS STRONG AS THEY GET" : "STRONGER LEGS: YOU JUMP HIGHER"); break;
       }
     }
   }
@@ -578,6 +579,11 @@ export class Painter {
     for (let i = 0; i < progress.keys; i++, x += 16) this.pickup("key", x, 22, 0);
     if (progress.feather) { ctx.save(); ctx.translate(x, 22); ctx.scale(0.7, 0.7); this.pickup("feather", 0, 0, 0); ctx.restore(); x += 12; }
     if (progress.blade) { ctx.save(); ctx.translate(x, 23); ctx.scale(0.7, 0.7); this.pickup("blade", 0, 0, 0); ctx.restore(); }
+    // How far his legs have come: a boot, and a pip for each stage of jumping higher.
+    const gain = jumpGain(progress.jumps), bx = x + (progress.blade ? 14 : 2);
+    ctx.fillStyle = "#a8f0a0"; ctx.fillRect(bx, 18, 3, 6); ctx.fillRect(bx, 23, 6, 2);
+    for (let i = 0; i < JUMP_STAGES; i++) { ctx.fillStyle = gain * JUMP_STAGES >= i + 1 ? "#a8f0a0" : "#3a3348"; ctx.fillRect(bx + 9 + i * 4, 21, 3, 4); }
+    if (gain < 1) { ctx.fillStyle = "#6fb86a"; ctx.fillRect(bx + 9, 26, Math.round(15 * ((gain * JUMP_STAGES) % 1)), 1); }
     const total = Math.floor(progress.time);
     ctx.textAlign = "right";
     this.text(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`, viewW - 42, 13, "#b9b2c9");

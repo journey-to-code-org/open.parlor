@@ -24,8 +24,20 @@ export interface Progress {
   time: number;
   boss: boolean;
   won: boolean;
+  /** How many times he has jumped. His legs grow stronger with use: see `jumpGain`. */
+  jumps: number;
 }
-export const newProgress = (): Progress => ({ done: [], checkpoint: -1, maxHp: 5, feather: false, blade: false, keys: 0, gems: 0, deaths: 0, time: 0, boss: false, won: false });
+export const newProgress = (): Progress => ({ done: [], checkpoint: -1, maxHp: 5, feather: false, blade: false, keys: 0, gems: 0, deaths: 0, time: 0, boss: false, won: false, jumps: 0 });
+
+/**
+ * The more he jumps, the higher he jumps: every jump made adds a little, up to a quarter more height
+ * after JUMPS_TO_FULL of them. The cap is below what the level's tall wall asks, which still wants
+ * the Feather. Returns 0 (untrained) to 1 (as strong as his legs get).
+ */
+export const JUMPS_TO_FULL = 120, JUMP_GAIN = 0.25, JUMP_STAGES = 4;
+export const jumpGain = (jumps: number) => Math.min(1, Math.max(0, jumps) / JUMPS_TO_FULL);
+/** The speed he leaves the ground at, for a jump that would start at `speed` untrained. Height goes with its square. */
+const trained = (speed: number, jumps: number) => speed * Math.sqrt(1 + JUMP_GAIN * jumpGain(jumps));
 
 export type PlayerState = "idle" | "run" | "jump" | "fall" | "attack" | "airAttack" | "roll" | "block" | "climb" | "hurt" | "dead";
 export interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean; face: 1 | -1 }
@@ -373,8 +385,8 @@ export class Sim {
       // Jumping: a press is remembered a moment, and so is the ground just left.
       if (this.buffer > 0 && !blocking) {
         if (input.y > 0 && wasRiding && p.ground) { this.dropping = 0.2; p.y += 2; this.buffer = 0; }
-        else if (this.coyote > 0) { p.vy = -JUMP; this.coyote = 0; this.buffer = 0; this.fx.push({ type: "jump", x: p.x, y: p.y }); }
-        else if (p.jumpsLeft > 0) { p.vy = -SECOND_JUMP; p.jumpsLeft--; this.buffer = 0; this.fx.push({ type: "jump2", x: p.x, y: p.y }); }
+        else if (this.coyote > 0) { p.vy = -trained(JUMP, this.progress.jumps); this.coyote = 0; this.buffer = 0; this.fx.push({ type: "jump", x: p.x, y: p.y }); this.jumped(); }
+        else if (p.jumpsLeft > 0) { p.vy = -SECOND_JUMP; p.jumpsLeft--; this.buffer = 0; this.fx.push({ type: "jump2", x: p.x, y: p.y }); this.jumped(); }
       }
       if (!input.jump && p.vy < -150) p.vy = -150;
     }
@@ -387,6 +399,14 @@ export class Sim {
     }
     this.afterMove(p);
     this.strike(p);
+  }
+
+  /** A jump made: one more toward stronger legs, with a word said each time a stage is reached. */
+  private jumped() {
+    const stage = (jumps: number) => Math.floor(jumpGain(jumps) * JUMP_STAGES);
+    const before = stage(this.progress.jumps);
+    this.progress.jumps++;
+    if (stage(this.progress.jumps) > before) this.fx.push({ type: "stronger", x: this.player.x, y: this.player.y - 30, n: stage(this.progress.jumps) });
   }
 
   private afterMove(p: Player) {

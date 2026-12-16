@@ -83,7 +83,7 @@ const EVENTS: LevelEvent[] = [
   { type: "sign", col: 9, row: FLOOR, text: "Move with {move}. Jump with {jump}: hold it to jump higher." },
   { type: "torch", col: 10, row: 36 },
   ...gems(12, 38, 3),
-  { type: "sign", col: 16, row: FLOOR, text: "Mind the gap." },
+  { type: "sign", col: 16, row: FLOOR, text: "Mind the gap. Every jump you make leaves your legs a little stronger: the more you jump, the higher you jump." },
   { type: "sign", col: 23, row: FLOOR, text: "Strike with {attack}, three in a row. {roll} rolls through a blow; hold {block} to turn one aside." },
   { type: "enemy", kind: "grunt", col: 33, row: FLOOR },
   { type: "torch", col: 27, row: 36 },
