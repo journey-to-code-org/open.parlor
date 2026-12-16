@@ -44,6 +44,9 @@ export class Painter {
 
   setArt(art: Art) { this.art = art; this.chunks.clear(); }
 
+  /** Where the middle of the picture is in the world, and how wide the picture is: sounds are placed by it. */
+  get view() { return { centre: this.camX + this.viewW / 2, wide: this.viewW }; }
+
   /**
    * Fits the picture to a box of the page. It is as tall as the box (or as wide, if the box is
    * narrow), drawn at the next whole multiple of a pixel up and shrunk to fit by the page.
@@ -625,7 +628,7 @@ export class Painter {
     this.text(`SPEED ${progress.speed.toFixed(2)}`, 62, 37, "#8fd3ff");
     const total = Math.floor(progress.time);
     ctx.textAlign = "right";
-    this.text(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`, viewW - 42, 13, "#b9b2c9");
+    this.text(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`, viewW - 6, 54, "#b9b2c9");
     const keeper = sim.keeper;
     if (keeper) {
       const w = Math.min(220, viewW - 60), bx = (viewW - w) / 2;

@@ -10,7 +10,7 @@ import { ACTIONS, Controls, DEFAULT_KEYS, fillSign, keyName, loadKeys, saveKeys,
 import type { Level } from "./level";
 import { BUILT_IN_FILES, buildFromFile, builtInLevels, fetchCustomLevels, tidyLevelFile } from "./levels";
 import { DT, newProgress, Sim, type Progress } from "./sim";
-import { closeSound, playFx, wakeSound } from "./sound";
+import { closeSound, getMix, pauseSound, playFx, setMix, tickSound, wakeSound, type Mix } from "./sound";
 import "./cinder.css";
 
 const SAVE_AT = "cinder:save";
@@ -67,6 +67,7 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
   }, [draft]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const carryOnRef = useRef(false);
   const simRef = useRef<Sim | null>(null);
   const controls = useMemo(() => new Controls(loadKeys()), []);
   const [mode, setMode] = useState<Mode>("title");
@@ -78,6 +79,8 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
   const [keys, setKeys] = useState<Keys>(controls.keys);
   const [choosing, setChoosing] = useState<Action | null>(null);
   const [result, setResult] = useState<Progress | null>(null);
+  const [mix, setMixState] = useState<Mix>(getMix);
+  const volume = (which: keyof Mix, value: number) => { const now = { ...getMix(), [which]: value }; setMix(now); setMixState(now); };
 
   // The art packs, if they have been put in public/cinder/art/.
   useEffect(() => {
@@ -149,7 +152,14 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
           const before = sim.progress.done.length + sim.progress.checkpoint;
           sim.step(controls.read());
           painter.react(sim.fx);
-          playFx(sim.fx);
+          playFx(sim.fx, painter.view.centre, painter.view.wide);
+          // The blows that matter are felt as well as heard: a controller rumbles, a phone buzzes.
+          for (const f of sim.fx) {
+            if (f.type === "ouch") controls.rumble(0.8, 160);
+            else if (f.type === "hit") controls.rumble(0.3, 60);
+            else if (f.type === "slam" || f.type === "crash" || f.type === "ambush" || f.type === "bossStart") controls.rumble(1, 260);
+            else if (f.type === "died" || f.type === "bossDown") controls.rumble(1, 450);
+          }
           if (sim.progress.done.length + sim.progress.checkpoint !== before || sim.progress.won) sinceSave = 99;
           if (sim.progress.won) {
             // Out of this level: on to the next if there is one. A draft from the editor is never kept.
@@ -161,6 +171,7 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
           }
         }
         if (owed > DT * 5) owed = 0;
+        tickSound(sim, dt, Math.max(0, levelsRef.current.findIndex((l) => l.id === sim.level.id)), painter.view.centre, painter.view.wide);
         if ((sinceSave += dt) > 5) { sinceSave = 0; if (!draft) keep(sim.progress); }
       } else controls.read(); // a controller's Start still pauses and resumes
       const shown = sim ?? attract;
@@ -185,6 +196,26 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
     keep(fresh); setSaved(fresh); setResult(null);
     begin(fresh);
   };
+
+  // Menus are worked from the keyboard and a controller as well as by tapping: Enter or A presses
+  // the first button of whichever is up, Esc or B goes back. And behind a menu the sound sleeps.
+  useEffect(() => {
+    controls.menu = mode !== "play";
+    controls.onPress = wakeSound;
+    controls.onConfirm = () => {
+      if (mode === "title") { if (carryOnRef.current && saved) begin(saved); else { keep(null); setSaved(null); begin(newProgress(levelsRef.current[0]!.id)); } }
+      else if (mode === "paused") setMode("play");
+      else if (mode === "cleared") onward();
+      else if (mode === "won") { keep(null); setSaved(null); setResult(null); begin(newProgress(levelsRef.current[0]!.id)); }
+      else if (mode === "keys" || mode === "levels") setMode(simRef.current && mode === "keys" ? "paused" : "title");
+    };
+    controls.onBack = () => {
+      if (mode === "paused") setMode("play");
+      else if (mode === "keys" || mode === "levels") setMode(simRef.current && mode === "keys" ? "paused" : "title");
+    };
+    pauseSound(mode === "paused" || mode === "keys" || mode === "levels" || mode === "title");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, saved, controls, begin]);
 
   const leave = () => { if (simRef.current && !simRef.current.progress.won && !draft) keep(simRef.current.progress); onLeave(); };
   const toTitle = () => { const sim = simRef.current; if (sim && !draft) { keep(sim.progress); setSaved({ ...sim.progress }); } simRef.current = null; setMode("title"); };
@@ -233,6 +264,21 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
 
   const labels = controls.labels();
   const carryOn = !draft && !!saved && !saved.won && (saved.checkpoint >= 0 || saved.level !== levels[0]!.id);
+  carryOnRef.current = carryOn;
+  const sliders = (
+    <div className="cinder__sound">
+      <label>Score <input type="range" min="0" max="1" step="0.05" value={mix.music} onChange={(e) => volume("music", Number(e.target.value))} /></label>
+      <label>Effects <input type="range" min="0" max="1" step="0.05" value={mix.sfx} onChange={(e) => volume("sfx", Number(e.target.value))} /></label>
+    </div>
+  );
+  const fullScreen = () => {
+    // A phone gives the game the whole screen, on its side, where the browser allows it.
+    const page = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    try {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else { void (page.requestFullscreen?.() ?? page.webkitRequestFullscreen?.()); void (screen.orientation as ScreenOrientation & { lock?: (way: string) => Promise<void> }).lock?.("landscape").catch(() => {}); }
+    } catch { /* not on this device */ }
+  };
   void keys;
   const builtIn = draft ? 0 : BUILT_IN_FILES.length + 1;
   return (
@@ -240,6 +286,7 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
       <div className="cinder__stage" ref={stageRef}>
         <canvas ref={canvasRef} className="cinder__screen" aria-label="Cinderkeep" />
         {mode === "play" && <button type="button" className="cinder__pause" aria-label="Pause" onClick={() => setMode("paused")}>❙❙</button>}
+        {mode === "play" && device === "touch" && <button type="button" className="cinder__pause cinder__full" aria-label="Full screen" onClick={fullScreen}>⛶</button>}
 
         {mode === "title" && (
           <div className="cinder__sheet cinder__sheet--title">
@@ -249,9 +296,10 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
               {carryOn && saved && <ActionButton onClick={() => begin(saved)}>Carry on{levels.length > 1 ? `: ${levels.find((l) => l.id === saved.level)?.name ?? "The Keep"}` : ""}</ActionButton>}
               <ActionButton variant={carryOn ? "outline" : undefined} onClick={() => { keep(null); setSaved(null); begin(newProgress(levels[0]!.id)); }}>{draft ? "Play the draft" : "New game"}</ActionButton>
               {levels.length > 1 && <ActionButton variant="outline" onClick={() => setMode("levels")}>Levels</ActionButton>}
-              <ActionButton variant="outline" onClick={() => setMode("keys")}>Controls</ActionButton>
+              <ActionButton variant="outline" onClick={() => setMode("keys")}>Controls and sound</ActionButton>
               <ActionButton variant="outline" onClick={leave}>Back to the parlor</ActionButton>
             </div>
+            <p className="cinder__small">{device === "pad" ? "A starts. Start pauses." : device === "touch" ? "Tap to start." : "Enter starts. Esc pauses."}</p>
             {saved?.won && <p className="cinder__small">Finished in {clock(saved.time)} with {saved.gems} gems and {saved.deaths} {saved.deaths === 1 ? "fall" : "falls"}.</p>}
             <p className="cinder__small">{art.real ? "Hero and enemies by Szadzi art." : "Drawn with stand-in art: the level's own art packs are not installed."}</p>
           </div>
@@ -260,9 +308,10 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
         {mode === "paused" && (
           <div className="cinder__sheet">
             <h2>Paused</h2>
+            {sliders}
             <div className="cinder__buttons">
               <ActionButton onClick={() => setMode("play")}>Carry on</ActionButton>
-              <ActionButton variant="outline" onClick={() => setMode("keys")}>Controls</ActionButton>
+              <ActionButton variant="outline" onClick={() => setMode("keys")}>Controls and sound</ActionButton>
               <ActionButton variant="outline" onClick={() => { const sim = simRef.current; if (sim) { sim.spawn(); setMode("play"); } }}>Back to the last lantern</ActionButton>
               <ActionButton variant="outline" onClick={toTitle}>Leave the keep</ActionButton>
             </div>
@@ -271,8 +320,9 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
 
         {mode === "keys" && (
           <div className="cinder__sheet">
-            <h2>Controls</h2>
-            <p className="cinder__small">Keyboard: press Change, then the key you want. Esc or P pauses.</p>
+            <h2>Controls and sound</h2>
+            {sliders}
+            <p className="cinder__small">Keyboard: press Change, then the key you want. Esc or P pauses; Enter picks a menu's first button.</p>
             <ul className="cinder__keys">
               {ACTIONS.map(({ id, name }) => (
                 <li key={id}>
@@ -282,7 +332,7 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
                 </li>
               ))}
             </ul>
-            <p className="cinder__small">Controller: stick or d-pad to move, A jump, X strike, B roll, a shoulder button for the shield, Start to pause.<br />Touch: a stick under the left thumb, four buttons under the right.</p>
+            <p className="cinder__small">Controller: stick or d-pad to move and climb, A jump, X or Y strike, B roll, any shoulder button or trigger for the shield, Start to pause. On menus A picks and B goes back. It rumbles when you are hit.<br />Touch: a stick wherever your left thumb lands (up and down climb), four buttons under the right. The phone buzzes when you are hit, if the parlor's vibration is on.</p>
             <div className="cinder__buttons">
               <ActionButton onClick={() => { controls.capture = null; setChoosing(null); setMode(simRef.current ? "paused" : "title"); }}>Done</ActionButton>
               <ActionButton variant="outline" onClick={resetKeys}>Put the keys back</ActionButton>

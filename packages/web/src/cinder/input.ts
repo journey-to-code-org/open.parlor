@@ -1,5 +1,6 @@
 // Cinderkeep's controls: a keyboard (whose keys can be changed), a controller, or thumbs on the
 // glass. Each tick the page asks what is held, whichever of them it came from.
+import { loadFeedbackSettings } from "../feedback/sounds";
 import type { Input } from "./sim";
 
 export type Action = "left" | "right" | "up" | "down" | "jump" | "attack" | "roll" | "block";
@@ -43,10 +44,16 @@ export class Controls {
   touch = { x: 0, y: 0, jump: false, attack: false, roll: false, block: false };
   onPause: () => void = () => {};
   onDevice: (device: Device) => void = () => {};
+  /** While a menu is up: Enter, Space or a controller's A presses its first button, and B (or Esc) goes back. */
+  menu = false;
+  onConfirm: () => void = () => {};
+  onBack: () => void = () => {};
+  /** Any press on a controller: the page wakes its sound on it, as it does on a tap or a key. */
+  onPress: () => void = () => {};
   /** While a key is being chosen for an action, the next key pressed goes here instead of to the game. */
   capture: ((code: string) => void) | null = null;
   private held = new Set<string>();
-  private padStart = false;
+  private padWas = { start: false, a: false, b: false };
 
   constructor(keys: Keys) { this.keys = keys; }
 
@@ -56,6 +63,12 @@ export class Controls {
     const down = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (this.capture) { event.preventDefault(); if (event.code !== "Escape") this.capture(event.code); else this.capture(""); return; }
+      if (this.menu) {
+        if (event.repeat) return;
+        if (event.code === "Enter" || event.code === "Space") { event.preventDefault(); this.use("keys"); this.onConfirm(); }
+        else if (event.code === "Escape" || event.code === "Backspace") this.onBack();
+        return;
+      }
       if (event.code === "Escape" || event.code === "KeyP") { if (!event.repeat) this.onPause(); return; }
       if (!Object.values(this.keys).some((codes) => codes.includes(event.code))) return;
       event.preventDefault(); // the arrows and the space bar would scroll the page
@@ -84,11 +97,30 @@ export class Controls {
       if (x || y || [0, 1, 2, 3, 4, 5, 6, 7].some(b)) this.use("pad");
       input.x ||= x; input.y ||= y;
       input.jump ||= b(0); input.attack ||= b(2) || b(3); input.roll ||= b(1); input.block ||= b(4) || b(5) || b(6) || b(7);
-      const start = b(9);
-      if (start && !this.padStart) this.onPause();
-      this.padStart = start;
+      const now = { start: b(9) || b(8), a: b(0), b: b(1) };
+      if ((now.start && !this.padWas.start) || (now.a && !this.padWas.a) || (now.b && !this.padWas.b)) this.onPress();
+      if (this.menu) {
+        // On a menu the controller presses its buttons: A (or Start) the first one, B back.
+        if ((now.a && !this.padWas.a) || (now.start && !this.padWas.start)) { this.use("pad"); this.onConfirm(); }
+        else if (now.b && !this.padWas.b) this.onBack();
+      } else if (now.start && !this.padWas.start) this.onPause();
+      this.padWas = now;
     }
     return input;
+  }
+
+  /**
+   * A jolt he can feel: a controller rumbles, a phone buzzes. `strength` is 0 to 1. Phones keep to
+   * the parlor's own vibration setting.
+   */
+  rumble(strength: number, ms: number) {
+    try {
+      if (this.device === "pad") {
+        const pad = typeof navigator.getGamepads === "function" ? [...navigator.getGamepads()].find((p) => p && p.connected) : null;
+        const motor = (pad as (Gamepad & { vibrationActuator?: { playEffect?: (kind: string, how: object) => Promise<unknown> } }) | null | undefined)?.vibrationActuator;
+        void motor?.playEffect?.("dual-rumble", { duration: ms, strongMagnitude: strength, weakMagnitude: Math.min(1, strength * 1.4) })?.catch(() => {});
+      } else if (this.device === "touch" && typeof navigator.vibrate === "function" && loadFeedbackSettings().vibrate) navigator.vibrate(Math.round(ms * (0.4 + strength * 0.6)));
+    } catch { /* nothing to shake */ }
   }
 
   /** What to call each button in the level's signs, for whatever is being played with. */

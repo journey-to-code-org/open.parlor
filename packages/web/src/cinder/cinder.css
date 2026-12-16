@@ -20,6 +20,11 @@
 .cinder__keys button { padding: 4px 10px; border: 1px solid #54496e; border-radius: 6px; background: none; color: #f3ecdc; font: inherit; cursor: pointer; }
 .cinder__keys button:disabled { opacity: 0.4; }
 
+.cinder__full { right: calc(max(8px, env(safe-area-inset-right)) + 48px); font-size: 18px; }
+.cinder__sound { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: center; font-size: 13px; color: #d9d0e6; }
+.cinder__sound label { display: flex; align-items: center; gap: 8px; }
+.cinder__sound input { width: 150px; accent-color: #ffd27a; }
+
 .cinder__levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: min(100%, 460px); text-align: left; font-size: 14px; }
 .cinder__levels li { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid #3a3348; border-radius: 8px; background: rgba(28, 23, 48, 0.7); }
 .cinder__levels small { grid-row: 2; color: #a79fba; font-size: 11px; }

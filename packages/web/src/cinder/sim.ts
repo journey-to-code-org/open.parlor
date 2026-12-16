@@ -477,7 +477,7 @@ export class Sim {
     progress.jumpForce += set.jumpForceIncrement;
     this.rising = set.jumpTime + set.jumpTimeIncrement;
     this.letGo = false;
-    this.fx.push({ type: "jump", x: p.x, y: p.y });
+    this.fx.push({ type: "jump", x: p.x, y: p.y, n: progress.jumpForce });
   }
 
   private afterMove(p: Player) {
