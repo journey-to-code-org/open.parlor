@@ -65,7 +65,7 @@ export function play(event: GameEvent) {
     case EVENT.HIT:
       return burst(0.05, 0.08, 3000);
     case EVENT.DESTROYED:
-      return event.a === THING.BOSS ? burst(1.6, 0.4, 900) : event.a === THING.CAPSULE ? tone("triangle", 600, 900, 0.1, 0.06) : burst(0.3, 0.2, 1400);
+      return (event.a & 255) === THING.BOSS ? burst(1.6, 0.4, 900) : (event.a & 255) === THING.CAPSULE ? tone("triangle", 600, 900, 0.1, 0.06) : burst(0.3, 0.2, 1400);
     case EVENT.BOOM:
       return burst(0.5, 0.3, 700);
     case EVENT.HURT:
@@ -77,6 +77,8 @@ export function play(event: GameEvent) {
       return setTimeout(() => tone("square", 990, 990, 0.12, 0.05), 70);
     case EVENT.CLEARED:
       return [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone("square", f, f, 0.18, 0.06), i * 140));
+    case EVENT.SWING:
+      return burst(0.12, 0.12, 2400);
     case EVENT.BOSS:
       return tone("sawtooth", 90, 60, 0.9, 0.15);
   }

@@ -22,13 +22,17 @@ export const AIM = { E: 0, NE: 1, N: 2, NW: 3, W: 4, SW: 5, S: 6, SE: 7 } as con
 /** Weapons: the pistol, then Small, Medium, Large and Freaking huge. HEART is what a capsule may hold instead. */
 export const WEAPON = { PISTOL: 0, S: 1, M: 2, L: 3, F: 4, HEART: 5 } as const;
 
-export const THING = { GRUNT: 1, HOUND: 2, DRONE: 3, TURRET: 4, CAPSULE: 5, PICKUP: 6, BOSS: 7 } as const;
+/** GRUNT shoots, HOUND runs at you, DRONE flies, TURRET sits; BRUTE swings, THROWER lobs, TORCHER sends out fire. */
+export const THING = { GRUNT: 1, HOUND: 2, DRONE: 3, TURRET: 4, CAPSULE: 5, PICKUP: 6, BOSS: 7, BRUTE: 8, THROWER: 9, TORCHER: 10 } as const;
+
+/** The places a run goes through, a stage each, in order (sim/places.go). */
+export const PLACE = { REFINERY: 0, LAB: 1, WAREHOUSE: 2, GARAGE: 3, VALLEY: 4, DAM: 5, TIMBER: 6, CASTLE: 7, SIEGE: 8, COUNT: 9 } as const;
 
 /** Kinds of row in the draw list. */
 export const DRAW = { PLAYER: 1, SHOT: 2, FOE_SHOT: 3, THING: 4 } as const;
 
 /** Flags in a row's pose, above its low eight bits. */
-export const FLAG = { FLIP_X: 1, BLINK: 2, FIRING: 4, TOUGH: 8, MOVING: 16 } as const;
+export const FLAG = { FLIP_X: 1, BLINK: 2, FIRING: 4, TOUGH: 8, MOVING: 16, STRUCK: 32 } as const;
 
 /** Columns of a row of the draw list. */
 export const D = { KIND: 0, WHO: 1, POSE: 2, AIM: 3, FRAME: 4, X: 5, Y: 6, COUNT: 7 } as const;
@@ -53,6 +57,7 @@ export const EVENT = {
   BOOM: 14,
   STAGE: 15,
   BOSS: 16,
+  SWING: 17,
 } as const;
 
 /** What the module was built with, in the order its `shape` table has them. */
@@ -72,11 +77,12 @@ export interface Shape {
   eventColumns: number;
   hudPlayer: number;
   hudPerPlayer: number;
+  places: number;
 }
-const SHAPE: (keyof Shape)[] = ["version", "scale", "tile", "screenW", "screenH", "levelW", "levelH", "players", "events", "draws", "drawColumns", "hudColumns", "eventColumns", "hudPlayer", "hudPerPlayer"];
+const SHAPE: (keyof Shape)[] = ["version", "scale", "tile", "screenW", "screenH", "levelW", "levelH", "players", "events", "draws", "drawColumns", "hudColumns", "eventColumns", "hudPlayer", "hudPerPlayer", "places"];
 
 /** The version of the game this page was written for (sim.Version). */
-export const VERSION = 2;
+export const VERSION = 3;
 
 export interface GameEvent {
   kind: number;
@@ -146,7 +152,7 @@ export async function loadCommando(source: BufferSource | WebAssembly.Module, pr
   const words = (at: number, length: number) => new Int32Array(wasm.memory.buffer, at, length);
   const table = words(wasm.shape_at(), wasm.shape_length());
   const shape = Object.fromEntries(SHAPE.map((name, i) => [name, table[i] ?? 0])) as unknown as Shape;
-  if (shape.version !== VERSION || shape.drawColumns !== D.COUNT || shape.hudColumns !== H.COUNT || shape.hudPlayer !== H.PLAYER || shape.eventColumns !== 6) {
+  if (shape.version !== VERSION || shape.drawColumns !== D.COUNT || shape.hudColumns !== H.COUNT || shape.hudPlayer !== H.PLAYER || shape.eventColumns !== 6 || shape.places !== PLACE.COUNT) {
     throw new Error(`the game module is version ${shape.version} with ${shape.drawColumns}-column draws; this page is for version ${VERSION} with ${D.COUNT}`);
   }
 

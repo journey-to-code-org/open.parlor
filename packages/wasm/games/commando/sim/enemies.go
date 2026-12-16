@@ -144,11 +144,41 @@ func (g *Game) things() {
 				vx, vy := toward(x, y, p, foeShotSpeed(heat), th.Mod&Lead != 0)
 				g.addFoeShot(EShot{X: x, Y: y, VX: vx, VY: vy}, Turret)
 			}
+		case Brute:
+			g.brute(th, p)
+		case Thrower:
+			// Backs off if you come close, and lobs from where it stands.
+			th.VX = 0
+			if step := -160 * th.Facing; th.State == 0 && abs(dx) < 90*Scale && g.footing(th, step) {
+				th.X += step
+				th.VX = step
+			}
+			if g.ready(th) && abs(dx) < 330*Scale {
+				const flight = 64
+				x, y := th.X, th.Y-30*Scale
+				g.addFoeShot(EShot{Kind: 1, X: x, Y: y, VX: (p.X - x) / flight, VY: (p.Y - 8*Scale - y - gravity/2*flight*flight/2) / flight}, Thrower)
+			}
+		case Torcher:
+			// Walks up until you are in reach, then sends out a string of fire.
+			th.VX = 0
+			if step := 160 * th.Facing; th.State == 0 && th.N == 0 && abs(dx) > 100*Scale && g.footing(th, step) {
+				th.X += step
+				th.VX = step
+			}
+			if th.N > 0 {
+				th.State = 1
+				if th.Anim%3 == 0 {
+					g.addFoeShot(EShot{Kind: 2, X: th.X + 12*Scale*th.Facing, Y: th.Y - 20*Scale, VX: 640 * th.Facing, Life: 34}, Torcher)
+					th.N--
+				}
+			} else if g.ready(th) && abs(dx) < 130*Scale {
+				th.N = 8
+			}
 		case Boss:
 			g.boss(th, p)
 		}
-		// Walking into any of them hurts, but a turret is only in the way.
-		if th.Kind == Turret {
+		// Walking into any of them hurts, but a turret is only in the way, and a brute has to swing.
+		if th.Kind == Turret || th.Kind == Brute {
 			continue
 		}
 		for i := int32(0); i < g.Seats; i++ {
@@ -208,5 +238,41 @@ func (g *Game) pickup(th *Thing) {
 		g.event(EvPickup, i, th.Aux, th.X, th.Y-8*Scale)
 		th.Kind = Nothing
 		return
+	}
+}
+
+// How far a brute reaches when it swings, and how long it stands after.
+const (
+	bruteReach = 34 * Scale
+	bruteRests = 30
+)
+
+// brute plays a tic of a brute: it walks up to the nearest player, draws back (State 1, the timer
+// counting down), swings as the timer reaches nothing, and stands a moment after.
+func (g *Game) brute(th *Thing, p *Player) {
+	dx := p.X - th.X
+	th.VX = 0
+	if th.State == 0 {
+		switch step := 230 * th.Facing; {
+		case abs(dx) < 26*Scale && abs(p.Y-th.Y) < 30*Scale:
+			th.State, th.Timer = 1, windUp
+		case abs(dx) < 320*Scale && abs(dx) > 12*Scale && g.footing(th, step):
+			th.X += step
+			th.VX = step
+		}
+		return
+	}
+	th.Timer--
+	if th.Timer == 0 {
+		g.event(EvSwing, th.Kind, 0, th.X, th.Y-20*Scale)
+		for i := int32(0); i < g.Seats; i++ {
+			q := &g.P[i]
+			if ahead := (q.X - th.X) * th.Facing; q.In == 1 && q.Pose != Dead && ahead > -8*Scale && ahead < bruteReach && abs(q.Y-th.Y) < 34*Scale {
+				g.hurt(i)
+			}
+		}
+	}
+	if th.Timer <= -bruteRests {
+		th.State = 0
 	}
 }

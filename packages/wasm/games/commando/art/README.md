@@ -1,6 +1,6 @@
 # Parlor Commando's art
 
-`source/` holds the twenty pictures Mikey sent on 16 December 2026, made with Gemini for this game:
+`source/` holds the pictures Mikey sent on 16 December 2026, made with Gemini for this game. The first twenty:
 the two players (Zu and Bra), the enemies, the boss, the vehicles, the shots and effects, five
 places with a tile set each, a mock-up of the first stage and the title screen. They are kept as
 they came, as the starting point for everything cut from them.
@@ -20,6 +20,16 @@ tiles (plate, hazard cap, walkway beam, the tower under a walkway) and eight thi
 about; all five backdrops and the title. Still on the sheets: the shield mech, the ceiling turret,
 the rats, the vehicles, the forklifts, the airboat, the boss's separate arms, and the lab's,
 warehouse's and valley's own tiles (those places wear the refinery's tiles, washed in a colour).
+
+The second batch, the same day, is four more places, each a backdrop, a sheet of five enemies and a
+sheet of tiles and props: the parts warehouse (`garage*`), the timber town (`timber*`), the castle
+(`castle*`) and the siege (`siege*`, with a mock-up). All of it is cut: every enemy row (the last
+row of the garage's and the timber town's sheets is that place's boss), a fill, a cap and a deck
+for the ground, and ten props each.
+
+Two more sets came with them and are not here: a time-travel place and a falling-code city. Their
+pictures lean on other people's films and carry a real shop's sign and a real amplifier maker's
+name, so they wait on Mikey's word.
 
 Neither player has frames for being hit, dying, aiming straight up or down, lying flat, climbing or
 swimming: `src/commando/sprites.ts` says which frame stands in for each.

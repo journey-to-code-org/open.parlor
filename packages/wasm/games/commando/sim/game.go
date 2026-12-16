@@ -13,13 +13,14 @@
 //   - Nothing is allocated in a step.
 //
 // A run is stage after stage, each made from the seed and the stage's number (level.go), each hotter
-// than the last (heat.go), each ending in a boss (boss.go). There is no last stage.
+// than the last (heat.go), each ending in a boss (boss.go). The stages go through nine places in
+// turn (places.go), each with enemies of its own. There is no last stage.
 package sim
 
 import "unsafe"
 
 // Version changes whenever a step would play out differently, so a replay knows it is stale.
-const Version = 2
+const Version = 3
 
 const (
 	// Scale is how many units make a pixel.
@@ -135,7 +136,7 @@ const (
 	EvLand      = 3  // a: player
 	EvSpark     = 4  // a shot ended on a wall
 	EvHit       = 5  // a: the kind of thing hit
-	EvDestroyed = 6  // a: the kind of thing, b: player
+	EvDestroyed = 6  // a: the kind of thing, and above its low eight bits which look it had; b: player
 	EvDied      = 7  // a: player
 	EvBack      = 8  // a: player
 	EvOver      = 9  //
@@ -146,6 +147,7 @@ const (
 	EvBoom      = 14 // a shell went off
 	EvStage     = 15 // a: the stage starting
 	EvBoss      = 16 // the boss has woken
+	EvSwing     = 17 // a brute has swung
 )
 
 // Kinds of thing.
@@ -165,7 +167,19 @@ const (
 	Pickup = 6
 	// Boss is the walker at the end of a stage.
 	Boss = 7
+	// Brute walks up to you and swings: a wrench, an axe, a mace.
+	Brute = 8
+	// Thrower keeps back and lobs something that comes down where you are.
+	Thrower = 9
+	// Torcher comes close and sends out fire at chest height: lie down under it.
+	Torcher = 10
+	kinds   = 11
 )
+
+// isFoe is whether a kind of thing is an enemy (and not a capsule, a pickup or the boss).
+func isFoe(kind int32) bool {
+	return kind >= Grunt && kind <= Turret || kind >= Brute && kind <= Torcher
+}
 
 // Changes made to an enemy, as bits of Mod.
 const (
@@ -233,7 +247,7 @@ type Thing struct {
 	Facing int32
 	Mod    int32
 	Anim   int32
-	Aux    int32 // what a capsule or a pickup holds; a boss's two arms
+	Aux    int32 // what a capsule or a pickup holds; a boss's two arms; which look an enemy has
 	N      int32 // shots left of a burst, or of a boss's attack
 	Count  int32 // how many attacks a boss has made
 	Home   int32 // where a drone keeps to, or a boss started

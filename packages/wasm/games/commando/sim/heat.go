@@ -43,6 +43,8 @@ func cost(kind int32) int32 {
 		return 3
 	case Turret:
 		return 4
+	case Brute, Thrower, Torcher:
+		return 3
 	}
 	return 2
 }
@@ -64,7 +66,7 @@ func (g *Game) modsFor(kind, heat int32) int32 {
 	if roll(4) {
 		mod |= Armoured
 	}
-	if (kind == Grunt || kind == Turret) && roll(5) {
+	if (kind == Grunt || kind == Turret || kind == Thrower) && roll(5) {
 		mod |= Burst
 	}
 	if (kind == Turret || kind == Drone) && roll(6) {

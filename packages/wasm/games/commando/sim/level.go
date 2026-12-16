@@ -322,22 +322,31 @@ func (g *Game) stamp(p *piece, at int, spots *[16]spot, budget int32, sinceCapsu
 		if s.kind == 0 {
 			continue
 		}
+		who := &rosters[PlaceOf(heat)]
 		kind := int32(Nothing)
 		switch s.kind {
 		case 'g':
-			kind = Grunt
-			if unlocked(Hound, heat) && g.Between(0, 2) == 0 {
-				kind = Hound
+			n := int32(0)
+			for n < 4 && who.ground[n] != Nothing {
+				n++
+			}
+			kind = who.ground[g.Between(0, n-1)]
+			if !unlocked(kind, heat) {
+				kind = who.ground[0]
 			}
 		case 'a':
-			kind = Drone
+			kind = who.air
 		case 't':
-			kind = Turret
+			kind = who.perch
 		case 'c':
 			if *sinceCapsule >= capsuleEvery(heat) {
 				g.capsule(s.x, s.y)
 				*sinceCapsule = 0
 			}
+			spots[i].kind = 0
+			continue
+		}
+		if kind == Nothing {
 			spots[i].kind = 0
 			continue
 		}
@@ -381,7 +390,15 @@ func (g *Game) addFoe(kind, x, y, mod int32) {
 		t.Y -= 8 * Scale
 	case Turret:
 		t.W, t.H, t.HP = 20*Scale, 18*Scale, 5
+	case Brute:
+		t.W, t.H, t.HP = 14*Scale, 36*Scale, 4
+	case Thrower:
+		t.W, t.H, t.HP = 14*Scale, 34*Scale, 2
+	case Torcher:
+		t.W, t.H, t.HP = 14*Scale, 36*Scale, 3
 	}
+	// Which of its looks it has, where a place has more than one for a kind.
+	t.Aux = g.Between(0, 5)
 	t.HP += extraHP(g.Stage)
 	if mod&Armoured != 0 {
 		t.HP *= 2

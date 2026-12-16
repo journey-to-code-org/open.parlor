@@ -11,16 +11,20 @@
 // ?boxes draws the players' boxes over the art.
 import atlasJson from "../../games/commando/art/out/atlas.json";
 import atlasUrl from "../../games/commando/art/out/atlas.png?url";
+import castleUrl from "../../games/commando/art/out/castle.png?url";
 import damUrl from "../../games/commando/art/out/dam.png?url";
+import garageUrl from "../../games/commando/art/out/garage.png?url";
 import labUrl from "../../games/commando/art/out/lab.png?url";
 import refineryUrl from "../../games/commando/art/out/refinery.png?url";
+import siegeUrl from "../../games/commando/art/out/siege.png?url";
+import timberUrl from "../../games/commando/art/out/timber.png?url";
 import titleUrl from "../../games/commando/art/out/title.png?url";
 import valleyUrl from "../../games/commando/art/out/valley.png?url";
 import warehouseUrl from "../../games/commando/art/out/warehouse.png?url";
 import wasm from "../../games/commando/commando.wasm?url";
 import { D, DRAW, EVENT, FLAG, H, INPUT, PHASE, POSE, THING, TILE, loadCommando, type Commando, type GameEvent } from "./sim.ts";
 import { play, toggleMute, wake } from "./sound.ts";
-import { BIG_BOOM, BOOM, PROPS, playerFrame, thingFrame, wreck, type Atlas } from "./sprites.ts";
+import { BIG_BOOM, BOOM, LOOKS, playerFrame, thingFrame, wreck, type Atlas } from "./sprites.ts";
 import "./page.css";
 
 const W = 480;
@@ -68,18 +72,22 @@ function washed(source: HTMLImageElement, colour: string): HTMLCanvasElement {
   return copy;
 }
 
-// The five places a run goes through, a stage each, and round again. The tiles are the refinery's
-// for now, washed in each place's colour.
+// The nine places a run goes through, a stage each, and round again, in the game's order
+// (sim/places.go). Four still wear the refinery's tiles, washed in a colour of their own.
 const PLACES = [
   { name: "THE REFINERY", url: refineryUrl, wash: "" },
   { name: "THE LAB", url: labUrl, wash: "rgba(40, 110, 50, .3)" },
-  { name: "THE WAREHOUSE", url: warehouseUrl, wash: "rgba(20, 50, 70, .38)" },
+  { name: "THE FLOODED WAREHOUSE", url: warehouseUrl, wash: "rgba(20, 50, 70, .38)" },
+  { name: "THE PARTS WAREHOUSE", url: garageUrl, wash: "" },
   { name: "THE DROWNED VALLEY", url: valleyUrl, wash: "rgba(70, 80, 50, .25)" },
   { name: "THE DAM", url: damUrl, wash: "rgba(40, 40, 50, .3)" },
+  { name: "THE TIMBER TOWN", url: timberUrl, wash: "" },
+  { name: "THE CASTLE", url: castleUrl, wash: "" },
+  { name: "THE SIEGE", url: siegeUrl, wash: "" },
 ];
 const [sheet, title, ...backdrops] = await Promise.all([picture(atlasUrl), picture(titleUrl), ...PLACES.map((place) => picture(place.url))]);
 const hitSheet = washed(sheet!, "rgba(255, 255, 255, .85)");
-const toughSheet = washed(sheet!, "rgba(170, 30, 30, .42)");
+const toughSheet = washed(sheet!, "rgba(190, 30, 30, .26)");
 const game: Commando = await loadCommando(await (await fetch(wasm)).arrayBuffer());
 
 // ---- keys and pads ----
@@ -181,7 +189,9 @@ function show(frames: string[], x: number, y: number, rate: number, more: Partia
 }
 
 /** Half the height of the things that leave a wreck standing on the ground. */
-const HALF: Record<number, number> = { [THING.GRUNT]: 17, [THING.HOUND]: 7, [THING.BOSS]: 34 };
+const HALF: Record<number, number> = { [THING.GRUNT]: 17, [THING.HOUND]: 7, [THING.BOSS]: 34, [THING.BRUTE]: 18, [THING.THROWER]: 17, [THING.TORCHER]: 18 };
+/** The place the game is in, kept from the last frame drawn, for what happens between frames. */
+let placeNow = 0;
 
 /** What the page does about something that happened in the game: a sound, and something to see. */
 function happened(event: GameEvent) {
@@ -195,16 +205,22 @@ function happened(event: GameEvent) {
       if (event.b === 0) show(["spark.0"], x, y, 3);
       break;
     case EVENT.SPARK:
-      show(["spark.1", "spark.0"], x, y, 3);
+      // Something thrown going off where it lands, or a shot ending on a wall.
+      if (event.a === 1 && event.b === 1) show(BOOM, x, y - 6, 5);
+      else show(["spark.1", "spark.0"], x, y, 3);
+      break;
+    case EVENT.SWING:
+      show(["spark.2"], x, y, 5);
       break;
     case EVENT.HIT:
       show(["spark.0"], x, y, 4);
       break;
     case EVENT.DESTROYED: {
-      const left = wreck(event.a);
-      show(left.frames, x, y + (left.feet ? (HALF[event.a] ?? 0) : 0), left.rate, { feet: left.feet, flip: !left.left });
-      if (event.a === THING.TURRET) shake = 8;
-      if (event.a === THING.BOSS) {
+      const kind = event.a & 255;
+      const left = wreck(placeNow, kind, event.a >> 8);
+      show(left.frames, x, y + (left.feet ? (HALF[kind] ?? 0) : 0), left.rate, { feet: left.feet, flip: !left.left });
+      if (kind === THING.TURRET) shake = 8;
+      if (kind === THING.BOSS) {
         // It goes up all over, for as long as it takes to fall apart.
         for (let n = 0; n < 14; n++) shows.push({ frames: n % 3 ? BOOM : BIG_BOOM, x: x + ((n * 37) % 60) - 30, y: y + ((n * 53) % 64) - 32, born: clock + n * 10, rate: 5, feet: false, flip: false, turn: 0 });
         shake = 150;
@@ -323,8 +339,10 @@ function draw() {
   const { hud, rows } = game.frame();
   const cam = hud[H.CAM_X] ?? 0;
   const stage = hud[H.STAGE] ?? 1;
-  const place = PLACES[(stage - 1) % PLACES.length]!;
-  const backdrop = backdrops[(stage - 1) % PLACES.length]!;
+  placeNow = (stage - 1) % PLACES.length;
+  const place = PLACES[placeNow]!;
+  const look = LOOKS[placeNow]!;
+  const backdrop = backdrops[placeNow]!;
   const round = Math.floor((stage - 1) / PLACES.length);
   const { tile, levelW, levelH } = game.shape;
   const tiles = game.tiles();
@@ -355,13 +373,13 @@ function draw() {
     const x = col * tile - cam;
     for (let row = 0; row < levelH; row++) {
       const end = at(col, row) === TILE.WALKWAY && (at(col - 1, row) !== TILE.WALKWAY || at(col + 1, row) !== TILE.WALKWAY);
-      if (end && at(col, row + 2) === TILE.SOLID && at(col, row + 1) === TILE.EMPTY) sprite("tower", x + 8, (row + 2) * tile);
+      if (look.tiles === "tile" && end && at(col, row + 2) === TILE.SOLID && at(col, row + 1) === TILE.EMPTY) sprite("tower", x + 8, (row + 2) * tile);
     }
     let top = 0;
     while (top < levelH && at(col, top) === TILE.EMPTY) top++;
     const pick = chance(col, stage * 31 + seed);
     if (col > 6 && at(col, top) === TILE.SOLID && at(col + 1, top) === TILE.SOLID && at(col + 1, top - 1) === TILE.EMPTY && pick % 7 === 0) {
-      sprite(`prop.${(pick >>> 8) % PROPS}`, x + 8, top * tile, (pick >>> 5) % 2 === 1);
+      sprite(`${look.props}.${(pick >>> 8) % look.propCount}`, x + 8, top * tile, (pick >>> 5) % 2 === 1);
     }
   }
   for (let col = first; col <= lastCol; col++) {
@@ -371,8 +389,8 @@ function draw() {
       const t = at(col, row);
       const y = row * tile;
       if (t === TILE.SOLID) {
-        tilePicture("tile.fill", x, y);
-        if (depth === 0) tilePicture("tile.cap", x, y);
+        tilePicture(`${look.tiles}.fill`, x, y);
+        if (depth === 0) tilePicture(`${look.tiles}.cap`, x, y);
         if (place.wash) {
           ctx.fillStyle = place.wash;
           ctx.fillRect(x, y, tile, tile);
@@ -385,7 +403,7 @@ function draw() {
         depth++;
       } else {
         depth = 0;
-        if (t === TILE.WALKWAY) tilePicture(`tile.deck.${col & 1}`, x, y);
+        if (t === TILE.WALKWAY) tilePicture(`${look.tiles}.deck.${col % look.decks}`, x, y);
       }
     }
   }
@@ -402,7 +420,7 @@ function draw() {
     const tics = row[D.FRAME] ?? 0;
     const facingLeft = (flags & FLAG.FLIP_X) !== 0;
     if (kind === DRAW.THING) {
-      const pick = thingFrame(who, flags, aim, tics);
+      const pick = thingFrame(placeNow, who, flags, aim, tics);
       const flip = who === THING.CAPSULE || who === THING.PICKUP ? false : facingLeft !== (pick.left ?? false);
       sprite(pick.name, x, y - (pick.lift ?? 0), flip, flags & FLAG.TOUGH ? toughSheet : sheet!);
       if (flags & FLAG.BLINK) {
@@ -412,7 +430,7 @@ function draw() {
         ctx.globalAlpha = 1;
       }
       // A turret has one picture: a flash at its mouth says it is about to fire.
-      if (who === THING.TURRET && flags & FLAG.FIRING && tics % 6 < 3) sprite("spark.0", x + (facingLeft ? -11 : 11), y - 12);
+      if (who === THING.TURRET && pick.name === "turret" && flags & FLAG.FIRING && tics % 6 < 3) sprite("spark.0", x + (facingLeft ? -11 : 11), y - 12);
     } else if (kind === DRAW.PLAYER) {
       aims[who] = aim;
       if (pose === POSE.DEAD || (flags & FLAG.BLINK && Math.floor(clock / 4) % 2)) continue;

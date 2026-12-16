@@ -48,6 +48,13 @@ SHEETS = [
     dict(file="enemies-machines.jpg", rows=[("grunt", 12, 40), ("drone", 9, 22), (None, 9, 0), (None, 11, 0), ("hound", 9, 15)]),
     # The boss: standing, striding, firing, hurt; then (third row) four frames of blowing apart.
     dict(file="boss-mech.jpg", find=dict(least_area=9000, least_height=100, join=9), gap=100, rows=[("boss", 4, 76), (None, None, 0), ("boss.die", 4, 0)]),
+    # The later places' own enemies (sent 16 December, second batch). Each row is frames of moving,
+    # then of attacking, then hit and falling; "bits" drops the loose pieces drawn beside them (a
+    # dropped wrench, a thrown pot). The last row of the garage's and the timber town's is their boss.
+    dict(file="garage-enemies.jpg", gap=70, bits=True, rows=[("garage.robot", 8, 40), ("garage.tire", 10, 22), ("garage.mechanic", 9, 42), ("garage.welder", 9, 42), ("garage.loader", 9, 72)]),
+    dict(file="timber-enemies.jpg", gap=70, bits=True, rows=[("timber.logger", 10, 34), ("timber.miner", 9, 40), ("timber.axe", 9, 40), ("timber.dynamite", 9, 38), ("timber.boiler", 9, 76)]),
+    dict(file="siege-enemies.jpg", gap=70, bits=True, rows=[("siege.archer", 9, 42), ("siege.spear", 9, 42), ("siege.firepot", 9, 38), ("siege.mace", 9, 42), ("siege.ram", 7, 30)]),
+    dict(file="castle-enemies.jpg", gap=70, bits=True, rows=[("castle.crossbow", 9, 42), ("castle.halberd", 10, 42), ("castle.knight", 9, 44), ("castle.fire", 9, 40), ("castle.hammer", 9, 42)]),
 ]
 
 # Single pictures: the piece of a sheet that a point is on, at a scale. Anchored at their middles,
@@ -79,16 +86,40 @@ PIECES = {
     "prop.6": (RT, (1017, 528), 0.27, True), "prop.7": (RT, (439, 427), 0.27, True),
     "tower": (RT, (715, 132), 0.19, True),
 }
+# Things that stand about each of the later places: <place>.prop.0 on, each the piece at a point of
+# the place's tile sheet.
+PROPS = {
+    "garage": [(77, 530), (215, 525), (57, 695), (143, 707), (232, 690), (645, 690), (907, 490), (967, 490), (50, 810), (360, 575)],
+    "timber": [(85, 490), (215, 490), (340, 500), (400, 500), (462, 500), (415, 580), (240, 580), (527, 580), (925, 590), (340, 705)],
+    "siege": [(625, 315), (685, 315), (622, 560), (735, 560), (745, 620), (70, 585), (340, 560), (62, 790), (62, 700), (930, 610)],
+    "castle": [(620, 495), (668, 495), (735, 495), (715, 548), (765, 548), (848, 490), (72, 500), (905, 300), (905, 395), (745, 718)],
+}
+for place, points in PROPS.items():
+    for n, point in enumerate(points):
+        PIECES[f"{place}.prop.{n}"] = (f"{place}-tiles.jpg", point, 0.27, True)
 
-# Tiles, from boxes on the tile sheet (x, y, w, h in the picture), made (w, h) in the game's pixels.
+# Tiles, from boxes on a tile sheet (x, y, w, h in the picture), made (w, h) in the game's pixels:
+# for each place the ground's inside, the cap along its surface, and a walkway's deck.
 TILES = {
     "tile.fill": dict(file=RT, box=(311, 39, 72, 72), size=(TILE, TILE)),
     "tile.cap": dict(file=RT, box=(403, 145, 72, 36), size=(TILE, 8)),
     "tile.deck.0": dict(file=RT, box=(769, 249, 82, 28), size=(TILE, 6)),
     "tile.deck.1": dict(file=RT, box=(851, 249, 82, 28), size=(TILE, 6)),
+    "garage.tile.fill": dict(file="garage-tiles.jpg", box=(21, 167, 111, 109), size=(TILE, TILE)),
+    "garage.tile.cap": dict(file="garage-tiles.jpg", box=(322, 166, 80, 34), size=(TILE, 7)),
+    "garage.tile.deck.0": dict(file="garage-tiles.jpg", box=(318, 236, 86, 40), size=(TILE, 7)),
+    "timber.tile.fill": dict(file="timber-tiles.jpg", box=(727, 70, 52, 39), size=(TILE, TILE)),
+    "timber.tile.cap": dict(file="timber-tiles.jpg", box=(727, 24, 52, 40), size=(TILE, 9)),
+    "timber.tile.deck.0": dict(file="timber-tiles.jpg", box=(152, 24, 116, 36), size=(TILE, 6)),
+    "siege.tile.fill": dict(file="siege-tiles.jpg", box=(947, 201, 49, 49), size=(TILE, TILE)),
+    "siege.tile.cap": dict(file="siege-tiles.jpg", box=(1073, 201, 49, 25), size=(TILE, 8)),
+    "siege.tile.deck.0": dict(file="siege-tiles.jpg", box=(683, 65, 72, 20), size=(TILE, 6)),
+    "castle.tile.fill": dict(file="castle-tiles.jpg", box=(30, 172, 73, 44), size=(TILE, TILE)),
+    "castle.tile.cap": dict(file="castle-tiles.jpg", box=(405, 140, 72, 36), size=(TILE, 8)),
+    "castle.tile.deck.0": dict(file="castle-tiles.jpg", box=(691, 162, 104, 18), size=(TILE, 6)),
 }
 
-BACKDROPS = {"refinery": "refinery.jpg", "lab": "lab.jpg", "warehouse": "warehouse.jpg", "valley": "valley.jpg", "dam": "dam.jpg", "title": "title.jpg"}
+BACKDROPS = {name: f"{name}.jpg" for name in ["refinery", "lab", "warehouse", "garage", "valley", "dam", "timber", "castle", "siege", "title"]}
 
 
 def load(name):
@@ -208,15 +239,28 @@ def main():
     images, anchors, anims = {}, {}, {}
     loaded = {}
 
-    def sheet(file):
-        if file not in loaded:
+    def sheet(file, threshold=26):
+        if (file, threshold) not in loaded:
             rgb = load(file)
-            loaded[file] = (rgb, cut_out(rgb))
-        return loaded[file]
+            loaded[file, threshold] = (rgb, cut_out(rgb, threshold))
+        return loaded[file, threshold]
 
     for spec in SHEETS:
-        rgb, alpha = sheet(spec["file"])
+        # The later sheets draw a pale shadow under each figure: a wider net for the background takes it.
+        rgb, alpha = sheet(spec["file"], 52 if spec.get("bits") else 26)
         rows = in_rows(pieces(alpha, **spec.get("find", {})), spec.get("gap", 60))
+        if spec.get("bits"):
+            # Loose bits are small both ways beside the row's usual frame (someone lying down is only short).
+            usual = [(np.median([p["w"] for p in row]), np.median([p["h"] for p in row])) for row in rows]
+            rows = [[p for p in row if p["w"] >= 0.6 * w or p["h"] >= 0.6 * h] for row, (w, h) in zip(rows, usual)]
+            # What is left of a shadow is shut in between the feet: anything the background's colour
+            # in the bottom of a frame goes too.
+            background = np.median(rgb[:6].reshape(-1, 3), axis=0).astype(np.int16)
+            for row in rows:
+                for p in row:
+                    low = int(p["h"] * 0.84)
+                    crop = rgb[p["y"] + low : p["y"] + p["h"], p["x"] : p["x"] + p["w"]].astype(np.int16)
+                    p["mask"][low:] &= np.abs(crop - background).max(axis=2) > 52
         counts = [len(r) for r in rows]
         wanted = [n for _, n, _ in spec["rows"]]
         if len(counts) != len(wanted) or any(w is not None and w != c for w, c in zip(wanted, counts)):
@@ -242,9 +286,13 @@ def main():
         if file not in found:
             found[file] = pieces(alpha, least_area=60, least_height=8, join=5)
         on = [p for p in found[file] if p["x"] <= px < p["x"] + p["w"] and p["y"] <= py < p["y"] + p["h"]]
-        if not on:
-            raise SystemExit(f"{name}: nothing at {(px, py)} of {file}")
-        p = min(on, key=lambda p: p["w"] * p["h"])
+        if on:
+            p = min(on, key=lambda p: p["w"] * p["h"])
+        else:
+            # Nothing right on the point: the nearest piece, if it is close.
+            p = min(found[file], key=lambda p: abs(p["x"] + p["w"] / 2 - px) + abs(p["y"] + p["h"] / 2 - py))
+            if abs(p["x"] + p["w"] / 2 - px) + abs(p["y"] + p["h"] / 2 - py) > 60:
+                raise SystemExit(f"{name}: nothing near {(px, py)} of {file}")
         small, a = shrink(rgb[p["y"] : p["y"] + p["h"], p["x"] : p["x"] + p["w"]], p["mask"], scale)
         (small, a), = quantise([(small, a)], 16)
         images[name] = rgba(small, a)

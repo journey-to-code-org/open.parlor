@@ -28,7 +28,7 @@ func (g *Game) Bot(i int32) uint8 {
 	var foe *Thing
 	for t := range g.Things {
 		th := &g.Things[t]
-		if th.Active == 1 && th.Kind != Nothing && th.Kind != Pickup && th.Kind != Capsule && th.X < g.CamX+ScreenW*Scale &&
+		if th.Active == 1 && (isFoe(th.Kind) || th.Kind == Boss) && th.X < g.CamX+ScreenW*Scale &&
 			(foe == nil || abs(th.X-p.X) < abs(foe.X-p.X)) {
 			foe = th
 		}
@@ -37,7 +37,7 @@ func (g *Game) Bot(i int32) uint8 {
 	var block *Thing
 	for t := range g.Things {
 		th := &g.Things[t]
-		if th.Active == 1 && (th.Kind == Grunt || th.Kind == Hound || th.Kind == Turret) && th.X > p.X && th.X-p.X < 120*Scale &&
+		if th.Active == 1 && isFoe(th.Kind) && th.Kind != Drone && th.X > p.X && th.X-p.X < 120*Scale &&
 			th.Y-th.H < p.Y-10*Scale && th.Y > p.Y-21*Scale && (block == nil || th.X < block.X) && g.clearTo(p, th) {
 			block = th
 		}
@@ -53,7 +53,7 @@ func (g *Game) Bot(i int32) uint8 {
 		switch {
 		case abs(dx) < 5*Scale && dy < 0:
 			in = Up | Fire // right overhead: stop and shoot up
-		case dx < 0 && abs(dx) < 140*Scale:
+		case dx < 0 && abs(dx) < 140*Scale && abs(dy) < 48*Scale:
 			in = Left | Hold | Fire // turn and shoot what is behind, without running back
 			if -dy*2 > abs(dx) {
 				in |= Up

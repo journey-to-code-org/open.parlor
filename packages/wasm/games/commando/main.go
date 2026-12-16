@@ -20,7 +20,7 @@ var (
 	shape = [...]int32{
 		sim.Version, sim.Scale, sim.Tile, sim.ScreenW, sim.ScreenH, sim.LevelW, sim.LevelH,
 		sim.MaxPlayers, sim.MaxEvents, sim.MaxDraws, sim.DrawCols, sim.HCount,
-		int32(unsafe.Sizeof(sim.Event{}) / 4), sim.HPlayer, sim.HPerPlayer,
+		int32(unsafe.Sizeof(sim.Event{}) / 4), sim.HPlayer, sim.HPerPlayer, sim.Places,
 	}
 )
 

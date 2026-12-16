@@ -152,12 +152,16 @@ func (g *Game) damage(t int, dmg, by int32) {
 		return
 	}
 	kind := th.Kind
-	score := [...]int32{Grunt: 100, Hound: 100, Drone: 150, Turret: 200, Capsule: 0, Pickup: 0, Boss: 2000 + 500*g.Stage}[kind]
+	score := [kinds]int32{Grunt: 100, Hound: 100, Drone: 150, Turret: 200, Boss: 2000 + 500*g.Stage, Brute: 200, Thrower: 150, Torcher: 200}[kind]
 	if th.Mod&Armoured != 0 {
 		score *= 2
 	}
 	g.P[by].Score += score
-	g.event(EvDestroyed, kind, by, th.X, mid)
+	look := int32(0)
+	if isFoe(kind) {
+		look = th.Aux << 8
+	}
+	g.event(EvDestroyed, kind|look, by, th.X, mid)
 	switch kind {
 	case Capsule:
 		// What it held falls out.

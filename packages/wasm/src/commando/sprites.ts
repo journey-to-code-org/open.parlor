@@ -2,7 +2,7 @@
 // game hands over. The sheets don't have a picture for everything the game does yet (see "missing
 // frames" in claude/run-and-gun-go.md): where one is missing, the nearest one stands in, and the
 // comment says so.
-import { AIM, FLAG, POSE, THING } from "./sim.ts";
+import { AIM, FLAG, PLACE, POSE, THING } from "./sim.ts";
 
 export interface AtlasFrame {
   x: number;
@@ -70,21 +70,90 @@ export function playerFrame(atlas: Atlas, who: number, pose: number, flags: numb
 
 export interface Pick {
   name: string;
-  /** The picture faces left as drawn (the players and the grunt face right). */
+  /** The picture faces left as drawn (the players, the grunt and every later enemy face right). */
   left?: boolean;
   /** Pixels to lift it by: things that hover bob. */
   lift?: number;
 }
 
+/** How one enemy of a place looks: a row of a sheet, and which of its frames are for what. */
+interface Skin {
+  sheet: string;
+  /** Moving. The first is also standing still. */
+  walk: number[];
+  /** Attacking: drawn back, then let go. */
+  fire: number[];
+  /** Hit and falling, played once where it stood. */
+  die: number[];
+  /** Runs at you (a tyre, a saw on wheels, a ram): its moving frames are for when it has seen you. */
+  charger?: boolean;
+}
+const skin = (sheet: string, walk: number[], fire: number[], die: number[], charger = false): Skin => ({ sheet, walk, fire, die, charger });
+/** Someone on foot: three frames walking, two attacking, four of being hit and falling. */
+const onFoot = (sheet: string) => skin(sheet, [0, 1, 2], [3, 4], [5, 6, 7, 8]);
+
+/** The later places' own enemies, by place and kind. Where a kind has several, an enemy keeps one. */
+const SKINS: Partial<Record<number, Partial<Record<number, Skin[]>>>> = {
+  [PLACE.GARAGE]: {
+    [THING.GRUNT]: [skin("garage.robot", [0, 1, 2, 3], [4, 5], [6, 7])],
+    [THING.HOUND]: [skin("garage.tire", [0, 1, 2, 3], [4, 5], [6, 7, 8, 9], true)],
+    [THING.BRUTE]: [onFoot("garage.mechanic")],
+    [THING.TORCHER]: [skin("garage.welder", [0, 1, 2], [3, 3], [5, 6, 7, 8])],
+  },
+  [PLACE.TIMBER]: {
+    [THING.HOUND]: [skin("timber.logger", [0, 1, 2, 3], [4, 5], [6, 7, 8, 9], true)],
+    [THING.BRUTE]: [onFoot("timber.miner"), onFoot("timber.axe")],
+    [THING.THROWER]: [onFoot("timber.dynamite")],
+  },
+  [PLACE.CASTLE]: {
+    [THING.GRUNT]: [onFoot("castle.crossbow")],
+    [THING.BRUTE]: [skin("castle.halberd", [0, 1, 2], [3, 4], [5, 6, 8, 9]), onFoot("castle.knight"), onFoot("castle.hammer")],
+    [THING.THROWER]: [onFoot("castle.fire")],
+  },
+  [PLACE.SIEGE]: {
+    [THING.GRUNT]: [onFoot("siege.archer")],
+    [THING.HOUND]: [skin("siege.ram", [0, 2], [3], [4, 5, 6], true)],
+    [THING.BRUTE]: [onFoot("siege.spear"), onFoot("siege.mace")],
+    [THING.THROWER]: [onFoot("siege.firepot")],
+  },
+};
+
+/** The places whose boss is not the walker: a loader in the garage, a boiler on legs in the timber town. */
+const BOSSES: Partial<Record<number, Skin>> = {
+  [PLACE.GARAGE]: skin("garage.loader", [0, 1, 2], [3, 4], [5, 5, 6, 7, 8]),
+  [PLACE.TIMBER]: skin("timber.boiler", [0, 1, 2, 3], [4, 4], [5, 5, 6, 7, 8]),
+};
+
+const skinOf = (place: number, kind: number, look: number): Skin | undefined => {
+  if (kind === THING.BOSS) return BOSSES[place];
+  const all = SKINS[place]?.[kind];
+  return all?.[look % all.length];
+};
+
+const at = (frames: number[], tics: number, rate: number) => frames[Math.floor(tics / rate) % frames.length]!;
+
 /** Up and down, a pixel at a time, `reach` either way. */
 const bob = (tics: number, rate: number, reach: number) => Math.abs((Math.floor(tics / rate) % (reach * 4)) - reach * 2) - reach;
 
-/** The picture for a thing: an enemy, a capsule, a pickup or the boss. `aux` is what a capsule holds. */
-export function thingFrame(kind: number, flags: number, aux: number, tics: number): Pick {
+/** The picture for a thing: an enemy, a capsule, a pickup or the boss. `aux` is what a capsule holds, or which look an enemy has. */
+export function thingFrame(place: number, kind: number, flags: number, aux: number, tics: number): Pick {
   const firing = (flags & FLAG.FIRING) !== 0;
+  const own = skinOf(place, kind, aux);
+  if (own) {
+    let frame = own.walk[0]!;
+    if (own.charger) frame = firing ? at(own.walk, tics, 4) : frame;
+    else if (flags & FLAG.STRUCK) frame = own.fire[own.fire.length - 1]!;
+    else if (firing) frame = kind === THING.BRUTE ? own.fire[0]! : at(own.fire, tics, kind === THING.BOSS ? 10 : 7);
+    else if (flags & FLAG.MOVING || kind === THING.BOSS) frame = at(own.walk, tics, kind === THING.BOSS ? 16 : 7);
+    return { name: `${own.sheet}.${frame}` };
+  }
   switch (kind) {
     case THING.GRUNT:
-      // Three frames standing, three walking, two firing.
+    case THING.BRUTE:
+    case THING.THROWER:
+    case THING.TORCHER:
+      // Three frames standing, three walking, two firing. (The grunt stands in where a place has
+      // nobody of its own for a kind.)
       if (firing) return { name: `grunt.${6 + (Math.floor(tics / 5) % 2)}` };
       if (flags & FLAG.MOVING) return { name: `grunt.${3 + (Math.floor(tics / 8) % 3)}` };
       return { name: `grunt.${Math.floor(tics / 20) % 3}` };
@@ -107,9 +176,14 @@ export function thingFrame(kind: number, flags: number, aux: number, tics: numbe
 }
 
 /** What is left of a thing when it is destroyed: frames to play where it was, and how fast. */
-export function wreck(kind: number): { frames: string[]; rate: number; feet: boolean; left?: boolean } {
+export function wreck(place: number, kind: number, look = 0): { frames: string[]; rate: number; feet: boolean; left?: boolean } {
+  const own = skinOf(place, kind, look);
+  if (own) return { frames: own.die.map((frame) => `${own.sheet}.${frame}`), rate: kind === THING.BOSS ? 22 : 8, feet: true };
   switch (kind) {
     case THING.GRUNT:
+    case THING.BRUTE:
+    case THING.THROWER:
+    case THING.TORCHER:
       return { frames: ["grunt.9", "grunt.10", "grunt.11"], rate: 7, feet: true };
     case THING.HOUND:
       return { frames: ["hound.6", "hound.7", "hound.8", "hound.8"], rate: 7, feet: true, left: true };
@@ -126,23 +200,38 @@ export function wreck(kind: number): { frames: string[]; rate: number; feet: boo
 export const BOOM = ["boom.0", "boom.1", "boom.2", "boom.3"];
 export const BIG_BOOM = ["bigboom.0", "bigboom.1", "bigboom.2", "bigboom.3"];
 
+/** How each place is drawn: its tiles (a fill, a cap, and so many decks), and the things that stand about it. */
+export interface Look {
+  tiles: string;
+  decks: number;
+  props: string;
+  propCount: number;
+}
+const REFINERY: Look = { tiles: "tile", decks: 2, props: "prop", propCount: 8 };
+const own = (place: string): Look => ({ tiles: `${place}.tile`, decks: 1, props: `${place}.prop`, propCount: 10 });
+/** By place. The lab, the flooded warehouse, the valley and the dam wear the refinery's for now. */
+export const LOOKS: Look[] = [REFINERY, REFINERY, REFINERY, own("garage"), REFINERY, REFINERY, own("timber"), own("castle"), own("siege")];
+
 /** Every name these functions can give, for a test that the atlas has them all. */
 export function namesUsed(atlas: Atlas): string[] {
-  const names = new Set<string>([...BOOM, ...BIG_BOOM, "turret", "tower", "tile.fill", "tile.cap", "tile.deck.0", "tile.deck.1", "flash.0", "flash.1", "spark.0", "spark.1", "spark.2", "face.0", "face.1", "heart.0", "heart.1"]);
+  const names = new Set<string>([...BOOM, ...BIG_BOOM, "turret", "tower", "flash.0", "flash.1", "spark.0", "spark.1", "spark.2", "face.0", "face.1", "heart.0", "heart.1"]);
   for (const who of [0, 1])
     for (const pose of Object.values(POSE))
       for (const flags of [0, FLAG.FIRING])
         for (const aim of Object.values(AIM)) for (let tics = 0; tics < 120; tics++) names.add(playerFrame(atlas, who, pose, flags, aim, tics));
-  for (const kind of Object.values(THING)) {
-    for (const flags of [0, FLAG.FIRING, FLAG.MOVING])
-      for (const aux of kind === THING.CAPSULE || kind === THING.PICKUP ? [1, 2, 3, 4, 5] : [0]) for (let tics = 0; tics < 120; tics++) names.add(thingFrame(kind, flags, aux, tics).name);
-    for (const name of wreck(kind).frames) names.add(name);
+  for (let place = 0; place < PLACE.COUNT; place++) {
+    for (const kind of Object.values(THING)) {
+      for (const aux of kind === THING.CAPSULE || kind === THING.PICKUP ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5]) {
+        for (const flags of [0, FLAG.FIRING, FLAG.MOVING, FLAG.FIRING | FLAG.STRUCK]) for (let tics = 0; tics < 120; tics++) names.add(thingFrame(place, kind, flags, aux, tics).name);
+        for (const name of wreck(place, kind, aux).frames) names.add(name);
+      }
+    }
+    const look = LOOKS[place]!;
+    names.add(`${look.tiles}.fill`).add(`${look.tiles}.cap`);
+    for (let i = 0; i < look.decks; i++) names.add(`${look.tiles}.deck.${i}`);
+    for (let i = 0; i < look.propCount; i++) names.add(`${look.props}.${i}`);
   }
   for (let i = 0; i < 5; i++) names.add(`shot.${i}`);
   for (let i = 0; i < 3; i++) names.add(`foeshot.${i}`);
-  for (let i = 0; i < PROPS; i++) names.add(`prop.${i}`);
   return [...names];
 }
-
-/** How many props there are to stand about (prop.0 on). */
-export const PROPS = 8;

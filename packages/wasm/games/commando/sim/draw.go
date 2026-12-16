@@ -13,7 +13,8 @@ const (
 	DrawShot = 2
 	// DrawFoeShot: an enemy's. Pose is its kind (0 bullet, 1 rocket, 2 flame); Aim is 1 going left.
 	DrawFoeShot = 3
-	// DrawThing: Who is the kind of thing, Aim its Aux (what a capsule holds, a boss's arms).
+	// DrawThing: Who is the kind of thing, Aim its Aux (what a capsule holds, a boss's arms, which
+	// look an enemy has).
 	DrawThing = 4
 )
 
@@ -29,6 +30,8 @@ const (
 	Tough = 8
 	// Moving: an enemy walking.
 	Moving = 16
+	// Struck: a brute that has just swung.
+	Struck = 32
 )
 
 // DrawCols is how many numbers make a row of the draw list.
@@ -92,6 +95,9 @@ func (f *Frame) Fill(g *Game) {
 		}
 		if th.State == 1 {
 			flags |= Firing
+			if th.Kind == Brute && th.Timer <= 0 {
+				flags |= Struck
+			}
 		}
 		if th.Mod&Armoured != 0 {
 			flags |= Tough

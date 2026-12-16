@@ -235,14 +235,14 @@ func count(g *Game, kind int32) (n int) {
 }
 
 func TestStagesFillUpAsTheyGetHotter(t *testing.T) {
-	foes := func(heat int32) (total int, kinds [8]int, modded int) {
+	foes := func(heat int32) (total int, seen [kinds]int, modded int) {
 		for seed := uint32(1); seed <= 60; seed++ {
 			g := &Game{}
 			g.ResetAt(seed, 1, heat, false)
 			for _, th := range g.Things {
-				if th.Kind >= Grunt && th.Kind <= Turret {
+				if isFoe(th.Kind) {
 					total++
-					kinds[th.Kind]++
+					seen[th.Kind]++
 					if th.Mod != 0 {
 						modded++
 					}
@@ -666,5 +666,104 @@ func TestDrawList(t *testing.T) {
 	}
 	if kinds[DrawPlayer] != 1 || kinds[DrawShot] == 0 || kinds[DrawThing] != 1 || f.Hud[HTic] != 31 || f.Hud[HPlayer] != lives || f.Hud[HPlayer+2] != hearts || f.Hud[HStage] != 1 {
 		t.Fatalf("draw list: %v, hud %v", kinds, f.Hud)
+	}
+}
+
+// ---- the places ----
+
+func TestEachPlaceHasItsOwnEnemies(t *testing.T) {
+	for place := int32(0); place < Places; place++ {
+		who := rosters[place]
+		allowed := [kinds]bool{}
+		for _, k := range who.ground {
+			allowed[k] = true
+		}
+		allowed[who.air], allowed[who.perch] = true, true
+		var seen [kinds]int
+		// The second time round, so everything has been let in.
+		stage := Places + place + 1
+		if PlaceOf(stage) != place {
+			t.Fatalf("stage %d should be in place %d", stage, place)
+		}
+		for seed := uint32(1); seed <= 30; seed++ {
+			g := &Game{}
+			g.ResetAt(seed, 1, stage, false)
+			for _, th := range g.Things {
+				if isFoe(th.Kind) {
+					seen[th.Kind]++
+					if !allowed[th.Kind] {
+						t.Fatalf("place %d has a thing of kind %d, which is not on its list", place, th.Kind)
+					}
+				}
+			}
+		}
+		for k := int32(1); k < kinds; k++ {
+			if allowed[k] && isFoe(k) && seen[k] == 0 {
+				t.Fatalf("place %d never had its kind %d over 30 seeds", place, k)
+			}
+		}
+	}
+}
+
+func TestABruteHasToSwing(t *testing.T) {
+	g := facing(Brute, 120)
+	// It walks up without hurting, draws back for the wind-up, and then it hurts.
+	swung := 0
+	for i := 0; i < 400 && g.P[0].HP == hearts; i++ {
+		g.Step([2]uint8{0, 0})
+		for _, th := range g.Things {
+			if th.Kind == Brute && th.State == 1 && th.Timer > 0 {
+				swung++
+			}
+		}
+	}
+	if g.P[0].HP != hearts-1 || swung < windUp-1 {
+		t.Fatalf("a brute should draw back for %d tics and then hurt: %d, hearts %d", windUp, swung, g.P[0].HP)
+	}
+	// Step back while it draws back, and it misses.
+	g = facing(Brute, 120)
+	for i, done := 0, false; i < 400 && !done; i++ {
+		in := uint8(0)
+		for _, th := range g.Things {
+			if th.Kind == Brute && th.State == 1 {
+				in = Left
+			}
+		}
+		g.Step([2]uint8{in, 0})
+		for e := int32(0); e < g.Events; e++ {
+			done = done || g.Ev[e].Kind == EvSwing
+		}
+	}
+	if g.P[0].HP != hearts {
+		t.Fatal("backing away from a brute as it draws back should make it miss")
+	}
+}
+
+func TestAThrowerLobs(t *testing.T) {
+	g := facing(Thrower, 200)
+	lobbed := false
+	for i := 0; i < 600 && g.P[0].HP == hearts; i++ {
+		g.Step([2]uint8{0, 0})
+		for _, e := range g.EShots {
+			if e.Live == 1 && e.Kind == 1 && e.VY < 0 {
+				lobbed = true
+			}
+		}
+	}
+	if !lobbed || g.P[0].HP != hearts-1 {
+		t.Fatalf("a thrower's lob should go up and come down on someone standing still: lobbed %v, hearts %d", lobbed, g.P[0].HP)
+	}
+}
+
+func TestATorchersFireGoesOverSomeoneLyingDown(t *testing.T) {
+	g := facing(Torcher, 80)
+	steps(g, 500, 0)
+	if g.P[0].HP == hearts {
+		t.Fatal("standing in a torcher's fire should hurt")
+	}
+	g = facing(Torcher, 80)
+	steps(g, 500, Down)
+	if g.P[0].HP != hearts {
+		t.Fatal("a torcher's fire should go over a player lying down")
 	}
 }
