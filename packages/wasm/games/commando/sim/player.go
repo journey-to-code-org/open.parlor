@@ -44,7 +44,7 @@ func (g *Game) player(i int32, in int32) {
 			p.VY = -jumpV
 			p.Ground = 0
 			prone = false
-			g.event(EvJump, i, 0)
+			g.event(EvJump, i, 0, p.X, p.Y)
 		}
 	}
 	if in&Jump == 0 && p.VY < -jumpCut {
@@ -66,7 +66,7 @@ func (g *Game) player(i int32, in int32) {
 	wasGround := p.Ground
 	g.moveY(p, h)
 	if p.Ground == 1 && wasGround == 0 {
-		g.event(EvLand, i, 0)
+		g.event(EvLand, i, 0, p.X, p.Y)
 	}
 	if p.Ground == 0 {
 		prone = false
@@ -108,9 +108,9 @@ func (g *Game) player(i int32, in int32) {
 	if p.Cooldown > 0 {
 		p.Cooldown--
 	}
-	if in&Fire != 0 && p.Cooldown == 0 && g.shotsOf(i) < shotsEach {
+	if in&Fire != 0 && p.Cooldown == 0 && g.shotsOf(i)+guns[p.Weapon].volley <= guns[p.Weapon].most {
 		g.fire(i)
-		p.Cooldown = fireGap
+		p.Cooldown = guns[p.Weapon].gap
 	}
 	if p.Shield > 0 {
 		p.Shield--
@@ -201,13 +201,30 @@ func (g *Game) onWalkway(p *Player) bool {
 	return any
 }
 
+// hurt takes a heart off a player, unless they are shielded; the last heart is a life.
+func (g *Game) hurt(i int32) {
+	p := &g.P[i]
+	if p.In == 0 || p.Pose == Dead || p.Shield > 0 || g.Phase != Playing {
+		return
+	}
+	p.HP--
+	if p.HP <= 0 {
+		g.die(i)
+		return
+	}
+	p.Shield = hurtFor
+	g.event(EvHurt, i, 0, p.X, p.Y-16*Scale)
+}
+
+// die costs a life, and the weapon.
 func (g *Game) die(i int32) {
 	p := &g.P[i]
+	g.event(EvDied, i, 0, p.X, min(p.Y, LevelH*Tile*Scale)-16*Scale)
 	p.Pose, p.Anim = Dead, 0
 	p.VX, p.VY, p.Ground = 0, 0, 0
+	p.HP, p.Weapon = 0, Pistol
 	p.Lives--
 	p.DeadFor = respawn
-	g.event(EvDied, i, 0)
 }
 
 // comeBack puts a player back in, dropping from the top of the screen over solid footing near the
@@ -222,7 +239,17 @@ func (g *Game) comeBack(i int32) {
 	p.Y = standH + Tile*Scale
 	p.VX, p.VY, p.Ground, p.Drop = 0, 0, 0, 0
 	p.Pose, p.Anim = Air, 0
+	p.HP = hearts
 	p.Shield = shielded
 	p.Cooldown = 0
-	g.event(EvBack, i, 0)
+	g.event(EvBack, i, 0, p.X, p.Y)
+}
+
+// box is a player's box: left, top, right, bottom.
+func (p *Player) box() (int32, int32, int32, int32) {
+	h := int32(standH)
+	if p.Pose == Prone {
+		h = proneH
+	}
+	return p.X - halfW, p.Y - h, p.X + halfW, p.Y
 }

@@ -1,14 +1,35 @@
 package sim
 
-// Where a shot leaves a player, in pixels from their feet, by aim: standing, then lying down.
+// gun is what a weapon does: how fast its shots go, how long between them, how many may be in the
+// air, what one does to what it hits, and how many things it goes through.
+type gun struct {
+	speed, gap, most, dmg, pierce, volley int32
+}
+
+var guns = [5]gun{
+	Pistol: {1536, 9, 4, 1, 0, 1},
+	GunS:   {1920, 4, 8, 1, 0, 1},
+	GunM:   {1536, 13, 9, 1, 0, 3},
+	GunL:   {1280, 18, 3, 4, 3, 1},
+	GunF:   {1024, 40, 1, 6, 0, 1},
+}
+
+// How far a Freaking huge shell reaches when it goes off, and what it does to what is in reach.
+const (
+	boomReach = 44 * Scale
+	boomDmg   = 5
+)
+
+// Where a shot leaves a player, in pixels from their feet, by aim.
 var muzzle = [8][2]int32{
 	AimE: {12, -21}, AimNE: {10, -30}, AimN: {2, -36}, AimNW: {-10, -30},
 	AimW: {-12, -21}, AimSW: {-8, -8}, AimS: {0, -4}, AimSE: {8, -8},
 }
 
-var shotDir = [8][2]int32{
-	AimE: {shotV, 0}, AimNE: {shotDiag, -shotDiag}, AimN: {0, -shotV}, AimNW: {-shotDiag, -shotDiag},
-	AimW: {-shotV, 0}, AimSW: {-shotDiag, shotDiag}, AimS: {0, shotV}, AimSE: {shotDiag, shotDiag},
+// The way each aim points, in 256ths.
+var aimDir = [8][2]int32{
+	AimE: {256, 0}, AimNE: {181, -181}, AimN: {0, -256}, AimNW: {-181, -181},
+	AimW: {-256, 0}, AimSW: {-181, 181}, AimS: {0, 256}, AimSE: {181, 181},
 }
 
 func (g *Game) shotsOf(i int32) int32 {
@@ -21,23 +42,48 @@ func (g *Game) shotsOf(i int32) int32 {
 	return n
 }
 
-func (g *Game) fire(i int32) {
-	p := &g.P[i]
+func (g *Game) addShot(sh Shot) {
 	for s := range g.Shots {
-		if g.Shots[s].Live == 1 {
-			continue
+		if g.Shots[s].Live == 0 {
+			g.Shots[s] = sh
+			return
 		}
-		at := muzzle[p.Aim]
-		if p.Pose == Prone {
-			at = [2]int32{14 * p.Facing, -6}
-		}
-		g.Shots[s] = Shot{Live: 1, Owner: i, X: p.X + at[0]*Scale, Y: p.Y + at[1]*Scale, VX: shotDir[p.Aim][0], VY: shotDir[p.Aim][1]}
-		g.event(EvShot, i, 0)
-		return
 	}
 }
 
-// shots moves every shot, and ends it at a wall, off the screen, or in a target.
+func (g *Game) fire(i int32) {
+	p := &g.P[i]
+	w := guns[p.Weapon]
+	at := muzzle[p.Aim]
+	if p.Pose == Prone {
+		at = [2]int32{14 * p.Facing, -6}
+	}
+	d := aimDir[p.Aim]
+	sh := Shot{Live: 1, Owner: i, Kind: p.Weapon, X: p.X + at[0]*Scale, Y: p.Y + at[1]*Scale, VX: d[0] * w.speed / 256, VY: d[1] * w.speed / 256, Dmg: w.dmg, Pierce: w.pierce}
+	g.event(EvShot, i, p.Weapon, sh.X, sh.Y)
+	// Something right up against the gun, between the player and where the shot would start, takes
+	// it at once.
+	for t := range g.Things {
+		th := &g.Things[t]
+		if th.shootable() && th.X+th.W/2 > min(p.X, sh.X) && th.X-th.W/2 < max(p.X, sh.X) && sh.Y > th.Y-th.H && sh.Y < th.Y {
+			g.damage(t, sh.Dmg, i)
+			g.endShot(&sh)
+			return
+		}
+	}
+	g.addShot(sh)
+	if p.Weapon == GunM {
+		// Two more, a little to either side: turned by about twelve degrees.
+		for _, sin := range [2]int32{54, -54} {
+			side := sh
+			side.VX = (sh.VX*250 - sh.VY*sin) / 256
+			side.VY = (sh.VY*250 + sh.VX*sin) / 256
+			g.addShot(side)
+		}
+	}
+}
+
+// shots moves every one of the players' shots, and ends it at a wall, off the screen, or in a thing.
 func (g *Game) shots() {
 	for s := range g.Shots {
 		sh := &g.Shots[s]
@@ -46,36 +92,151 @@ func (g *Game) shots() {
 		}
 		sh.X += sh.VX
 		sh.Y += sh.VY
-		if sh.X < g.CamX-16*Scale || sh.X > g.CamX+(ScreenW+16)*Scale || sh.Y < 0 || sh.Y >= LevelH*Tile*Scale {
+		if sh.X < g.CamX-16*Scale || sh.X > g.CamX+(ScreenW+16)*Scale || sh.Y < -32*Scale || sh.Y >= LevelH*Tile*Scale {
 			sh.Live = 0
 			continue
 		}
 		if g.At(tileOf(sh.X), tileOf(sh.Y)) == Solid {
-			sh.Live = 0
-			g.event(EvSpark, sh.X/Scale, sh.Y/Scale)
+			g.endShot(sh)
+			g.event(EvSpark, 0, 0, sh.X, sh.Y)
 			continue
 		}
 		for t := range g.Things {
 			th := &g.Things[t]
-			if th.Kind == Nothing || sh.X < th.X-th.W/2 || sh.X > th.X+th.W/2 || sh.Y < th.Y-th.H || sh.Y > th.Y {
+			if !th.shootable() || sh.Last == int32(t)+1 || sh.X < th.X-th.W/2 || sh.X > th.X+th.W/2 || sh.Y < th.Y-th.H || sh.Y > th.Y {
 				continue
 			}
-			sh.Live = 0
-			th.HP--
-			th.Flash = 6
-			g.event(EvHit, int32(t), sh.Owner)
-			if th.HP <= 0 {
-				th.Kind = Nothing
-				g.P[sh.Owner].Score += 100
-				g.event(EvDestroyed, int32(t), sh.Owner)
+			g.damage(t, sh.Dmg, sh.Owner)
+			if sh.Pierce > 0 {
+				sh.Pierce--
+				sh.Last = int32(t) + 1
+				continue
 			}
+			g.endShot(sh)
 			break
 		}
 	}
 }
 
+// endShot ends a shot; a Freaking huge one goes off, hurting everything near.
+func (g *Game) endShot(sh *Shot) {
+	sh.Live = 0
+	if sh.Kind != GunF {
+		return
+	}
+	g.event(EvBoom, 0, 0, sh.X, sh.Y)
+	for t := range g.Things {
+		th := &g.Things[t]
+		if !th.shootable() {
+			continue
+		}
+		dx, dy := th.X-sh.X, th.Y-th.H/2-sh.Y
+		if dx > -boomReach-th.W/2 && dx < boomReach+th.W/2 && dy > -boomReach-th.H/2 && dy < boomReach+th.H/2 {
+			g.damage(t, boomDmg, sh.Owner)
+		}
+	}
+}
+
+func (t *Thing) shootable() bool {
+	return t.Active == 1 && t.Kind != Nothing && t.Kind != Pickup
+}
+
+// damage takes health off a thing, and ends it when it has none.
+func (g *Game) damage(t int, dmg, by int32) {
+	th := &g.Things[t]
+	th.HP -= dmg
+	th.Flash = 6
+	mid := th.Y - th.H/2
+	if th.HP > 0 {
+		g.event(EvHit, th.Kind, by, th.X, mid)
+		return
+	}
+	kind := th.Kind
+	score := [...]int32{Grunt: 100, Hound: 100, Drone: 150, Turret: 200, Capsule: 0, Pickup: 0, Boss: 2000 + 500*g.Stage}[kind]
+	if th.Mod&Armoured != 0 {
+		score *= 2
+	}
+	g.P[by].Score += score
+	g.event(EvDestroyed, kind, by, th.X, mid)
+	switch kind {
+	case Capsule:
+		// What it held falls out.
+		*th = Thing{Kind: Pickup, Active: 1, X: th.X, Y: th.Y, W: 14 * Scale, H: 14 * Scale, Aux: th.Aux}
+	case Boss:
+		th.Kind = Nothing
+		g.clear()
+	default:
+		th.Kind = Nothing
+	}
+}
+
+// addFoeShot fires an enemy's shot, if the heat allows another in the air.
+func (g *Game) addFoeShot(e EShot, by int32) {
+	live := int32(0)
+	free := -1
+	for s := range g.EShots {
+		if g.EShots[s].Live == 1 {
+			live++
+		} else if free < 0 {
+			free = s
+		}
+	}
+	// The boss's shots are over and above what the rest may have in the air.
+	if free < 0 || (by != Boss && live >= maxFoeShots(g.Stage)) {
+		return
+	}
+	e.Live = 1
+	g.EShots[free] = e
+	g.event(EvFoeShot, by, e.Kind, e.X, e.Y)
+}
+
+// eshots moves the enemies' shots, and hurts whoever one reaches.
+func (g *Game) eshots() {
+	for s := range g.EShots {
+		e := &g.EShots[s]
+		if e.Live == 0 {
+			continue
+		}
+		if e.Kind == 1 {
+			e.VY += gravity / 2
+		}
+		e.X += e.VX
+		e.Y += e.VY
+		if e.Kind == 2 {
+			e.Life--
+			if e.Life <= 0 {
+				e.Live = 0
+				continue
+			}
+		}
+		if e.X < g.CamX-24*Scale || e.X > g.CamX+(ScreenW+24)*Scale || e.Y < -200*Scale || e.Y >= LevelH*Tile*Scale {
+			e.Live = 0
+			continue
+		}
+		if e.Y >= 0 && g.At(tileOf(e.X), tileOf(e.Y)) == Solid {
+			e.Live = 0
+			g.event(EvSpark, 1, e.Kind, e.X, e.Y)
+			continue
+		}
+		for i := int32(0); i < g.Seats; i++ {
+			p := &g.P[i]
+			if p.In == 0 || p.Pose == Dead {
+				continue
+			}
+			l, t, r, b := p.box()
+			if e.X >= l-2*Scale && e.X <= r+2*Scale && e.Y >= t && e.Y <= b {
+				if p.Shield == 0 {
+					e.Live = 0
+				}
+				g.hurt(i)
+				break
+			}
+		}
+	}
+}
+
 // camera moves the screen forward with whoever is furthest on, never back, and never so far that
-// whoever is furthest behind falls off its left edge.
+// whoever is furthest behind falls off its left edge. It stops at the arena.
 func (g *Game) camera() {
 	lead, trail := int32(-1), int32(1<<30)
 	for i := int32(0); i < g.Seats; i++ {
@@ -89,9 +250,13 @@ func (g *Game) camera() {
 	if lead < 0 {
 		return
 	}
-	target := min(lead-ScreenW*2/5*Scale, trail-halfW)
-	target = min(target, (LevelW*Tile-ScreenW)*Scale)
+	arena := int32(arenaStart * Tile * Scale)
+	target := min(lead-ScreenW*2/5*Scale, trail-halfW, arena)
 	if target > g.CamX {
 		g.CamX = target
+	}
+	// Near the arena the screen goes on by itself and shuts everyone in.
+	if g.CamX > arena-200*Scale && g.CamX < arena {
+		g.CamX = min(arena, g.CamX+384)
 	}
 }

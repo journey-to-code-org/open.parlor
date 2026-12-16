@@ -12,9 +12,14 @@ after changing either (numpy, Pillow and OpenCV):
 
     python3 games/commando/art/cut.py
 
-What is cut so far: Zu and Bra (every frame), the patrol grunt (standing in for the targets), a
-plasma shot and a muzzle flash, three refinery tiles, and the refinery backdrop. The rest of the
-sheets wait for the steps that use them (see `claude/run-and-gun-go.md` in the Open Parlor project).
+What is cut so far: Zu and Bra (every frame); the patrol grunt, the flying drone and the scuttling
+hound (moving, firing, hit and wrecked); the boss walker and its four frames of blowing apart; the
+floor turret; the shots of each weapon and of the enemies; muzzle flashes, sparks and two sizes of
+explosion; the capsules and what they drop; faces and hearts for the bar along the top; refinery
+tiles (plate, hazard cap, walkway beam, the tower under a walkway) and eight things that stand
+about; all five backdrops and the title. Still on the sheets: the shield mech, the ceiling turret,
+the rats, the vehicles, the forklifts, the airboat, the boss's separate arms, and the lab's,
+warehouse's and valley's own tiles (those places wear the refinery's tiles, washed in a colour).
 
 Neither player has frames for being hit, dying, aiming straight up or down, lying flat, climbing or
 swimming: `src/commando/sprites.ts` says which frame stands in for each.

@@ -4,23 +4,31 @@ package sim
 // never has to know how Game is laid out. None of this is part of the game: it is worked out from
 // it, and drawing it changes nothing.
 
-const MaxDraws = MaxPlayers + MaxShots + MaxThings
+const MaxDraws = MaxPlayers + MaxShots + MaxEShots + MaxThings
 
-// Kinds of thing to draw.
+// Kinds of row.
 const (
 	DrawPlayer = 1
-	DrawShot   = 2
-	DrawTarget = 3
+	// DrawShot: one of the players' shots. Who is the player, Pose the weapon, Aim the way it goes.
+	DrawShot = 2
+	// DrawFoeShot: an enemy's. Pose is its kind (0 bullet, 1 rocket, 2 flame); Aim is 1 going left.
+	DrawFoeShot = 3
+	// DrawThing: Who is the kind of thing, Aim its Aux (what a capsule holds, a boss's arms).
+	DrawThing = 4
 )
 
-// Draw flags.
+// Flags, in a row's pose above its low eight bits.
 const (
 	// FlipX: facing left.
 	FlipX = 1
 	// Blink: shielded or just hit; the page may draw it pale or every other frame.
 	Blink = 2
-	// Firing: the player is holding fire, so the page draws the gun out.
+	// Firing: a player holding fire, or an enemy winding up to shoot.
 	Firing = 4
+	// Tough: an armoured enemy.
+	Tough = 8
+	// Moving: an enemy walking.
+	Moving = 16
 )
 
 // DrawCols is how many numbers make a row of the draw list.
@@ -29,27 +37,29 @@ const DrawCols = 7
 // The columns of a row.
 const (
 	DKind  = 0
-	DWho   = 1 // the player, or the thing's number
+	DWho   = 1
 	DPose  = 2
-	DAim   = 3 // a player's aim, or the way a shot is going
+	DAim   = 3
 	DFrame = 4 // tics in the pose, for picking a frame of animation
 	DX     = 5 // the middle of its bottom, in pixels, in the level
 	DY     = 6
 )
 
-// The numbers of the head-up display.
+// The numbers of the head-up display. Each player has four from HPlayer: lives, score, hearts and
+// weapon.
 const (
 	HTic = iota
 	HPhase
 	HCamX // the left of the screen, in pixels
 	HSeats
-	HEvents
-	HLives0
-	HScore0
-	HLives1
-	HScore1
+	HStage
+	HWait
+	HBoss    // the boss's health, once it has woken
+	HBossMax //
 	HDraws
-	HCount
+	HPlayer
+	HPerPlayer = 4
+	HCount     = HPlayer + MaxPlayers*HPerPlayer
 )
 
 // Frame is what the page reads once a frame.
@@ -58,7 +68,8 @@ type Frame struct {
 	Rows [MaxDraws * DrawCols]int32
 }
 
-// Fill works out what to draw.
+// Fill works out what to draw: things, then players, then shots, so that is the order they are
+// painted in.
 func (f *Frame) Fill(g *Game) {
 	n := 0
 	row := func(kind, who, pose, aim, frame, x, y int32) {
@@ -66,22 +77,35 @@ func (f *Frame) Fill(g *Game) {
 		r[DKind], r[DWho], r[DPose], r[DAim], r[DFrame], r[DX], r[DY] = kind, who, pose, aim, frame, x/Scale, y/Scale
 		n++
 	}
+	left, right := g.CamX-80*Scale, g.CamX+(ScreenW+80)*Scale
 	for t := range g.Things {
 		th := &g.Things[t]
-		if th.Kind == Target {
-			flags := int32(0)
-			if th.Flash > 0 {
-				flags = Blink
-			}
-			row(DrawTarget, int32(t), flags, 0, 0, th.X, th.Y)
+		if th.Kind == Nothing || th.X < left || th.X > right {
+			continue
 		}
+		flags := int32(0)
+		if th.Facing < 0 {
+			flags |= FlipX
+		}
+		if th.Flash > 0 {
+			flags |= Blink
+		}
+		if th.State == 1 {
+			flags |= Firing
+		}
+		if th.Mod&Armoured != 0 {
+			flags |= Tough
+		}
+		if th.VX != 0 {
+			flags |= Moving
+		}
+		row(DrawThing, th.Kind, flags<<8, th.Aux, th.Anim, th.X, th.Y)
 	}
 	for i := int32(0); i < g.Seats; i++ {
 		p := &g.P[i]
 		if p.In == 0 || (p.Pose == Dead && p.Lives == 0 && p.DeadFor == 0) {
 			continue
 		}
-		// The facing and the blink ride in the pose's high bits: pose | flags<<8.
 		flags := int32(0)
 		if p.Facing < 0 {
 			flags |= FlipX
@@ -95,24 +119,52 @@ func (f *Frame) Fill(g *Game) {
 		row(DrawPlayer, i, p.Pose|flags<<8, p.Aim, p.Anim, p.X, p.Y)
 	}
 	for s := range g.Shots {
-		sh := &g.Shots[s]
-		if sh.Live == 1 {
-			row(DrawShot, sh.Owner, 0, aimOf(sh.VX, sh.VY), 0, sh.X, sh.Y)
+		if sh := &g.Shots[s]; sh.Live == 1 {
+			row(DrawShot, sh.Owner, sh.Kind, aimOf(sh.VX, sh.VY), g.Tic, sh.X, sh.Y)
+		}
+	}
+	for s := range g.EShots {
+		if e := &g.EShots[s]; e.Live == 1 {
+			back := int32(0)
+			if e.VX < 0 {
+				back = 1
+			}
+			row(DrawFoeShot, 0, e.Kind, back, g.Tic+int32(s)*5, e.X, e.Y)
 		}
 	}
 	f.Hud = [HCount]int32{
-		HTic: g.Tic, HPhase: g.Phase, HCamX: g.CamX / Scale, HSeats: g.Seats, HEvents: g.Events,
-		HLives0: g.P[0].Lives, HScore0: g.P[0].Score, HLives1: g.P[1].Lives, HScore1: g.P[1].Score,
-		HDraws: int32(n),
+		HTic: g.Tic, HPhase: g.Phase, HCamX: g.CamX / Scale, HSeats: g.Seats, HStage: g.Stage, HWait: g.Wait,
+		HBossMax: g.BossMax, HDraws: int32(n),
+	}
+	if g.Boss > 0 && g.Things[g.Boss-1].Kind == Boss {
+		f.Hud[HBoss] = g.Things[g.Boss-1].HP
+	}
+	for i := 0; i < MaxPlayers; i++ {
+		p := &g.P[i]
+		copy(f.Hud[HPlayer+i*HPerPlayer:], []int32{p.Lives, p.Score, p.HP, p.Weapon})
 	}
 }
 
-// aimOf is the aim a shot going this way was fired at.
+// aimOf is the nearest of the eight aims to the way a shot is going.
 func aimOf(vx, vy int32) int32 {
-	for aim, d := range shotDir {
-		if d[0] == vx && d[1] == vy {
-			return int32(aim)
+	ax, ay := abs(vx), abs(vy)
+	switch {
+	case ay*2 < ax:
+		if vx < 0 {
+			return AimW
 		}
+		return AimE
+	case ax*2 < ay:
+		if vy < 0 {
+			return AimN
+		}
+		return AimS
+	case vx >= 0 && vy < 0:
+		return AimNE
+	case vx < 0 && vy < 0:
+		return AimNW
+	case vx < 0:
+		return AimSW
 	}
-	return AimE
+	return AimSE
 }

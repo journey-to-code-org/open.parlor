@@ -6,21 +6,20 @@
 // To keep that true, the code here keeps some rules (see claude/run-and-gun-go.md):
 //
 //   - Whole numbers only. Positions and speeds are in 256ths of a pixel (Scale).
-//   - Its own random numbers (Rand), from the seed. No math/rand, no clock, no goroutines.
+//   - Its own random numbers (Rnd), from the seed. No math/rand, no clock, no goroutines.
 //   - No maps, whose order Go shuffles.
 //   - The whole game is one value of fixed-size arrays and int32s (Game), with no pointers or
 //     slices in it: saving it is copying its bytes, and its hash is a hash of those bytes.
 //   - Nothing is allocated in a step.
 //
-// Step 1 of the plan: one level, built by hand in code, with a pit, a block and two walkways; the
-// players run, jump, drop through walkways, lie down and shoot in eight directions; targets stand
-// in for enemies, placed from the seed.
+// A run is stage after stage, each made from the seed and the stage's number (level.go), each hotter
+// than the last (heat.go), each ending in a boss (boss.go). There is no last stage.
 package sim
 
 import "unsafe"
 
 // Version changes whenever a step would play out differently, so a replay knows it is stale.
-const Version = 1
+const Version = 2
 
 const (
 	// Scale is how many units make a pixel.
@@ -30,13 +29,14 @@ const (
 	// The play field, in pixels.
 	ScreenW = 480
 	ScreenH = 270
-	// The level, in tiles.
-	LevelW = 240
+	// A stage, in tiles. The last screen of it is the boss's arena.
+	LevelW = 320
 	LevelH = 17
 
 	MaxPlayers = 2
 	MaxShots   = 64
-	MaxThings  = 64
+	MaxEShots  = 96
+	MaxThings  = 160
 	MaxEvents  = 64
 )
 
@@ -68,7 +68,7 @@ const (
 	Playing = 0
 	// Over: nobody has a life left.
 	Over = 1
-	// Cleared: somebody reached the end of the level.
+	// Cleared: the stage's boss is down; the next stage starts when Wait runs out.
 	Cleared = 2
 )
 
@@ -93,6 +93,21 @@ const (
 	Dead  = 4
 )
 
+// Weapons. The letters on the capsules are sizes: Small, Medium, Large and Freaking huge.
+const (
+	Pistol = 0
+	// Small: little rounds, very fast.
+	GunS = 1
+	// Medium: three at a time, in a fan.
+	GunM = 2
+	// Large: a heavy round that goes through what it hits.
+	GunL = 3
+	// Freaking huge: one great slow shell that blows up.
+	GunF = 4
+	// Heart is not a weapon: a capsule can hold health instead.
+	Heart = 5
+)
+
 // Movement, in units a tic.
 const (
 	gravity  = 90   // 0.35 px
@@ -100,38 +115,66 @@ const (
 	runSpeed = 448  // 1.75 px
 	jumpV    = 1536 // 6 px: about 48 px high, 56 px across
 	jumpCut  = 512  // let go of jump and the climb slows to 2 px
-	shotV    = 1536 // 6 px
-	shotDiag = 1086 // 6 px at 45 degrees
 	halfW    = 6 * Scale
 	standH   = 32 * Scale
 	proneH   = 16 * Scale
 
-	fireGap   = 8   // tics between shots
-	shotsEach = 4   // shots a player may have in the air
-	respawn   = 90  // tics dead before coming back
-	shielded  = 120 // tics a player can't be hurt after coming back
-	dropTics  = 12  // tics a player falls through walkways after dropping
-	lives     = 3
+	respawn  = 90  // tics dead before coming back
+	shielded = 120 // tics a player can't be hurt after coming back
+	hurtFor  = 60  // and after being hit
+	dropTics = 12  // tics a player falls through walkways after dropping
+	lives    = 3
+	hearts   = 3
+	between  = 180 // tics between a boss going down and the next stage
 )
 
-// Kinds of event, for sound and for the page.
+// Kinds of event, for sound and for the page. X and Y are where, in pixels, when it has a where.
 const (
-	EvShot      = 1 // a: player
-	EvJump      = 2 // a: player
-	EvLand      = 3 // a: player
-	EvSpark     = 4 // a, b: where, in pixels
-	EvHit       = 5 // a: thing
-	EvDestroyed = 6 // a: thing, b: player
-	EvDied      = 7 // a: player
-	EvBack      = 8 // a: player
-	EvOver      = 9
-	EvCleared   = 10 // a: player
+	EvShot      = 1  // a: player, b: weapon
+	EvJump      = 2  // a: player
+	EvLand      = 3  // a: player
+	EvSpark     = 4  // a shot ended on a wall
+	EvHit       = 5  // a: the kind of thing hit
+	EvDestroyed = 6  // a: the kind of thing, b: player
+	EvDied      = 7  // a: player
+	EvBack      = 8  // a: player
+	EvOver      = 9  //
+	EvCleared   = 10 // a: the stage cleared
+	EvHurt      = 11 // a: player
+	EvPickup    = 12 // a: player, b: what (a weapon, or Heart)
+	EvFoeShot   = 13 // a: the kind of thing that fired
+	EvBoom      = 14 // a shell went off
+	EvStage     = 15 // a: the stage starting
+	EvBoss      = 16 // the boss has woken
 )
 
 // Kinds of thing.
 const (
 	Nothing = 0
-	Target  = 1
+	// Grunt stands or walks, and shoots.
+	Grunt = 1
+	// Hound runs at you along the ground.
+	Hound = 2
+	// Drone flies over and shoots down.
+	Drone = 3
+	// Turret sits and aims.
+	Turret = 4
+	// Capsule holds a pickup: shoot it open.
+	Capsule = 5
+	// Pickup is a weapon or a heart to walk into. Aux says which.
+	Pickup = 6
+	// Boss is the walker at the end of a stage.
+	Boss = 7
+)
+
+// Changes made to an enemy, as bits of Mod.
+const (
+	// Armoured: twice the health.
+	Armoured = 1
+	// Burst: three shots at a time.
+	Burst = 2
+	// Lead: aims where you will be.
+	Lead = 4
 )
 
 // Player is one of the commandos. Its position is its feet: the middle of the bottom of its box.
@@ -149,32 +192,58 @@ type Player struct {
 	Shield   int32 // tics left that it can't be hurt
 	Drop     int32 // tics left falling through walkways
 	Lives    int32
+	HP       int32
+	Weapon   int32
 	Score    int32
 	Prev     int32 // last tic's input
 }
 
-// Shot is a bullet in the air.
+// Shot is one of the players' shots in the air.
 type Shot struct {
 	Live   int32
 	Owner  int32 // the player
+	Kind   int32 // the weapon it came from
 	X, Y   int32
 	VX, VY int32
+	Dmg    int32
+	Pierce int32 // how many more things it may go through
+	Last   int32 // the thing it last hit, plus one, so it hits each once
 }
 
-// Thing is anything else in the level: for now, a target. Its position is the middle of its
-// bottom.
+// EShot is an enemy's shot.
+type EShot struct {
+	Live   int32
+	Kind   int32 // 0 a bullet, 1 a rocket (it falls), 2 flame (it dies out)
+	X, Y   int32
+	VX, VY int32
+	Life   int32
+}
+
+// Thing is anything else in the level. Its position is the middle of its bottom.
 type Thing struct {
-	Kind  int32
-	X, Y  int32
-	W, H  int32
-	HP    int32
-	Flash int32
+	Kind   int32
+	Active int32 // enemies sleep until the screen reaches them
+	X, Y   int32
+	VX, VY int32
+	W, H   int32
+	HP     int32
+	Flash  int32
+	Timer  int32 // tics until it next does something
+	State  int32 // 1 while it is winding up to fire
+	Facing int32
+	Mod    int32
+	Anim   int32
+	Aux    int32 // what a capsule or a pickup holds; a boss's two arms
+	N      int32 // shots left of a burst, or of a boss's attack
+	Count  int32 // how many attacks a boss has made
+	Home   int32 // where a drone keeps to, or a boss started
 }
 
 // Event is something that happened in the last step.
 type Event struct {
 	Kind int32
 	A, B int32
+	X, Y int32
 	Tic  int32
 }
 
@@ -186,41 +255,69 @@ type Game struct {
 	Tic     int32
 	Phase   int32
 	Seats   int32
+	Stage   int32 // from 1; it is also the heat
+	Wait    int32 // tics until the next stage, while Cleared
+	Peace   int32 // 1: stages are made with nothing in them (for tests of the levels alone)
 	CamX    int32 // the left of the screen, in units; it only moves forward
+	Boss    int32 // the boss's place in Things plus one, once it has woken
+	BossMax int32
 	Events  int32 // how many of Ev are this step's
 	P       [MaxPlayers]Player
 	Shots   [MaxShots]Shot
+	EShots  [MaxEShots]EShot
 	Things  [MaxThings]Thing
 	Ev      [MaxEvents]Event
 	Tiles   [LevelW * LevelH]uint8
 }
 
-// Reset starts a new game from a seed, for one or two players.
-func (g *Game) Reset(seed uint32, players int) {
+// Reset starts a new game from a seed, for one or two players, at the first stage.
+func (g *Game) Reset(seed uint32, players int) { g.ResetAt(seed, players, 1, false) }
+
+// ResetAt starts a game at a stage of its seed. In peace, stages have nothing in them but ground.
+func (g *Game) ResetAt(seed uint32, players int, stage int32, peace bool) {
 	*g = Game{}
 	g.Version = Version
 	g.Seed = seed
-	g.Rand = seed ^ 0x9e3779b9
-	if g.Rand == 0 {
-		g.Rand = 1
-	}
-	if players < 1 {
-		players = 1
-	}
-	if players > MaxPlayers {
-		players = MaxPlayers
-	}
+	players = max(1, min(players, MaxPlayers))
 	g.Seats = int32(players)
-	g.build()
+	if peace {
+		g.Peace = 1
+	}
 	for i := 0; i < players; i++ {
 		p := &g.P[i]
 		p.In = 1
 		p.Lives = lives
-		p.Facing = 1
-		p.X = int32(48+24*i) * Scale
-		p.Y = groundTop * Tile * Scale
-		p.Ground = 1
 	}
+	g.Stage = max(1, stage)
+	g.startStage()
+}
+
+// startStage builds the stage and stands everyone still in the game at its start.
+func (g *Game) startStage() {
+	// A stage's numbers come from the seed and its own number, so stage 7 of a seed is always the
+	// same stage 7 however the six before it went.
+	g.Rand = (g.Seed ^ 0x9e3779b9) + uint32(g.Stage)*0x85ebca6b
+	if g.Rand == 0 {
+		g.Rand = 1
+	}
+	for i := 0; i < 8; i++ {
+		g.Rnd()
+	}
+	g.CamX, g.Boss, g.BossMax = 0, 0, 0
+	g.Shots = [MaxShots]Shot{}
+	g.EShots = [MaxEShots]EShot{}
+	g.build()
+	for i := int32(0); i < g.Seats; i++ {
+		p := &g.P[i]
+		if p.Lives <= 0 {
+			continue
+		}
+		weapon := p.Weapon
+		*p = Player{In: 1, Lives: p.Lives, Score: p.Score, Weapon: weapon, HP: hearts, Facing: 1, Ground: 1}
+		p.X = (48 + 24*i) * Scale
+		p.Y = groundRow * Tile * Scale
+	}
+	g.event(EvStage, g.Stage, 0, 0, 0)
 }
 
 // Rnd is the next random number: xorshift32, from the seed.
@@ -235,6 +332,9 @@ func (g *Game) Rnd() uint32 {
 
 // Between is a random whole number from lo to hi.
 func (g *Game) Between(lo, hi int32) int32 {
+	if hi <= lo {
+		return lo
+	}
 	return lo + int32(g.Rnd()%uint32(hi-lo+1))
 }
 
@@ -250,9 +350,10 @@ func (g *Game) Hash() uint32 {
 	return h
 }
 
-func (g *Game) event(kind, a, b int32) {
+// event notes something for the page; x and y are in units.
+func (g *Game) event(kind, a, b, x, y int32) {
 	if g.Events < MaxEvents {
-		g.Ev[g.Events] = Event{Kind: kind, A: a, B: b, Tic: g.Tic}
+		g.Ev[g.Events] = Event{Kind: kind, A: a, B: b, X: x / Scale, Y: y / Scale, Tic: g.Tic}
 		g.Events++
 	}
 }
@@ -260,38 +361,65 @@ func (g *Game) event(kind, a, b int32) {
 // Step plays one tic with each player's input.
 func (g *Game) Step(in [MaxPlayers]uint8) {
 	g.Events = 0
-	if g.Phase != Playing {
+	if g.Phase == Over {
 		return
 	}
 	g.Tic++
+	if g.Phase == Cleared {
+		g.Wait--
+		if g.Wait <= 0 {
+			g.Stage++
+			g.Phase = Playing
+			g.startStage()
+			return
+		}
+	}
 	for i := int32(0); i < g.Seats; i++ {
 		g.player(i, int32(in[i]))
 	}
 	g.shots()
-	for i := range g.Things {
-		if g.Things[i].Flash > 0 {
-			g.Things[i].Flash--
-		}
-	}
+	g.things()
+	g.eshots()
 	g.camera()
 	g.finish()
 }
 
 func (g *Game) finish() {
+	if g.Phase != Playing {
+		return
+	}
 	anyone := false
 	for i := int32(0); i < g.Seats; i++ {
 		p := &g.P[i]
-		if p.Lives > 0 || p.DeadFor > 0 || p.Pose != Dead {
+		if p.In == 1 && (p.Pose != Dead || p.Lives > 0) {
 			anyone = true
 		}
-		if p.Pose != Dead && p.X >= (LevelW*Tile-24)*Scale {
-			g.Phase = Cleared
-			g.event(EvCleared, i, 0)
+		// With no boss to beat (a stage made in peace), walking off the end clears it.
+		if g.Peace == 1 && p.In == 1 && p.Pose != Dead && p.X >= (LevelW*Tile-24)*Scale {
+			g.clear()
 			return
 		}
 	}
 	if !anyone {
 		g.Phase = Over
-		g.event(EvOver, 0, 0)
+		g.event(EvOver, 0, 0, 0, 0)
 	}
+}
+
+// clear ends the stage: the shots in the air go, and everyone gets their health back.
+func (g *Game) clear() {
+	g.Phase = Cleared
+	g.Wait = between
+	g.EShots = [MaxEShots]EShot{}
+	for i := range g.Things {
+		if k := g.Things[i].Kind; k != Nothing && k != Pickup {
+			g.Things[i].Kind = Nothing
+		}
+	}
+	for i := int32(0); i < g.Seats; i++ {
+		if g.P[i].Pose != Dead {
+			g.P[i].HP = hearts
+		}
+	}
+	g.event(EvCleared, g.Stage, 0, 0, 0)
 }

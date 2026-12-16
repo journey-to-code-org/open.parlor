@@ -20,16 +20,16 @@ var (
 	shape = [...]int32{
 		sim.Version, sim.Scale, sim.Tile, sim.ScreenW, sim.ScreenH, sim.LevelW, sim.LevelH,
 		sim.MaxPlayers, sim.MaxEvents, sim.MaxDraws, sim.DrawCols, sim.HCount,
-		int32(unsafe.Sizeof(sim.Event{}) / 4),
+		int32(unsafe.Sizeof(sim.Event{}) / 4), sim.HPlayer, sim.HPerPlayer,
 	}
 )
 
 func address[T any](p *T) uint32 { return uint32(uintptr(unsafe.Pointer(p))) }
 
-// start begins a game.
+// start begins a game at a stage of its seed (1 is the first).
 //
 //go:wasmexport start
-func start(seed uint32, players int32) { game.Reset(seed, int(players)) }
+func start(seed uint32, players, stage int32) { game.ResetAt(seed, int(players), stage, false) }
 
 // step plays one tic with each player's input byte, and gives what the game is doing then.
 //
