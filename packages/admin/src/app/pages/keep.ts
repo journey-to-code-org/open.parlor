@@ -1,4 +1,4 @@
-// Cinderkeep's level editor. The game comes with three levels; the host makes more here. A level is
+// Cinderkeep's level editor. The game comes with twelve levels; the host makes more here. A level is
 // stone painted on a grid, a place for the hero to start, and things put in it: lanterns, pickups,
 // enemies, spikes, ledges, an ambush, a locked gate, a boss's hall, the way out. Saved levels are
 // kept by the parlor's server (packages/server/src/cinder.ts) and the published ones are played
@@ -54,7 +54,7 @@ function blank(id: string, name: string): LevelFile {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="bar">
-      <p class="quiet">Cinderkeep comes with three levels: The Keep, The Well and The Long Road. Levels made here and published are played after them, in the order they were made, and can be picked from the game's Levels list.</p>
+      <p class="quiet">Cinderkeep comes with twelve levels: The Keep, The Well, The Long Road, and nine that get harder. Levels made here and published are played after them, in the order they were made, and can be picked from the game's Levels list.</p>
       <action-button (click)="create()" data-new-level>New level</action-button>
     </div>
 
@@ -173,7 +173,7 @@ export class KeepPage {
     const f = this.file(), found: string[] = [];
     if (!f) return found;
     if (!slug(f.id) || slug(f.id) !== f.id) found.push("Its id has to be lower-case letters, digits and dashes.");
-    if (["keep", "well", "road", "draft"].includes(f.id)) found.push(`“${f.id}” is one of the game's own levels: give it another id.`);
+    if (["keep", "well", "road", "draft"].includes(f.id) || /^more-\d+$/.test(f.id)) found.push(`“${f.id}” is one of the game's own levels: give it another id.`);
     if (this.isNew() && this.levels().some((l) => l.id === f.id)) found.push("Another of your levels has that id.");
     if (!f.events.some((e) => e.type === "exit")) found.push("It needs a way out.");
     if (f.rows[f.start.row]?.[f.start.col] === "#") found.push("The hero's start is inside stone.");

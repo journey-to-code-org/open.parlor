@@ -90,6 +90,7 @@ describe("Cinderkeep's levels", () => {
     expect(await refused("cellar", { rows: ["###"] })).toMatch(/rows/);
     expect(await refused("cellar", { events: [{ type: "exit", col: 16, row: 8 }, { type: "dragon", col: 1, row: 1 }] })).toMatch(/kind/);
     expect(await refused("keep", {})).toMatch(/game's own/);
+    expect(await refused("more-4", {})).toMatch(/game's own/);
   });
 
   it("are tidied as they are kept: stone and air only, every row as wide as the widest", () => {

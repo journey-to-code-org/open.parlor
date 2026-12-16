@@ -30,7 +30,7 @@ const whole = (value: unknown, min: number, max: number): value is number => typ
 /** What is wrong with a level, in words for the host; or the level, with nothing in it but what a level has. */
 export function checkLevel(id: string, raw: unknown): { problem: string } | { level: LevelFile } {
   if (!ID.test(id)) return { problem: "A level's id is lower-case letters, digits and dashes, forty at most." };
-  if (TAKEN.includes(id)) return { problem: `"${id}" is one of the game's own levels. Give yours another id.` };
+  if (TAKEN.includes(id) || /^more-\d+$/.test(id)) return { problem: `"${id}" is one of the game's own levels. Give yours another id.` };
   if (!raw || typeof raw !== "object") return { problem: "That isn't a level." };
   if (JSON.stringify(raw).length > MAX_LEVEL_BYTES) return { problem: "That level is too big to keep." };
   const f = raw as Record<string, unknown>;
