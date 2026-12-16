@@ -8,6 +8,6 @@
     "./*": "./src/*"
   },
   "peerDependencies": {
-    "@zubra/runtime": "^6.0.7"
+    "@zubra/runtime": "^6.0.9"
   }
 }
