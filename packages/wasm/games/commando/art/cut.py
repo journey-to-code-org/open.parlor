@@ -13,10 +13,10 @@ and spacing. This makes them into what the page can draw:
   - Each frame gets an anchor: where its feet are, the middle of the bottom of the legs, so that
     frames of different widths stand in the same place.
   - Tiles are cut from set boxes and made exactly the tile's size.
-  - The backdrops are made the play field's size (480 by 270).
+  - The backdrops are made the size of the page's canvas (960 by 540).
 
-Out: out/atlas.png (every frame and tile), out/atlas.json (where each is, its anchor, and the
-animations as lists of frames), and out/<place>.png for each backdrop and the title.
+Out: out/atlas.webp (every frame and tile), out/atlas.json (where each is, its anchor, and the
+animations as lists of frames), and out/<place>.webp for each backdrop and the title.
 
 Run by hand when the pictures or this change (it needs numpy, Pillow and OpenCV):
 
@@ -35,6 +35,10 @@ out = here / "out"
 
 TILE = 16
 SCREEN = (480, 270)
+# Everything is cut at twice the game's own pixels, which is about the size it was drawn: the page
+# draws it at half size on a canvas of twice the play field. Heights, scales and tile sizes below
+# are in the game's pixels; atlas.json is in the atlas's, and says the scale.
+ART = 2
 
 # The sheets of characters. A sheet's sprites are found and put in rows; each row here is (name, how
 # many frames it must have, how tall its median frame comes out in the game's pixels). A row with no
@@ -45,7 +49,10 @@ SHEETS = [
     dict(file="bra.jpg", rows=[("bra.idle", 4, 44), ("bra.run", 6, 0), ("bra.air", 5, 0), ("bra.shoot", 6, 0)]),
     # Grunt: three standing, three walking, two firing, hit, three falling. Drone: four flying, two
     # firing, hit, two blowing up. Hound: four running, two leaping, hit, two wrecked.
-    dict(file="enemies-machines.jpg", rows=[("grunt", 12, 40), ("drone", 9, 22), (None, 9, 0), (None, 11, 0), ("hound", 9, 15)]),
+    # The shield mech (fourth row): three walking, two with the shield up, two firing, hit, three falling.
+    dict(file="enemies-machines.jpg", rows=[("grunt", 12, 40), ("drone", 9, 22), (None, 9, 0), ("mech", 11, 44), ("hound", 9, 15)]),
+    # The giant rat, running: the top row of the rats' sheet (the rows under it run into each other).
+    dict(file="enemies-rats.jpg", find=dict(region=(0, 60, 1152, 150), least_height=24), rows=[("rat", 5, 16)]),
     # The boss: standing, striding, firing, hurt; then (third row) four frames of blowing apart.
     dict(file="boss-mech.jpg", find=dict(least_area=9000, least_height=100, join=9), gap=100, rows=[("boss", 4, 76), (None, None, 0), ("boss.die", 4, 0)]),
     # The later places' own enemies (sent 16 December, second batch). Each row is frames of moving,
@@ -55,6 +62,10 @@ SHEETS = [
     dict(file="timber-enemies.jpg", gap=70, bits=True, rows=[("timber.logger", 10, 34), ("timber.miner", 9, 40), ("timber.axe", 9, 40), ("timber.dynamite", 9, 38), ("timber.boiler", 9, 76)]),
     dict(file="siege-enemies.jpg", gap=70, bits=True, rows=[("siege.archer", 9, 42), ("siege.spear", 9, 42), ("siege.firepot", 9, 38), ("siege.mace", 9, 42), ("siege.ram", 7, 30)]),
     dict(file="castle-enemies.jpg", gap=70, bits=True, rows=[("castle.crossbow", 9, 42), ("castle.halberd", 10, 42), ("castle.knight", 9, 44), ("castle.fire", 9, 40), ("castle.hammer", 9, 42)]),
+    # The time storm's: a robot, a knight, a Roman and a reaper from one sheet (source/time-enemies.jpg
+    # is that sheet without one of its rows), a trooper and a mech from another (city-enemies.jpg).
+    dict(file="time-enemies.jpg", gap=70, bits=True, rows=[("time.robot", 10, 42), ("time.knight", 9, 42), ("time.roman", 9, 44), ("time.reaper", 9, 44)]),
+    dict(file="city-enemies.jpg", gap=70, bits=True, rows=[("city.trooper", 9, 42), ("city.mech", 9, 72)]),
 ]
 
 # Single pictures: the piece of a sheet that a point is on, at a scale. Anchored at their middles,
@@ -93,33 +104,38 @@ PROPS = {
     "timber": [(85, 490), (215, 490), (340, 500), (400, 500), (462, 500), (415, 580), (240, 580), (527, 580), (925, 590), (340, 705)],
     "siege": [(625, 315), (685, 315), (622, 560), (735, 560), (745, 620), (70, 585), (340, 560), (62, 790), (62, 700), (930, 610)],
     "castle": [(620, 495), (668, 495), (735, 495), (715, 548), (765, 548), (848, 490), (72, 500), (905, 300), (905, 395), (745, 718)],
+    "lab": [(72, 385), (160, 385), (72, 490), (160, 490), (270, 390), (372, 395), (430, 395), (735, 400), (820, 395), (815, 500)],
+    "time": [(928, 385), (1015, 340), (1090, 340), (905, 305), (65, 688), (498, 652), (560, 700), (922, 685), (985, 490), (1066, 495)],
 }
+# The flooded warehouse's come from the sheet of forklifts and machinery.
+SHEET_OF = {"warehouse": "forklifts.jpg"}
+PROPS["warehouse"] = [(118, 145), (348, 145), (535, 145), (715, 560), (125, 780), (345, 765), (775, 780), (910, 785)]
 for place, points in PROPS.items():
     for n, point in enumerate(points):
-        PIECES[f"{place}.prop.{n}"] = (f"{place}-tiles.jpg", point, 0.27, True)
+        PIECES[f"{place}.prop.{n}"] = (SHEET_OF.get(place, f"{place}-tiles.jpg"), point, 0.3, True)
 
-# Tiles, from boxes on a tile sheet (x, y, w, h in the picture), made (w, h) in the game's pixels:
-# for each place the ground's inside, the cap along its surface, and a walkway's deck.
-TILES = {
-    "tile.fill": dict(file=RT, box=(311, 39, 72, 72), size=(TILE, TILE)),
-    "tile.cap": dict(file=RT, box=(403, 145, 72, 36), size=(TILE, 8)),
-    "tile.deck.0": dict(file=RT, box=(769, 249, 82, 28), size=(TILE, 6)),
-    "tile.deck.1": dict(file=RT, box=(851, 249, 82, 28), size=(TILE, 6)),
-    "garage.tile.fill": dict(file="garage-tiles.jpg", box=(21, 167, 111, 109), size=(TILE, TILE)),
-    "garage.tile.cap": dict(file="garage-tiles.jpg", box=(322, 166, 80, 34), size=(TILE, 7)),
-    "garage.tile.deck.0": dict(file="garage-tiles.jpg", box=(318, 236, 86, 40), size=(TILE, 7)),
-    "timber.tile.fill": dict(file="timber-tiles.jpg", box=(727, 70, 52, 39), size=(TILE, TILE)),
-    "timber.tile.cap": dict(file="timber-tiles.jpg", box=(727, 24, 52, 40), size=(TILE, 9)),
-    "timber.tile.deck.0": dict(file="timber-tiles.jpg", box=(152, 24, 116, 36), size=(TILE, 6)),
-    "siege.tile.fill": dict(file="siege-tiles.jpg", box=(947, 201, 49, 49), size=(TILE, TILE)),
-    "siege.tile.cap": dict(file="siege-tiles.jpg", box=(1073, 201, 49, 25), size=(TILE, 8)),
-    "siege.tile.deck.0": dict(file="siege-tiles.jpg", box=(683, 65, 72, 20), size=(TILE, 6)),
-    "castle.tile.fill": dict(file="castle-tiles.jpg", box=(30, 172, 73, 44), size=(TILE, TILE)),
-    "castle.tile.cap": dict(file="castle-tiles.jpg", box=(405, 140, 72, 36), size=(TILE, 8)),
-    "castle.tile.deck.0": dict(file="castle-tiles.jpg", box=(691, 162, 104, 18), size=(TILE, 6)),
+# The ground, from boxes on a tile sheet (x, y, w, h in the picture), made (w, h) in the game's
+# pixels. Each is two tiles wide, so it is drawn near the size it was painted: for each place a
+# block for the ground's inside (two tiles square), a cap along its surface, and a walkway's deck.
+def ground(file, fill, cap, cap_h, *decks, deck_h=6):
+    made = {"fill": dict(file=file, box=fill, size=(2 * TILE, 2 * TILE)), "cap": dict(file=file, box=cap, size=(2 * TILE, cap_h))}
+    for n, deck in enumerate(decks):
+        made[f"deck.{n}"] = dict(file=file, box=deck, size=(2 * TILE, deck_h))
+    return made
+
+
+GROUNDS = {
+    "tile": ground(RT, (311, 39, 72, 72), (403, 145, 72, 22), 10, (769, 249, 82, 28), (851, 249, 82, 28), deck_h=11),
+    "garage.tile": ground("garage-tiles.jpg", (21, 167, 111, 109), (330, 170, 64, 34), 10, (330, 238, 64, 22), deck_h=8),
+    "timber.tile": ground("timber-tiles.jpg", (727, 66, 52, 43), (727, 23, 52, 40), 14, (152, 24, 116, 38), deck_h=10),
+    "siege.tile": ground("siege-tiles.jpg", (947, 201, 49, 49), (1073, 201, 49, 24), 12, (683, 65, 72, 22), deck_h=9),
+    "castle.tile": ground("castle-tiles.jpg", (405, 143, 72, 72), (405, 137, 72, 22), 9, (691, 160, 104, 22), deck_h=7),
+    "lab.tile": ground("lab-tiles.jpg", (37, 38, 115, 115), (314, 208, 110, 34), 10, (461, 226, 104, 22), deck_h=7),
+    "time.tile": ground("time-tiles.jpg", (723, 346, 110, 62), (160, 37, 113, 26), 8, (727, 124, 112, 16), deck_h=6),
 }
+TILES = {f"{place}.{part}": spec for place, parts in GROUNDS.items() for part, spec in parts.items()}
 
-BACKDROPS = {name: f"{name}.jpg" for name in ["refinery", "lab", "warehouse", "garage", "valley", "dam", "timber", "castle", "siege", "title"]}
+BACKDROPS = {name: f"{name}.jpg" for name in ["refinery", "lab", "warehouse", "garage", "valley", "dam", "timber", "castle", "siege", "time", "title"]}
 
 
 def load(name):
@@ -268,10 +284,10 @@ def main():
         scale = None
         for (name, _, height), row in zip(spec["rows"], rows):
             if height:
-                scale = height / float(np.median([p["h"] for p in row]))
+                scale = ART * height / float(np.median([p["h"] for p in row]))
             if not name:
                 continue
-            frames = quantise([shrink(rgb[p["y"] : p["y"] + p["h"], p["x"] : p["x"] + p["w"]], p["mask"], scale) for p in row], 28)
+            frames = quantise([shrink(rgb[p["y"] : p["y"] + p["h"], p["x"] : p["x"] + p["w"]], p["mask"], scale) for p in row], 56)
             names = []
             for i, (small, a) in enumerate(frames):
                 images[f"{name}.{i}"] = rgba(small, a)
@@ -293,31 +309,34 @@ def main():
             p = min(found[file], key=lambda p: abs(p["x"] + p["w"] / 2 - px) + abs(p["y"] + p["h"] / 2 - py))
             if abs(p["x"] + p["w"] / 2 - px) + abs(p["y"] + p["h"] / 2 - py) > 60:
                 raise SystemExit(f"{name}: nothing near {(px, py)} of {file}")
-        small, a = shrink(rgb[p["y"] : p["y"] + p["h"], p["x"] : p["x"] + p["w"]], p["mask"], scale)
-        (small, a), = quantise([(small, a)], 16)
+        small, a = shrink(rgb[p["y"] : p["y"] + p["h"], p["x"] : p["x"] + p["w"]], p["mask"], scale * ART)
+        (small, a), = quantise([(small, a)], 32)
         images[name] = rgba(small, a)
         anchors[name] = (a.shape[1] // 2, a.shape[0]) if feet else (a.shape[1] // 2, a.shape[0] // 2)
 
     for name, spec in TILES.items():
         x, y, w, h = spec["box"]
         crop = load(spec["file"])[y : y + h, x : x + w]
-        small = cv2.resize(crop, spec["size"], interpolation=cv2.INTER_AREA)
-        (small, a), = quantise([(small, np.ones(small.shape[:2], bool))], 12)
+        size = (spec["size"][0] * ART, spec["size"][1] * ART)
+        small = cv2.resize(crop, size, interpolation=cv2.INTER_AREA if size[0] <= w else cv2.INTER_CUBIC)
+        (small, a), = quantise([(small, np.ones(small.shape[:2], bool))], 32)
         images[name] = rgba(small, a)
         anchors[name] = (0, 0)
 
-    sheet_, places = pack(images, 1024)
-    Image.fromarray(sheet_).save(out / "atlas.png")
+    sheet_, places = pack(images, 2048)
+    Image.fromarray(sheet_).save(out / "atlas.webp", lossless=True, method=4)
     frames = {
         name: dict(x=int(places[name][0]), y=int(places[name][1]), w=int(images[name].shape[1]), h=int(images[name].shape[0]), ax=int(anchors[name][0]), ay=int(anchors[name][1]))
         for name in sorted(images)
     }
-    (out / "atlas.json").write_text(json.dumps(dict(frames=frames, anims=anims), indent=1) + "\n")
+    (out / "atlas.json").write_text(json.dumps(dict(scale=ART, frames=frames, anims=anims), indent=1) + "\n")
     print(f"atlas: {len(frames)} pictures, {sheet_.shape[1]} by {sheet_.shape[0]}")
 
     for place, file in BACKDROPS.items():
-        small = cv2.resize(load(file), SCREEN, interpolation=cv2.INTER_AREA)
-        Image.fromarray(small).save(out / f"{place}.png")
+        size = (SCREEN[0] * ART, SCREEN[1] * ART)
+        picture = load(file)
+        small = cv2.resize(picture, size, interpolation=cv2.INTER_AREA if picture.shape[1] >= size[0] else cv2.INTER_CUBIC)
+        Image.fromarray(small).save(out / f"{place}.webp", quality=88, method=4)
 
 
 if __name__ == "__main__":

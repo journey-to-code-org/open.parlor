@@ -26,7 +26,7 @@ export const WEAPON = { PISTOL: 0, S: 1, M: 2, L: 3, F: 4, HEART: 5 } as const;
 export const THING = { GRUNT: 1, HOUND: 2, DRONE: 3, TURRET: 4, CAPSULE: 5, PICKUP: 6, BOSS: 7, BRUTE: 8, THROWER: 9, TORCHER: 10 } as const;
 
 /** The places a run goes through, a stage each, in order (sim/places.go). */
-export const PLACE = { REFINERY: 0, LAB: 1, WAREHOUSE: 2, GARAGE: 3, VALLEY: 4, DAM: 5, TIMBER: 6, CASTLE: 7, SIEGE: 8, COUNT: 9 } as const;
+export const PLACE = { REFINERY: 0, LAB: 1, WAREHOUSE: 2, GARAGE: 3, VALLEY: 4, DAM: 5, TIMBER: 6, CASTLE: 7, SIEGE: 8, TIME: 9, COUNT: 10 } as const;
 
 /** Kinds of row in the draw list. */
 export const DRAW = { PLAYER: 1, SHOT: 2, FOE_SHOT: 3, THING: 4 } as const;
@@ -82,7 +82,7 @@ export interface Shape {
 const SHAPE: (keyof Shape)[] = ["version", "scale", "tile", "screenW", "screenH", "levelW", "levelH", "players", "events", "draws", "drawColumns", "hudColumns", "eventColumns", "hudPlayer", "hudPerPlayer", "places"];
 
 /** The version of the game this page was written for (sim.Version). */
-export const VERSION = 3;
+export const VERSION = 4;
 
 export interface GameEvent {
   kind: number;

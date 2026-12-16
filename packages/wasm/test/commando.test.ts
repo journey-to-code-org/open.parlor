@@ -143,31 +143,35 @@ describe("what the page reads", () => {
 
 describe("the art", () => {
   const atlas = JSON.parse(readFileSync(join(dir, "art/out/atlas.json"), "utf8")) as Atlas;
-  const png = readFileSync(join(dir, "art/out/atlas.png"));
-  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
 
   test("every picture the page asks for is in the atlas (art/cut.py)", () => {
     const missing = namesUsed(atlas).filter((name) => !atlas.frames[name]);
     expect(missing).toEqual([]);
   });
 
-  test("every picture is inside the atlas, with its anchor on it", () => {
+  test("every picture has a size, and its anchor is on it", () => {
+    expect(atlas.scale).toBe(2);
     for (const [name, f] of Object.entries(atlas.frames)) {
-      expect(f.x + f.w, name).toBeLessThanOrEqual(width);
-      expect(f.y + f.h, name).toBeLessThanOrEqual(height);
+      expect(f.w, name).toBeGreaterThan(0);
+      expect(f.h, name).toBeGreaterThan(0);
       expect(f.ax, name).toBeLessThanOrEqual(f.w);
       expect(f.ay, name).toBeLessThanOrEqual(f.h);
     }
   });
 
-  test("the players are drawn about their height in the game", () => {
+  test("the players are drawn about their height in the game, and the ground in pieces two tiles wide", () => {
     for (const name of [...(atlas.anims["zu.idle"] ?? []), ...(atlas.anims["bra.idle"] ?? [])]) {
       const f = atlas.frames[name]!;
-      expect(f.h, name).toBeGreaterThanOrEqual(36);
-      expect(f.h, name).toBeLessThanOrEqual(48);
+      expect(f.h / atlas.scale, name).toBeGreaterThanOrEqual(36);
+      expect(f.h / atlas.scale, name).toBeLessThanOrEqual(48);
     }
     // And the boss about the size of its box (52 by 68).
-    expect(atlas.frames["boss.0"]!.h).toBeGreaterThanOrEqual(64);
-    expect(atlas.frames["boss.0"]!.h).toBeLessThanOrEqual(84);
+    expect(atlas.frames["boss.0"]!.h / atlas.scale).toBeGreaterThanOrEqual(64);
+    expect(atlas.frames["boss.0"]!.h / atlas.scale).toBeLessThanOrEqual(84);
+    for (const [name, f] of Object.entries(atlas.frames)) {
+      if (!name.includes("tile.")) continue;
+      expect(f.w / atlas.scale, name).toBe(32);
+      if (name.endsWith(".fill")) expect(f.h / atlas.scale, name).toBe(32);
+    }
   });
 });

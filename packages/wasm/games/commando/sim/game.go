@@ -13,14 +13,14 @@
 //   - Nothing is allocated in a step.
 //
 // A run is stage after stage, each made from the seed and the stage's number (level.go), each hotter
-// than the last (heat.go), each ending in a boss (boss.go). The stages go through nine places in
+// than the last (heat.go), each ending in a boss (boss.go). The stages go through ten places in
 // turn (places.go), each with enemies of its own. There is no last stage.
 package sim
 
 import "unsafe"
 
 // Version changes whenever a step would play out differently, so a replay knows it is stale.
-const Version = 3
+const Version = 4
 
 const (
 	// Scale is how many units make a pixel.

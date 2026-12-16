@@ -15,6 +15,8 @@ export interface AtlasFrame {
 }
 
 export interface Atlas {
+  /** How many of the atlas's pixels make one of the game's. */
+  scale: number;
   frames: Record<string, AtlasFrame>;
   anims: Record<string, string[]>;
 }
@@ -93,7 +95,20 @@ const skin = (sheet: string, walk: number[], fire: number[], die: number[], char
 const onFoot = (sheet: string) => skin(sheet, [0, 1, 2], [3, 4], [5, 6, 7, 8]);
 
 /** The later places' own enemies, by place and kind. Where a kind has several, an enemy keeps one. */
+/** The giant rat has only frames of running: it goes up in a puff. */
+const RAT = [skin("rat", [0, 1, 2, 3, 4], [0], [], true)];
+/** The shield mech: walks with its shield, swings its gun arm. */
+const MECH = [skin("mech", [0, 1, 2], [5, 6], [7, 8, 9, 10])];
+
 const SKINS: Partial<Record<number, Partial<Record<number, Skin[]>>>> = {
+  [PLACE.LAB]: { [THING.HOUND]: RAT },
+  [PLACE.WAREHOUSE]: { [THING.HOUND]: RAT },
+  [PLACE.VALLEY]: { [THING.HOUND]: RAT, [THING.BRUTE]: MECH },
+  [PLACE.DAM]: { [THING.BRUTE]: MECH },
+  [PLACE.TIME]: {
+    [THING.GRUNT]: [skin("time.robot", [0, 1, 2, 3], [4, 5], [6, 7, 8, 9]), onFoot("city.trooper")],
+    [THING.BRUTE]: [onFoot("time.knight"), onFoot("time.roman"), onFoot("time.reaper")],
+  },
   [PLACE.GARAGE]: {
     [THING.GRUNT]: [skin("garage.robot", [0, 1, 2, 3], [4, 5], [6, 7])],
     [THING.HOUND]: [skin("garage.tire", [0, 1, 2, 3], [4, 5], [6, 7, 8, 9], true)],
@@ -122,6 +137,7 @@ const SKINS: Partial<Record<number, Partial<Record<number, Skin[]>>>> = {
 const BOSSES: Partial<Record<number, Skin>> = {
   [PLACE.GARAGE]: skin("garage.loader", [0, 1, 2], [3, 4], [5, 5, 6, 7, 8]),
   [PLACE.TIMBER]: skin("timber.boiler", [0, 1, 2, 3], [4, 4], [5, 5, 6, 7, 8]),
+  [PLACE.TIME]: skin("city.mech", [0, 1, 2], [3, 4], [5, 5, 6, 7, 8]),
 };
 
 const skinOf = (place: number, kind: number, look: number): Skin | undefined => {
@@ -178,7 +194,7 @@ export function thingFrame(place: number, kind: number, flags: number, aux: numb
 /** What is left of a thing when it is destroyed: frames to play where it was, and how fast. */
 export function wreck(place: number, kind: number, look = 0): { frames: string[]; rate: number; feet: boolean; left?: boolean } {
   const own = skinOf(place, kind, look);
-  if (own) return { frames: own.die.map((frame) => `${own.sheet}.${frame}`), rate: kind === THING.BOSS ? 22 : 8, feet: true };
+  if (own?.die.length) return { frames: own.die.map((frame) => `${own.sheet}.${frame}`), rate: kind === THING.BOSS ? 22 : 8, feet: true };
   switch (kind) {
     case THING.GRUNT:
     case THING.BRUTE:
@@ -200,17 +216,32 @@ export function wreck(place: number, kind: number, look = 0): { frames: string[]
 export const BOOM = ["boom.0", "boom.1", "boom.2", "boom.3"];
 export const BIG_BOOM = ["bigboom.0", "bigboom.1", "bigboom.2", "bigboom.3"];
 
-/** How each place is drawn: its tiles (a fill, a cap, and so many decks), and the things that stand about it. */
+/** How each place is drawn: its ground (a block, a cap, and so many decks), and the things that stand about it. */
 export interface Look {
   tiles: string;
   decks: number;
   props: string;
   propCount: number;
+  /** Which of its props are alight, and flicker. */
+  fires: number[];
+  /** A colour washed over the ground, where a place wears another's. */
+  wash: string;
 }
-const REFINERY: Look = { tiles: "tile", decks: 2, props: "prop", propCount: 8 };
-const own = (place: string): Look => ({ tiles: `${place}.tile`, decks: 1, props: `${place}.prop`, propCount: 10 });
-/** By place. The lab, the flooded warehouse, the valley and the dam wear the refinery's for now. */
-export const LOOKS: Look[] = [REFINERY, REFINERY, REFINERY, own("garage"), REFINERY, REFINERY, own("timber"), own("castle"), own("siege")];
+const look = (tiles: string, decks: number, props: string, propCount: number, fires: number[] = [], wash = ""): Look => ({ tiles, decks, props, propCount, fires, wash });
+const own = (place: string, fires: number[] = []) => look(`${place}.tile`, 1, `${place}.prop`, 10, fires);
+/** By place. The flooded warehouse, the valley and the dam wear the refinery's ground for now. */
+export const LOOKS: Look[] = [
+  look("tile", 2, "prop", 8),
+  own("lab"),
+  look("tile", 2, "warehouse.prop", 8, [], "rgba(20, 50, 70, .3)"),
+  own("garage"),
+  look("tile", 2, "prop", 8, [], "rgba(70, 80, 50, .22)"),
+  look("tile", 2, "prop", 8, [], "rgba(40, 40, 50, .25)"),
+  own("timber", [9]),
+  own("castle", [7]),
+  own("siege", [0, 1, 7]),
+  own("time"),
+];
 
 /** Every name these functions can give, for a test that the atlas has them all. */
 export function namesUsed(atlas: Atlas): string[] {
@@ -226,10 +257,10 @@ export function namesUsed(atlas: Atlas): string[] {
         for (const name of wreck(place, kind, aux).frames) names.add(name);
       }
     }
-    const look = LOOKS[place]!;
-    names.add(`${look.tiles}.fill`).add(`${look.tiles}.cap`);
-    for (let i = 0; i < look.decks; i++) names.add(`${look.tiles}.deck.${i}`);
-    for (let i = 0; i < look.propCount; i++) names.add(`${look.props}.${i}`);
+    const drawn = LOOKS[place]!;
+    names.add(`${drawn.tiles}.fill`).add(`${drawn.tiles}.cap`);
+    for (let i = 0; i < drawn.decks; i++) names.add(`${drawn.tiles}.deck.${i}`);
+    for (let i = 0; i < drawn.propCount; i++) names.add(`${drawn.props}.${i}`);
   }
   for (let i = 0; i < 5; i++) names.add(`shot.${i}`);
   for (let i = 0; i < 3; i++) names.add(`foeshot.${i}`);

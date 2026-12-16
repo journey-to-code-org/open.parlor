@@ -12,7 +12,6 @@ body {
   padding: 8px;
 }
 #commando canvas {
-  image-rendering: pixelated;
   display: block;
 }
 #commando .keys {
