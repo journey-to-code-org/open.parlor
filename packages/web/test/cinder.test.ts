@@ -2,7 +2,7 @@
 // be made, and each kind of event does what it says.
 import { describe, expect, it } from "vitest";
 import { buildLevel, T, type LevelEvent } from "../src/cinder/level";
-import { JUMPS_TO_FULL, NO_INPUT, newProgress, Sim, type Input } from "../src/cinder/sim";
+import { NO_INPUT, newProgress, Sim, type Input } from "../src/cinder/sim";
 
 const level = buildLevel();
 const hold = (sim: Sim, input: Partial<Input>, seconds: number) => { for (let i = 0; i < seconds * 60; i++) sim.step({ ...NO_INPUT, ...input }); };
@@ -70,31 +70,9 @@ describe("moving", () => {
     expect(39 * T - high).toBeGreaterThan(66);
     expect(39 * T - low).toBeLessThan(40);
   });
-  it("jumps higher the more he has jumped, up to a quarter more", () => {
-    const height = (jumps: number) => {
-      const sim = at(-1, { jumps });
-      let top = 1e9;
-      for (let i = 0; i < 70; i++) { sim.step({ ...NO_INPUT, jump: true }); top = Math.min(top, sim.player.y); }
-      return 39 * T - top;
-    };
-    const fresh = height(0), half = height(JUMPS_TO_FULL / 2), full = height(JUMPS_TO_FULL), beyond = height(JUMPS_TO_FULL * 5);
-    expect(half).toBeGreaterThan(fresh + 5);
-    expect(full).toBeGreaterThan(half + 5);
-    expect(full / fresh).toBeGreaterThan(1.2);
-    expect(full / fresh).toBeLessThan(1.3);
-    expect(beyond).toBe(full);
-  });
-  it("counts each jump, and says so when his legs reach a new stage", () => {
-    const sim = at(-1, { jumps: JUMPS_TO_FULL / 4 - 1 });
-    const said: string[] = [];
-    sim.step({ ...NO_INPUT, jump: true });
-    said.push(...sim.fx.map((f) => f.type));
-    expect(sim.progress.jumps).toBe(JUMPS_TO_FULL / 4);
-    expect(said).toContain("stronger");
-  });
-  it("cannot clear the tall wall without the Feather, however strong his legs, and can with it", () => {
+  it("cannot clear the tall wall without the Feather, and can with it", () => {
     const over = (feather: boolean) => {
-      const sim = at(0, { feather, jumps: JUMPS_TO_FULL * 2 }, { col: 108, row: 39 });
+      const sim = at(0, { feather }, { col: 108, row: 39 });
       hold(sim, { x: 1, jump: true }, 0.35);
       hold(sim, { x: 1 }, 0.1);
       hold(sim, { x: 1, jump: true }, 1.5);

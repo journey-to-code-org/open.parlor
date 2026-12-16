@@ -23,7 +23,7 @@ function loadSave(): Progress | null {
     return {
       done: kept.done.filter((n): n is number => Number.isInteger(n)), checkpoint: number(kept.checkpoint, -1), maxHp: Math.max(5, Math.min(9, number(kept.maxHp, 5))),
       feather: kept.feather === true, blade: kept.blade === true, keys: number(kept.keys, 0), gems: number(kept.gems, 0), deaths: number(kept.deaths, 0), time: number(kept.time, 0),
-      boss: kept.boss === true, won: kept.won === true || fresh.won, jumps: Math.max(0, number(kept.jumps, 0)),
+      boss: kept.boss === true, won: kept.won === true || fresh.won,
     };
   } catch {
     return null;
