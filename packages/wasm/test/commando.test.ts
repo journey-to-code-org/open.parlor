@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
 import { D, DRAW, EVENT, H, INPUT, PHASE, TILE, VERSION, loadCommando } from "../src/commando/sim.ts";
+import { namesUsed, type Atlas } from "../src/commando/sprites.ts";
 
 const dir = join(import.meta.dirname, "../games/commando");
 const replay = JSON.parse(readFileSync(join(dir, "replay.json"), "utf8")) as {
@@ -118,5 +119,34 @@ describe("what the page reads", () => {
     expect(kinds).toContain(EVENT.SHOT);
     game.step(INPUT.JUMP);
     expect(game.events().map((e) => e.kind)).not.toContain(EVENT.JUMP);
+  });
+});
+
+describe("the art", () => {
+  const atlas = JSON.parse(readFileSync(join(dir, "art/out/atlas.json"), "utf8")) as Atlas;
+  const png = readFileSync(join(dir, "art/out/atlas.png"));
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+
+  test("every picture the page asks for is in the atlas (art/cut.py)", () => {
+    const missing = namesUsed(atlas).filter((name) => !atlas.frames[name]);
+    expect(missing).toEqual([]);
+    for (const name of ["shot.plasma", "refinery.fill", "refinery.top", "refinery.walkway"]) expect(atlas.frames[name]).toBeDefined();
+  });
+
+  test("every picture is inside the atlas, with its anchor on it", () => {
+    for (const [name, f] of Object.entries(atlas.frames)) {
+      expect(f.x + f.w, name).toBeLessThanOrEqual(width);
+      expect(f.y + f.h, name).toBeLessThanOrEqual(height);
+      expect(f.ax, name).toBeLessThanOrEqual(f.w);
+      expect(f.ay, name).toBeLessThanOrEqual(f.h);
+    }
+  });
+
+  test("the players are drawn about their height in the game", () => {
+    for (const name of [...(atlas.anims["zu.idle"] ?? []), ...(atlas.anims["bra.idle"] ?? [])]) {
+      const f = atlas.frames[name]!;
+      expect(f.h, name).toBeGreaterThanOrEqual(36);
+      expect(f.h, name).toBeLessThanOrEqual(48);
+    }
   });
 });

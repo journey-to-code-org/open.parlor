@@ -21,7 +21,7 @@ export const AIM = { E: 0, NE: 1, N: 2, NW: 3, W: 4, SW: 5, S: 6, SE: 7 } as con
 export const DRAW = { PLAYER: 1, SHOT: 2, TARGET: 3 } as const;
 
 /** Flags in a drawn thing's pose, above its low eight bits. */
-export const FLAG = { FLIP_X: 1, BLINK: 2 } as const;
+export const FLAG = { FLIP_X: 1, BLINK: 2, FIRING: 4 } as const;
 
 /** Columns of a row of the draw list. */
 export const D = { KIND: 0, WHO: 1, POSE: 2, AIM: 3, FRAME: 4, X: 5, Y: 6, COUNT: 7 } as const;

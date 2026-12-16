@@ -1,24 +1,38 @@
-// The first page for Parlor Commando: the Go game played with the keyboard or a pad, drawn as boxes,
-// so the feel of running, jumping and shooting can be tried before there is art (step 2 of
-// claude/run-and-gun-go.md) or a Zubra shell round it (step 5).
+// The first page for Parlor Commando: the Go game played with the keyboard or a pad, drawn with the
+// first of the art (art/cut.py: Zu, Bra, a grunt for the targets, the refinery), so the feel of
+// running, jumping and shooting can be tried before there is a Zubra shell round it (step 5 of
+// claude/run-and-gun-go.md).
 //
 // The game runs at 60 tics a second whatever the screen's rate: each frame plays as many tics as
 // the time since the last one calls for, then draws.
 //
-// ?players=2 adds Bra, played by the bot. ?seed=n picks the seed.
+// ?players=2 adds Bra, played by the bot. ?seed=n picks the seed. ?boxes draws boxes, not the art.
+import atlasJson from "../../games/commando/art/out/atlas.json";
+import atlasUrl from "../../games/commando/art/out/atlas.png?url";
+import refineryUrl from "../../games/commando/art/out/refinery.png?url";
 import wasm from "../../games/commando/commando.wasm?url";
 import { AIM, D, DRAW, FLAG, H, INPUT, PHASE, POSE, TILE, loadCommando, type Commando } from "./sim.ts";
+import { playerFrame, targetFrame, type Atlas } from "./sprites.ts";
 import "./page.css";
 
 const TIC = 1000 / 60;
 const params = new URLSearchParams(location.search);
 const players = params.get("players") === "2" ? 2 : 1;
+const boxes = params.has("boxes");
+const atlas = atlasJson as Atlas;
+
+function picture(url: string): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = url;
+  return image.decode().then(() => image);
+}
+const [sheet, backdrop] = await Promise.all([picture(atlasUrl), picture(refineryUrl)]);
 
 const root = document.getElementById("commando")!;
 root.innerHTML = `
   <canvas width="480" height="270" aria-label="The game"></canvas>
   <p class="keys">Arrows or WASD to move and aim · Z or K to jump · X or J to shoot · Shift to stand and aim ·
-  down and jump to drop through a walkway · R for a new level · <a href="?players=${players === 2 ? 1 : 2}">${players === 2 ? "play alone" : "add Bra (the computer)"}</a></p>`;
+  down and jump to drop through a walkway · R for a new level · <a href="?${boxes ? "" : "boxes&"}players=${players}">${boxes ? "the art" : "boxes"}</a> · <a href="?players=${players === 2 ? 1 : 2}">${players === 2 ? "play alone" : "add Bra (the computer)"}</a></p>`;
 const canvas = root.querySelector("canvas")!;
 const ctx = canvas.getContext("2d")!;
 ctx.imageSmoothingEnabled = false;
@@ -93,16 +107,51 @@ requestAnimationFrame(frame);
 
 const PLAYER_COLOURS = ["#2fb3a6", "#d9a21b"];
 
+/** Draws a picture of the atlas standing at (x, y), turned to face left if need be. */
+function sprite(name: string, x: number, y: number, flip = false, alpha = 1) {
+  const f = atlas.frames[name];
+  if (!f) return;
+  ctx.globalAlpha = alpha;
+  if (flip) {
+    ctx.save();
+    ctx.scale(-1, 1);
+    ctx.drawImage(sheet, f.x, f.y, f.w, f.h, -(x + (f.w - f.ax)), y - f.ay, f.w, f.h);
+    ctx.restore();
+  } else ctx.drawImage(sheet, f.x, f.y, f.w, f.h, x - f.ax, y - f.ay, f.w, f.h);
+  ctx.globalAlpha = 1;
+}
+
+/** Draws a tile of the atlas with its top left at (x, y). */
+function tilePicture(name: string, x: number, y: number) {
+  const f = atlas.frames[name];
+  if (f) ctx.drawImage(sheet, f.x, f.y, f.w, f.h, x, y, f.w, f.h);
+}
+
 function draw() {
   const { hud, rows } = game.frame();
   const cam = hud[H.CAM_X] ?? 0;
+  const tic = hud[H.TIC] ?? 0;
   const { tile, levelW, levelH } = game.shape;
 
-  const sky = ctx.createLinearGradient(0, 0, 0, 270);
-  sky.addColorStop(0, "#1b1626");
-  sky.addColorStop(1, "#5a3a4a");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, 480, 270);
+  if (boxes) {
+    const sky = ctx.createLinearGradient(0, 0, 0, 270);
+    sky.addColorStop(0, "#1b1626");
+    sky.addColorStop(1, "#5a3a4a");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 480, 270);
+  } else {
+    // The refinery, a quarter as fast as the level, every other copy turned round so they join.
+    const back = Math.floor(cam / 4);
+    for (let i = Math.floor(back / 480); i * 480 - back < 480; i++) {
+      const x = i * 480 - back;
+      if (i % 2) {
+        ctx.save();
+        ctx.scale(-1, 1);
+        ctx.drawImage(backdrop, -x - 480, 0);
+        ctx.restore();
+      } else ctx.drawImage(backdrop, x, 0);
+    }
+  }
 
   const tiles = game.tiles();
   for (let col = Math.floor(cam / tile); col <= Math.min(levelW - 1, Math.floor((cam + 480) / tile)); col++) {
@@ -110,18 +159,29 @@ function draw() {
       const t = tiles[row * levelW + col];
       const x = col * tile - cam;
       const y = row * tile;
+      const open = tiles[(row - 1) * levelW + col] !== TILE.SOLID;
       if (t === TILE.SOLID) {
-        ctx.fillStyle = "#3c3a40";
-        ctx.fillRect(x, y, tile, tile);
-        if (tiles[(row - 1) * levelW + col] !== TILE.SOLID) {
-          ctx.fillStyle = "#e0b020";
-          ctx.fillRect(x, y, tile, 2);
+        if (boxes) {
+          ctx.fillStyle = "#3c3a40";
+          ctx.fillRect(x, y, tile, tile);
+          if (open) {
+            ctx.fillStyle = "#e0b020";
+            ctx.fillRect(x, y, tile, 2);
+          }
+        } else {
+          tilePicture("refinery.fill", x, y);
+          if (open) tilePicture("refinery.top", x, y);
+          else {
+            // Below the surface, darker the deeper, so the ground sits in the dusk.
+            ctx.fillStyle = `rgba(14, 10, 24, ${Math.min(0.7, 0.3 + 0.15 * (row - 13))})`;
+            ctx.fillRect(x, y, tile, tile);
+          }
         }
       } else if (t === TILE.WALKWAY) {
-        ctx.fillStyle = "#7d7f86";
-        ctx.fillRect(x, y, tile, 4);
-        ctx.fillStyle = "#4a4c52";
-        ctx.fillRect(x + 2, y + 4, 2, 6);
+        if (boxes) {
+          ctx.fillStyle = "#7d7f86";
+          ctx.fillRect(x, y, tile, 4);
+        } else tilePicture("refinery.walkway", x, y);
       }
     }
   }
@@ -133,24 +193,37 @@ function draw() {
     const y = row[D.Y] ?? 0;
     const pose = (row[D.POSE] ?? 0) & 255;
     const flags = (row[D.POSE] ?? 0) >> 8;
+    const aim = row[D.AIM] ?? 0;
     if (kind === DRAW.TARGET) {
-      ctx.fillStyle = pose & FLAG.BLINK ? "#ffffff" : "#b8322a";
-      ctx.fillRect(x - 7, y - 30, 14, 30);
-      ctx.fillStyle = "#f2d3c9";
-      ctx.fillRect(x - 4, y - 24, 8, 8);
+      // A target's flags are in the low bits of its pose.
+      if (boxes) {
+        ctx.fillStyle = pose & FLAG.BLINK ? "#ffffff" : "#b8322a";
+        ctx.fillRect(x - 7, y - 30, 14, 30);
+      } else sprite(targetFrame(atlas, pose, tic + (row[D.WHO] ?? 0) * 7), x, y, true);
     } else if (kind === DRAW.SHOT) {
-      ctx.fillStyle = "#ffe680";
-      ctx.fillRect(x - 2, y - 2, 4, 4);
+      if (boxes) {
+        ctx.fillStyle = "#ffe680";
+        ctx.fillRect(x - 2, y - 2, 4, 4);
+      } else {
+        const f = atlas.frames["shot.plasma"];
+        if (f) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate((-Math.PI / 4) * aim);
+          ctx.drawImage(sheet, f.x, f.y, f.w, f.h, -f.w + 2, -f.h / 2, f.w, f.h);
+          ctx.restore();
+        }
+      }
     } else if (kind === DRAW.PLAYER) {
       if (flags & FLAG.BLINK && Math.floor(performance.now() / 80) % 2) continue;
-      const colour = PLAYER_COLOURS[row[D.WHO] ?? 0]!;
+      const who = row[D.WHO] ?? 0;
+      if (!boxes) {
+        sprite(playerFrame(atlas, who, pose, flags, aim, row[D.FRAME] ?? 0), x, y, (flags & FLAG.FLIP_X) !== 0, pose === POSE.DEAD ? 0.4 : 1);
+        continue;
+      }
       const h = pose === POSE.PRONE ? 16 : pose === POSE.DEAD ? 8 : 32;
-      ctx.fillStyle = pose === POSE.DEAD ? "#555" : colour;
+      ctx.fillStyle = pose === POSE.DEAD ? "#555" : PLAYER_COLOURS[who]!;
       ctx.fillRect(x - 6, y - h, 12, h);
-      // The headband, and a line for the aim.
-      ctx.fillStyle = "#c22";
-      if (pose !== POSE.DEAD) ctx.fillRect(x - 6, y - h + 3, 12, 2);
-      const aim = row[D.AIM] ?? 0;
       const [dx, dy] = AIM_LINE[aim] ?? [1, 0];
       const from = pose === POSE.PRONE ? y - 6 : y - 21;
       ctx.strokeStyle = "#ddd";

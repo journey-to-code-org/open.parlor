@@ -19,6 +19,8 @@ const (
 	FlipX = 1
 	// Blink: shielded or just hit; the page may draw it pale or every other frame.
 	Blink = 2
+	// Firing: the player is holding fire, so the page draws the gun out.
+	Firing = 4
 )
 
 // DrawCols is how many numbers make a row of the draw list.
@@ -29,7 +31,7 @@ const (
 	DKind  = 0
 	DWho   = 1 // the player, or the thing's number
 	DPose  = 2
-	DAim   = 3
+	DAim   = 3 // a player's aim, or the way a shot is going
 	DFrame = 4 // tics in the pose, for picking a frame of animation
 	DX     = 5 // the middle of its bottom, in pixels, in the level
 	DY     = 6
@@ -87,12 +89,15 @@ func (f *Frame) Fill(g *Game) {
 		if p.Shield > 0 {
 			flags |= Blink
 		}
+		if p.Prev&Fire != 0 {
+			flags |= Firing
+		}
 		row(DrawPlayer, i, p.Pose|flags<<8, p.Aim, p.Anim, p.X, p.Y)
 	}
 	for s := range g.Shots {
 		sh := &g.Shots[s]
 		if sh.Live == 1 {
-			row(DrawShot, sh.Owner, 0, 0, 0, sh.X, sh.Y)
+			row(DrawShot, sh.Owner, 0, aimOf(sh.VX, sh.VY), 0, sh.X, sh.Y)
 		}
 	}
 	f.Hud = [HCount]int32{
@@ -100,4 +105,14 @@ func (f *Frame) Fill(g *Game) {
 		HLives0: g.P[0].Lives, HScore0: g.P[0].Score, HLives1: g.P[1].Lives, HScore1: g.P[1].Score,
 		HDraws: int32(n),
 	}
+}
+
+// aimOf is the aim a shot going this way was fired at.
+func aimOf(vx, vy int32) int32 {
+	for aim, d := range shotDir {
+		if d[0] == vx && d[1] == vy {
+			return int32(aim)
+		}
+	}
+	return AimE
 }
