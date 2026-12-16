@@ -86,6 +86,8 @@ const SOUNDS: Record<string, (n: number) => void> = {
   "got-blade": () => chime([392, 523, 659, 784, 1047], 0.09, 0.16),
   spent: () => chime([784, 587, 392], 0.09, 0.12),
   loose: () => { hiss(0.08, 0.14, 3000, 900); tone("triangle", 500, 300, 0.08, 0.06); },
+  spit: () => tone("sawtooth", 180, 420, 0.14, 0.1),
+  splat: () => hiss(0.12, 0.14, 700, 250),
   checkpoint: () => chime([523, 659, 784], 0.11),
   unlock: () => { tone("square", 200, 160, 0.08, 0.14); chime([659, 880], 0.12, 0.12); },
   ambush: () => { tone("sine", 70, 40, 0.5, 0.5); chime([220, 208], 0.18, 0.14, "sawtooth"); },

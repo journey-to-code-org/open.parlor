@@ -57,16 +57,25 @@ export const ENEMY_ANIMS: Record<EnemyKind | "keeper", Record<EnemyAnim, Anim>> 
   leaper: enemy(4, { idle: 2, walk: 6, attack: 6, hurt: 3, dead: 4, jump: 5 }),
   archer: enemy(5, { idle: 2, walk: 12, attack: 6, hurt: 4, dead: 4, jump: 6 }, "run-"),
   keeper: enemy(4, { idle: 2, walk: 6, attack: 6, hurt: 3, dead: 4, jump: 5 }),
+  // The three made from the others' pictures: see ENEMY_LOOK. The wisp has none; it is drawn as a light.
+  wisp: enemy(1, { idle: 0, walk: 0, attack: 0, hurt: 0, dead: 0, jump: 0 }),
+  spitter: enemy(3, { idle: 4, walk: 4, attack: 10, hurt: 3, dead: 5, jump: 0 }),
+  captain: enemy(1, { idle: 4, walk: 6, attack: 8, hurt: 3, dead: 4, jump: 6 }),
+};
+/** How much bigger than life a kind is drawn, and a tint to tell it from the one whose pictures it borrows. */
+export const ENEMY_LOOK: Partial<Record<EnemyKind | "keeper", { scale?: number; tint?: string }>> = {
+  keeper: { scale: 1.8 },
+  spitter: { tint: "hue-rotate(110deg) saturate(2.5) brightness(1.5)" },
+  captain: { scale: 1.3, tint: "sepia(1) saturate(3) hue-rotate(-25deg)" },
 };
 /** The pack's opponents are drawn facing this way (1 right, -1 left). Change it if one walks backwards. */
-export const ENEMY_FACES: Record<EnemyKind | "keeper", 1 | -1> = { grunt: 1, shield: 1, brute: 1, leaper: 1, archer: 1, keeper: 1 };
+export const ENEMY_FACES: Record<EnemyKind | "keeper", 1 | -1> = { grunt: 1, shield: 1, brute: 1, leaper: 1, archer: 1, keeper: 1, wisp: 1, spitter: 1, captain: 1 };
 /**
  * How big a figure's pixels are drawn. In the Unity project a figure's picture was a hundred pixels
  * to the unit and a tile (sixteen pixels) a quarter of a unit, so one of its pixels is 0.64 of a
- * tile's. The Keeper is drawn bigger than the spearman it borrows.
+ * tile's.
  */
 export const FIGURE_SCALE = 16 / 25;
-export const KEEPER_SCALE = 1.8;
 
 export function enemyAnim(state: EnemyState, kind: EnemyKind | "keeper"): EnemyAnim {
   const has = (name: EnemyAnim) => ENEMY_ANIMS[kind][name].files.length > 0;

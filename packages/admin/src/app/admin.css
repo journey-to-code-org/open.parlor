@@ -115,3 +115,22 @@ app-root { display: block; min-height: 100dvh; }
 .assistant .diff .add { color: #166534; background: #dcfce7; }
 .assistant .diff .del { color: #991b1b; background: #fee2e2; }
 .assistant .diff span { display: block; white-space: pre; }
+
+/* ---------- Cinderkeep's level editor ---------- */
+.keep-form { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; margin-bottom: 0.75rem; }
+.keep-form label, .keep-options label { display: grid; gap: 0.2rem; font-size: 0.8rem; color: var(--muted-foreground); }
+.keep-form input[type="text"], .keep-form input[type="number"], .keep-options input, .keep-options select { padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--foreground); font: inherit; }
+.keep-form input[type="number"], .keep-options input[type="number"] { width: 5.5rem; }
+.keep-form .keep-check { display: flex; align-items: center; gap: 0.4rem; font-size: 0.925rem; color: var(--foreground); padding-bottom: 0.4rem; }
+.keep-tools { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin-bottom: 0.5rem; }
+.keep-group { margin-left: 0.5rem; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); }
+.keep-group:first-child { margin-left: 0; }
+.keep-tools button { padding: 0.3rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--foreground); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.keep-tools button.on { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.keep-options { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: end; min-height: 3.2rem; margin-bottom: 0.5rem; }
+.keep-options .quiet { flex: 1 1 16rem; align-self: center; }
+.keep-options .wide { flex: 1 1 20rem; }
+.keep-scroll { max-width: 100%; max-height: 70vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: #15122a; }
+.keep-grid { display: block; cursor: crosshair; touch-action: none; }
+.keep-where { margin: 0.4rem 0 0.75rem; font-variant-numeric: tabular-nums; }
+.keep-problems { margin: 0; padding-left: 1.1rem; }

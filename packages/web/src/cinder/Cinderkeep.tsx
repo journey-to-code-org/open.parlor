@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadArt, NO_ART, type Art } from "./art";
 import { Painter } from "./draw";
 import { ACTIONS, Controls, DEFAULT_KEYS, fillSign, keyName, loadKeys, saveKeys, type Action, type Device, type Keys } from "./input";
-import { buildLevel } from "./level";
+import type { Level } from "./level";
+import { buildFromFile, builtInLevels, fetchCustomLevels, tidyLevelFile } from "./levels";
 import { DT, newProgress, Sim, type Progress } from "./sim";
 import { closeSound, playFx, wakeSound } from "./sound";
 import "./cinder.css";
@@ -23,6 +24,7 @@ function loadSave(): Progress | null {
     return {
       done: kept.done.filter((n): n is number => Number.isInteger(n)), checkpoint: number(kept.checkpoint, -1), maxHp: Math.max(5, Math.min(9, number(kept.maxHp, 5))),
       feather: kept.feather === true, blade: kept.blade === true, keys: number(kept.keys, 0), gems: number(kept.gems, 0), deaths: number(kept.deaths, 0), time: number(kept.time, 0),
+      level: typeof kept.level === "string" ? kept.level : fresh.level,
       boss: kept.boss === true, won: kept.won === true || fresh.won,
       jumpForce: number(kept.jumpForce, -1), baseJump: number(kept.baseJump, -1), speed: number(kept.speed, -1),
     };
@@ -36,10 +38,33 @@ function keep(progress: Progress | null) {
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
-type Mode = "title" | "play" | "paused" | "keys" | "won";
+type Mode = "title" | "play" | "paused" | "keys" | "levels" | "cleared" | "won";
+
+/** A level being made in the admin panel's editor, handed over through this browser's storage (`?cinder=draft`). */
+const DRAFT_AT = "cinder:draft";
+function draftLevel(): Level | null {
+  try {
+    const file = tidyLevelFile(JSON.parse(localStorage.getItem(DRAFT_AT) ?? "null"));
+    return file ? buildFromFile(file) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
-  const level = useMemo(buildLevel, []);
+  // The levels: the ones that come with the game, then any made in the admin panel and published.
+  const query = useMemo(() => new URLSearchParams(location.search), []);
+  const draft = useMemo(() => (query.get("cinder") === "draft" ? draftLevel() : null), [query]);
+  const [levels, setLevels] = useState<Level[]>(() => (draft ? [draft] : builtInLevels()));
+  const levelsRef = useRef(levels);
+  levelsRef.current = levels;
+  const [level, setLevel] = useState<Level>(levels[0]!);
+  useEffect(() => {
+    if (draft) return;
+    let live = true;
+    void fetchCustomLevels(import.meta.env.BASE_URL).then((custom) => { if (live && custom.length) setLevels((now) => [...now, ...custom.filter((c) => !now.some((l) => l.id === c.id))]); });
+    return () => { live = false; };
+  }, [draft]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<Sim | null>(null);
@@ -57,28 +82,38 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
   // The art packs, if they have been put in public/cinder/art/.
   useEffect(() => {
     let live = true;
-    void loadArt(`${import.meta.env.BASE_URL}cinder/art/`, level.sheets).then((found) => { if (live) setArt(found); });
+    void loadArt(`${import.meta.env.BASE_URL}cinder/art/`, levelsRef.current[0]!.sheets).then((found) => { if (live) setArt(found); });
     return () => { live = false; };
-  }, [level]);
+  }, []);
 
   const begin = useCallback((progress: Progress) => {
     wakeSound();
-    simRef.current = new Sim(level, progress);
+    const where = levelsRef.current.find((l) => l.id === progress.level) ?? levelsRef.current[0]!;
+    simRef.current = new Sim(where, { ...progress, level: where.id });
+    setLevel(where);
     setMode("play");
-  }, [level]);
+  }, []);
 
-  // `?lantern=3` starts at the fourth lantern; `&col=` and `&row=` stand him on a tile instead, and
-  // `&jump=` and `&speed=` give his legs those numbers: for looking at one part of the level.
+  // `?level=well` starts a level by its id. `&lantern=3` starts at its fourth lantern; `&col=` and
+  // `&row=` stand him on a tile instead, and `&jump=` and `&speed=` give his legs those numbers: for
+  // looking at one part of a level. `?cinder=draft` plays the level the admin panel's editor has open.
+  const startedFromLink = useRef(false);
   useEffect(() => {
-    const wanted = new URLSearchParams(location.search).get("lantern");
-    if (wanted === null) return;
-    const lanterns = level.events.map((e, i) => (e.type === "checkpoint" ? i : -1)).filter((i) => i >= 0);
+    if (startedFromLink.current) return;
+    const q = query, wanted = q.get("lantern"), which = q.get("level");
+    if (draft && wanted === null) { startedFromLink.current = true; begin(newProgress(draft.id)); return; }
+    if (wanted === null && which === null) return;
+    // A level made in this parlor arrives from the server a moment after the page: wait for it.
+    if (which && !levels.some((l) => l.id === which)) return;
+    startedFromLink.current = true;
+    const where = levelsRef.current.find((l) => l.id === which) ?? levelsRef.current[0]!;
+    const lanterns = where.events.map((e, i) => (e.type === "checkpoint" ? i : -1)).filter((i) => i >= 0);
     const n = Math.max(0, Math.min(lanterns.length - 1, Number(wanted) || 0));
-    const q = new URLSearchParams(location.search);
-    begin({ ...newProgress(), checkpoint: lanterns[n]!, jumpForce: Number(q.get("jump")) || -1, speed: Number(q.get("speed")) || -1 });
+    begin({ ...newProgress(where.id), checkpoint: wanted === null ? -1 : (lanterns[n] ?? -1), jumpForce: Number(q.get("jump")) || -1, speed: Number(q.get("speed")) || -1 });
     const col = Number(q.get("col")), row = Number(q.get("row")), sim = simRef.current;
     if (col > 0 && row > 0 && sim) Object.assign(sim.player, { x: col * 16 + 8, y: row * 16, safe: 2 });
-  }, [level, begin]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [begin, levels]);
 
   // The keyboard and controller, and the pause they ask for.
   useEffect(() => {
@@ -116,20 +151,43 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
           painter.react(sim.fx);
           playFx(sim.fx);
           if (sim.progress.done.length + sim.progress.checkpoint !== before || sim.progress.won) sinceSave = 99;
-          if (sim.progress.won) { keep(sim.progress); setSaved(sim.progress); setResult({ ...sim.progress }); setMode("won"); break; }
+          if (sim.progress.won) {
+            // Out of this level: on to the next if there is one. A draft from the editor is never kept.
+            const last = !nextOf(sim.level);
+            if (!draft) { keep(sim.progress); setSaved(sim.progress); }
+            setResult({ ...sim.progress });
+            setMode(last ? "won" : "cleared");
+            break;
+          }
         }
         if (owed > DT * 5) owed = 0;
-        if ((sinceSave += dt) > 5) { sinceSave = 0; keep(sim.progress); }
+        if ((sinceSave += dt) > 5) { sinceSave = 0; if (!draft) keep(sim.progress); }
       } else controls.read(); // a controller's Start still pauses and resumes
       const shown = sim ?? attract;
       painter.draw(shown, now / 1000, playing ? dt : 0, playing && shown.sign ? fillSign(shown.sign, controls.labels()) : null);
     };
     frame = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(frame); watcher.disconnect(); if (simRef.current) { keep(simRef.current.progress); } };
+    return () => { cancelAnimationFrame(frame); watcher.disconnect(); if (simRef.current && !draft) { keep(simRef.current.progress); } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [art, level, controls]);
 
-  const leave = () => { if (simRef.current && !simRef.current.progress.won) keep(simRef.current.progress); onLeave(); };
-  const toTitle = () => { const sim = simRef.current; if (sim) { keep(sim.progress); setSaved({ ...sim.progress }); } simRef.current = null; setMode("title"); };
+  /** The level after this one, if there is one. */
+  const nextOf = (now: Level) => levelsRef.current[levelsRef.current.findIndex((l) => l.id === now.id) + 1];
+  /**
+   * On to the next level. He keeps what he has found and his hearts; his legs start again, as each
+   * level is laid out for legs that begin weak.
+   */
+  const onward = () => {
+    const sim = simRef.current, next = sim && nextOf(sim.level);
+    if (!sim || !next) return;
+    const { maxHp, feather, blade, gems, deaths, time } = sim.progress;
+    const fresh = { ...newProgress(next.id), maxHp, feather, blade, gems, deaths, time };
+    keep(fresh); setSaved(fresh); setResult(null);
+    begin(fresh);
+  };
+
+  const leave = () => { if (simRef.current && !simRef.current.progress.won && !draft) keep(simRef.current.progress); onLeave(); };
+  const toTitle = () => { const sim = simRef.current; if (sim && !draft) { keep(sim.progress); setSaved({ ...sim.progress }); } simRef.current = null; setMode("title"); };
   const choose = (action: Action) => {
     setChoosing(action);
     controls.capture = (code) => {
@@ -174,7 +232,9 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
   });
 
   const labels = controls.labels();
+  const carryOn = !draft && !!saved && !saved.won && (saved.checkpoint >= 0 || saved.level !== levels[0]!.id);
   void keys;
+  const builtIn = draft ? 0 : 3;
   return (
     <div className={`cinder cinder--${device}`}>
       <div className="cinder__stage" ref={stageRef}>
@@ -186,8 +246,9 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
             <h1>Cinderkeep</h1>
             <p className="cinder__lede">A dark keep, a sword and a shield. Every jump you make is stronger than the last, and the more you move the faster you run. Light the lanterns, bring down the Keeper, and find the way out.</p>
             <div className="cinder__buttons">
-              {saved && !saved.won && saved.checkpoint >= 0 && <ActionButton onClick={() => begin(saved)}>Carry on</ActionButton>}
-              <ActionButton variant={saved && !saved.won && saved.checkpoint >= 0 ? "outline" : undefined} onClick={() => { keep(null); setSaved(null); begin(newProgress()); }}>New game</ActionButton>
+              {carryOn && saved && <ActionButton onClick={() => begin(saved)}>Carry on{levels.length > 1 ? `: ${levels.find((l) => l.id === saved.level)?.name ?? "The Keep"}` : ""}</ActionButton>}
+              <ActionButton variant={carryOn ? "outline" : undefined} onClick={() => { keep(null); setSaved(null); begin(newProgress(levels[0]!.id)); }}>{draft ? "Play the draft" : "New game"}</ActionButton>
+              {levels.length > 1 && <ActionButton variant="outline" onClick={() => setMode("levels")}>Levels</ActionButton>}
               <ActionButton variant="outline" onClick={() => setMode("keys")}>Controls</ActionButton>
               <ActionButton variant="outline" onClick={leave}>Back to the parlor</ActionButton>
             </div>
@@ -229,17 +290,49 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
           </div>
         )}
 
-        {mode === "won" && result && (
+        {mode === "levels" && (
+          <div className="cinder__sheet">
+            <h2>Levels</h2>
+            <ul className="cinder__levels">
+              {levels.map((l, i) => (
+                <li key={l.id}>
+                  <span><b>{i + 1}.</b> {l.name}</span>
+                  <small>{l.width} by {l.height}{i >= builtIn ? " · made in this parlor" : ""}</small>
+                  <button type="button" onClick={() => begin(newProgress(l.id))}>Play</button>
+                </li>
+              ))}
+            </ul>
+            <p className="cinder__small">Starting a level here starts it fresh: his legs begin again in each.</p>
+            <div className="cinder__buttons"><ActionButton onClick={() => setMode("title")}>Back</ActionButton></div>
+          </div>
+        )}
+
+        {mode === "cleared" && result && (
           <div className="cinder__sheet cinder__sheet--title">
-            <h1>Out of the keep</h1>
-            <p className="cinder__lede">The Keeper is down and the way out stands open.</p>
+            <h1>{level.name}: done</h1>
             <dl className="cinder__tally">
               <div><dt>Time</dt><dd>{clock(result.time)}</dd></div>
               <div><dt>Gems</dt><dd>{result.gems}</dd></div>
               <div><dt>Falls</dt><dd>{result.deaths}</dd></div>
             </dl>
             <div className="cinder__buttons">
-              <ActionButton onClick={() => { keep(null); setSaved(null); setResult(null); begin(newProgress()); }}>Play again</ActionButton>
+              <ActionButton onClick={onward}>On to {nextOf(level)?.name ?? "the next"}</ActionButton>
+              <ActionButton variant="outline" onClick={leave}>Back to the parlor</ActionButton>
+            </div>
+          </div>
+        )}
+
+        {mode === "won" && result && (
+          <div className="cinder__sheet cinder__sheet--title">
+            <h1>Out of the keep</h1>
+            <p className="cinder__lede">{draft ? "The draft can be finished. Close this tab to go back to the editor." : "Every level is behind you."}</p>
+            <dl className="cinder__tally">
+              <div><dt>Time</dt><dd>{clock(result.time)}</dd></div>
+              <div><dt>Gems</dt><dd>{result.gems}</dd></div>
+              <div><dt>Falls</dt><dd>{result.deaths}</dd></div>
+            </dl>
+            <div className="cinder__buttons">
+              <ActionButton onClick={() => { keep(null); setSaved(null); setResult(null); begin(newProgress(levels[0]!.id)); }}>{draft ? "Play it again" : "Play again"}</ActionButton>
               <ActionButton variant="outline" onClick={leave}>Back to the parlor</ActionButton>
             </div>
           </div>

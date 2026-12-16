@@ -8,7 +8,9 @@ import scene from "./scene1.json";
 
 export const T = 16;
 
-export type EnemyKind = "grunt" | "shield" | "brute" | "leaper" | "archer";
+export type EnemyKind = "grunt" | "shield" | "brute" | "leaper" | "archer" | "wisp" | "spitter" | "captain";
+export const ENEMY_KINDS: readonly EnemyKind[] = ["grunt", "shield", "brute", "leaper", "archer", "wisp", "spitter", "captain"];
+export const PICKUP_KINDS: readonly PickupKind[] = ["gem", "heart", "heartUp", "key", "feather", "blade"];
 export type PickupKind = "gem" | "heart" | "heartUp" | "key" | "feather" | "blade";
 
 /**
@@ -49,6 +51,9 @@ export const EMPTY = 0, SCENE = 1, GATE = 3;
 export interface PlayerSettings { speed: number; speedIncrement: number; jumpForce: number; jumpTime: number; jumpForceIncrement: number; jumpTimeIncrement: number; maxJumpForce: number; baseJumpIncrement: number }
 
 export interface Level {
+  /** What the level is known by in a save and a link, and what it is called. */
+  id: string;
+  name: string;
   width: number;
   height: number;
   /** One of EMPTY, SCENE, GATE for each tile, row by row. */
@@ -152,7 +157,7 @@ export function buildLevel(): Level {
     ...scene.torches.map((t) => ({ type: "torch" as const, ...t })),
   ];
   return {
-    width, height, tiles, sheets: scene.sheets, rects: scene.rects, solid: scene.solid, back: scene.back, decor: scene.decor,
+    id: "keep", name: "The Keep", width, height, tiles, sheets: scene.sheets, rects: scene.rects, solid: scene.solid, back: scene.back, decor: scene.decor,
     start: scene.start, unit: scene.tile / scene.gridScale, player: scene.player, events: tieRewards([...EVENTS, ...painted]),
   };
 }

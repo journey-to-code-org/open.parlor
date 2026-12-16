@@ -16,6 +16,7 @@ import { playerOf, type RoomDoc } from "@journey-to-code/rooms/server";
 import type { TableChat } from "./tablechat.js";
 import type { Catalogue } from "./catalogue.js";
 import type { Tunables } from "./tunables.js";
+import type { Cinder } from "./cinder.js";
 import { PromoteError, type Promote } from "./promote.js";
 import type { Assistant } from "./assistant.js";
 import type { GithubLogin } from "./github-login.js";
@@ -82,7 +83,7 @@ const finished = (summary: unknown) => {
 /** How many wrong tokens a minute before everyone waits. */
 const WRONG_TOKENS_PER_MINUTE = 20;
 
-export function createModeration(rooms: Rooms, designs: Designs, { tableChat, token, github, houses, catalogue, tunables, promote, assistant, backups, bots, courses, packs, mount = "/moderation", now = () => Date.now() }: { /** The tables' chats (tablechat.ts): what's said at each, taking a message down, and telling a table. */ tableChat?: Pick<TableChat, "messages" | "redact" | "announce">; token?: string; /** Who may sign in with GitHub instead of the token (see github-login.ts). */ github?: Pick<GithubLogin, "enabled" | "valid">; houses?: Houses; catalogue?: Catalogue; /** The numbers a game lets its host change (see tunables.ts). */ tunables?: Tunables; /** Opens a pull request for them (see promote.ts). */ promote?: Promote; /** The model that helps the host change a game (see assistant.ts). */ assistant?: Assistant; /** The pack Road to the Shootout plays, when the host has published one (see packs.ts). */ packs?: Packs; /** Mini Golf courses people make, to take out of the gallery. */ courses?: Courses; /** Copies of the database, when the parlor keeps one on disk. */ backups?: Backups; /** The computer players' thinking, in numbers (see bots.ts). */ bots?: () => unknown; mount?: string; now?: () => number } = {}) {
+export function createModeration(rooms: Rooms, designs: Designs, { tableChat, token, github, houses, catalogue, tunables, promote, assistant, backups, bots, courses, packs, cinder, mount = "/moderation", now = () => Date.now() }: { /** Cinderkeep's levels made in this parlor (see cinder.ts). */ cinder?: Cinder; /** The tables' chats (tablechat.ts): what's said at each, taking a message down, and telling a table. */ tableChat?: Pick<TableChat, "messages" | "redact" | "announce">; token?: string; /** Who may sign in with GitHub instead of the token (see github-login.ts). */ github?: Pick<GithubLogin, "enabled" | "valid">; houses?: Houses; catalogue?: Catalogue; /** The numbers a game lets its host change (see tunables.ts). */ tunables?: Tunables; /** Opens a pull request for them (see promote.ts). */ promote?: Promote; /** The model that helps the host change a game (see assistant.ts). */ assistant?: Assistant; /** The pack Road to the Shootout plays, when the host has published one (see packs.ts). */ packs?: Packs; /** Mini Golf courses people make, to take out of the gallery. */ courses?: Courses; /** Copies of the database, when the parlor keeps one on disk. */ backups?: Backups; /** The computer players' thinking, in numbers (see bots.ts). */ bots?: () => unknown; mount?: string; now?: () => number } = {}) {
   const secret = token?.trim() ? digest(token.trim()) : null;
   const docs = rooms.sync.documents();
   let wrong: number[] = [];
@@ -442,6 +443,24 @@ export function createModeration(rooms: Rooms, designs: Designs, { tableChat, to
         if (!saved) return json({ error: "Not found" }, 404);
         await record("Put a game's numbers back", id, `version ${saved.version}`);
         return json(saved);
+      }
+    }
+
+    if (area === "cinder" && cinder) {
+      // GET /moderation/cinder → every level made here, published or not
+      if (!id && method === "GET") return json({ levels: await cinder.all() });
+      // POST /moderation/cinder/:id { level, published } → the level, kept (what's wrong comes back as 422 and nothing changes)
+      if (id && !action && method === "POST") {
+        const result = await cinder.set(id, input.level, input.published === true);
+        if ("problem" in result) return json({ error: result.problem }, 422);
+        await record("Saved a Cinderkeep level", result.kept.name, result.kept.published ? "published" : "not published");
+        return json(result.kept);
+      }
+      // POST /moderation/cinder/:id/delete → the level, gone
+      if (id && action === "delete" && method === "POST") {
+        if (!(await cinder.remove(id))) return json({ error: "Not found" }, 404);
+        await record("Removed a Cinderkeep level", id);
+        return json({ ok: true });
       }
     }
 

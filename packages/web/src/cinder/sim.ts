@@ -24,6 +24,8 @@ export interface Progress {
   time: number;
   boss: boolean;
   won: boolean;
+  /** Which level this is the progress through (its id). */
+  level: string;
   /**
    * What his legs have come to, in the Unity project's own numbers (one unit is four tiles): how
    * fast he leaves the ground, where that drops back to when it reaches its limit, and how fast he
@@ -33,7 +35,7 @@ export interface Progress {
   baseJump: number;
   speed: number;
 }
-export const newProgress = (): Progress => ({ done: [], checkpoint: -1, maxHp: 5, feather: false, blade: false, keys: 0, gems: 0, deaths: 0, time: 0, boss: false, won: false, jumpForce: -1, baseJump: -1, speed: -1 });
+export const newProgress = (level = "keep"): Progress => ({ level, done: [], checkpoint: -1, maxHp: 5, feather: false, blade: false, keys: 0, gems: 0, deaths: 0, time: 0, boss: false, won: false, jumpForce: -1, baseJump: -1, speed: -1 });
 
 export type PlayerState = "idle" | "run" | "jump" | "fall" | "attack" | "airAttack" | "roll" | "block" | "climb" | "hurt" | "dead";
 export interface Body { x: number; y: number; vx: number; vy: number; w: number; h: number; ground: boolean; face: 1 | -1 }
@@ -62,12 +64,16 @@ export interface Enemy extends Body {
   owner: number;
   /** The Keeper's blow in hand: "slam", "charge" or "leap". */
   move: string;
+  /** Where a wisp hangs when it has nobody to go after. */
+  home: { x: number; y: number };
 }
 export interface Platform { id: number; kind: "still" | "falling" | "moving"; x: number; y: number; w: number; x0: number; y0: number; x1: number; y1: number; period: number; t: number; state: "idle" | "shaking" | "falling" | "gone"; timer: number; dx: number; dy: number }
 export interface Saw { x: number; y: number; x0: number; y0: number; x1: number; y1: number; period: number; t: number }
 export interface Pickup { event: number; what: PickupKind; x: number; y: number; vy: number; /** Seconds since it appeared. */ t: number }
 export interface Shock { x: number; y: number; vx: number; life: number }
 export interface Arrow { x: number; y: number; vx: number; life: number }
+/** What a spitter lobs: it flies in an arc and bursts where it lands. */
+export interface Blob { x: number; y: number; vx: number; vy: number }
 export interface Gate { owner: number; col: number; top: number; bottom: number; shut: boolean; /** 0 open to 1 shut, for drawing. */ slide: number; door: boolean }
 export interface Lantern { event: number; x: number; y: number; lit: boolean }
 export interface Fx { type: string; x: number; y: number; n?: number }
@@ -81,6 +87,12 @@ const STATS: Record<EnemyKind | "keeper", { hp: number; w: number; h: number; sp
   brute: { hp: 5, w: 20, h: 16, speed: 12, sees: 100, range: 36, windup: 0.7, strike: 0.25, recover: 1, reach: 44, damage: 2, heavy: true },
   leaper: { hp: 3, w: 14, h: 34, speed: 30, sees: 150, range: 100, windup: 0.5, strike: 0, recover: 0.8, reach: 0, damage: 1, heavy: false },
   archer: { hp: 2, w: 14, h: 34, speed: 24, sees: 210, range: 170, windup: 0.7, strike: 0.1, recover: 1.2, reach: 0, damage: 1, heavy: false },
+  // Three more, made from the same pictures: a light that drifts through the air after him, a
+  // mound that stays put and lobs what it spits over whatever is in the way, and a captain of
+  // skeletons, bigger, who hits twice as hard and is not staggered.
+  wisp: { hp: 1, w: 10, h: 10, speed: 38, sees: 170, range: 0, windup: 0, strike: 0, recover: 1.1, reach: 0, damage: 1, heavy: false },
+  spitter: { hp: 3, w: 20, h: 16, speed: 0, sees: 200, range: 180, windup: 0.8, strike: 0.1, recover: 1.5, reach: 0, damage: 1, heavy: true },
+  captain: { hp: 7, w: 16, h: 44, speed: 30, sees: 150, range: 36, windup: 0.5, strike: 0.18, recover: 0.45, reach: 44, damage: 2, heavy: true },
   keeper: { hp: 48, w: 30, h: 60, speed: 40, sees: 9999, range: 52, windup: 0.7, strike: 0.25, recover: 0.8, reach: 56, damage: 2, heavy: true },
 };
 export const enemyStats = (kind: EnemyKind | "keeper") => STATS[kind];
@@ -109,6 +121,7 @@ export class Sim {
   pickups: Pickup[] = [];
   shocks: Shock[] = [];
   arrows: Arrow[] = [];
+  blobs: Blob[] = [];
   gates: Gate[] = [];
   lanterns: Lantern[] = [];
   spikes: { x: number; y: number; w: number }[] = [];
@@ -161,7 +174,7 @@ export class Sim {
   spawn() {
     const { level, progress } = this;
     this.tiles.set(level.tiles);
-    this.enemies = []; this.platforms = []; this.saws = []; this.pickups = []; this.shocks = []; this.arrows = []; this.gates = []; this.lanterns = [];
+    this.enemies = []; this.platforms = []; this.saws = []; this.pickups = []; this.shocks = []; this.arrows = []; this.blobs = []; this.gates = []; this.lanterns = [];
     this.spikes = []; this.ladders = []; this.torches = [];
     this.fight = -1; this.wave = 0; this.summoned = false; this.riding = null; this.freeze = 0;
     const done = new Set(progress.done);
@@ -218,7 +231,7 @@ export class Sim {
 
   private enemy(kind: EnemyKind | "keeper", x: number, y: number, owner: number): Enemy {
     const s = STATS[kind];
-    return { id: this.nextId++, kind, x, y, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, face: -1, hp: s.hp, maxHp: s.hp, state: "patrol", t: 0, flash: 0, owner, move: "" };
+    return { id: this.nextId++, kind, x, y, vx: 0, vy: 0, w: s.w, h: s.h, ground: false, face: -1, hp: s.hp, maxHp: s.hp, state: "patrol", t: 0, flash: 0, owner, move: "", home: { x, y } };
   }
 
   private writeGate(gate: Gate) {
@@ -373,7 +386,8 @@ export class Sim {
       if (this.queued && p.combo < 2) { p.combo++; p.t = 0; this.struck.clear(); this.queued = false; this.fx.push({ type: "swing", x: p.x, y: p.y - 20, n: p.combo }); }
       else set("idle");
     }
-    if (p.state === "airAttack" && (p.t >= 0.3 || p.ground)) set("idle");
+    // A swing begun in the air is finished even if he lands in the middle of it.
+    if (p.state === "airAttack" && p.t >= 0.3) set("idle");
     if (p.state === "hurt" && p.t >= 0.3) set("idle");
     if (p.state === "roll" && p.t >= ROLL_TIME) {
       // Under something too low to stand in, he keeps rolling until he is out.
@@ -557,6 +571,7 @@ export class Sim {
     const to = (state: EnemyState) => { e.state = state; e.t = 0; };
     const faceHim = () => { if (near > 4) e.face = dx > 0 ? 1 : -1; };
     const fury = e.kind === "keeper" && e.hp <= e.maxHp / 2 ? 1.35 : 1;
+    if (e.kind === "wisp" && e.state !== "dead") return this.stepWisp(e);
     switch (e.state) {
       case "dead": e.vx *= 0.95; break;
       case "hurt": if (e.t > 0.28) to("chase"); break;
@@ -575,7 +590,7 @@ export class Sim {
         // An archer backs off from him when he is close, if there is floor behind it.
         if (e.kind === "archer" && near < 70 && e.ground && this.standable(e.x - e.face * (e.w / 2 + 2), e.y)) e.vx = -e.face * s.speed;
         if (e.kind === "keeper") { this.keeperChooses(e, near); break; }
-        if (near < s.range && (level || e.kind === "leaper") && e.t > 0.25 && e.ground) to("windup");
+        if (near < s.range && (level || e.kind === "leaper" || e.kind === "spitter") && e.t > 0.25 && e.ground) to("windup");
         break;
       }
       case "windup": {
@@ -587,7 +602,13 @@ export class Sim {
           e.vx = far; e.vy = e.kind === "keeper" ? -265 : -195; e.ground = false;
           this.fx.push({ type: "leap", x: e.x, y: e.y });
         } else if (e.move === "charge") { to("charge"); e.vx = e.face * 250 * fury; this.fx.push({ type: "charge", x: e.x, y: e.y }); }
-        else if (e.kind === "archer") { to("strike"); faceHim(); this.arrows.push({ x: e.x + e.face * 10, y: e.y - 22, vx: e.face * 230, life: 2 }); this.fx.push({ type: "loose", x: e.x, y: e.y - 22 }); }
+        else if (e.kind === "spitter") {
+          // Lobbed to come down where he is standing now: step aside, roll, or raise the shield.
+          to("strike"); faceHim();
+          const flight = 0.95;
+          this.blobs.push({ x: e.x, y: e.y - 14, vx: Math.max(-260, Math.min(260, dx / flight)), vy: (p.y - 14 - (e.y - 14)) / flight - (GRAVITY * flight) / 2 });
+          this.fx.push({ type: "spit", x: e.x, y: e.y - 14 });
+        } else if (e.kind === "archer") { to("strike"); faceHim(); this.arrows.push({ x: e.x + e.face * 10, y: e.y - 22, vx: e.face * 230, life: 2 }); this.fx.push({ type: "loose", x: e.x, y: e.y - 22 }); }
         else { to("strike"); this.fx.push({ type: e.kind === "keeper" ? "slam" : "swipe", x: e.x + e.face * s.reach * 0.6, y: e.y - e.h * 0.5 }); if (e.kind === "keeper") this.shockwaves(e.x + e.face * 30, e.y); }
         break;
       }
@@ -616,6 +637,25 @@ export class Sim {
     if (e.state === "charge" && walled) e.vx = 0;
     else if (e.state === "leap" && walled) e.vx = -speed * 0.3;
     if (e.y > this.level.height * T + 60 && e.state !== "dead") { e.state = "dead"; e.t = 1; }
+  }
+
+  /** A wisp: it hangs in the air, comes for him when he is near, and backs off when it has touched him or been hit. */
+  private stepWisp(e: Enemy) {
+    const p = this.player, s = STATS.wisp;
+    e.t += DT;
+    e.flash = Math.max(0, e.flash - DT);
+    const tx = p.x - e.x, ty = p.y - p.h / 2 - (e.y - 5), far = Math.hypot(tx, ty) || 1;
+    if (e.state === "hurt" || e.state === "recover") { e.vx *= 0.96; e.vy *= 0.96; if (e.t > s.recover) { e.state = "patrol"; e.t = 0; } }
+    else if (p.state !== "dead" && far < s.sees) {
+      e.state = "chase";
+      e.vx += ((tx / far) * s.speed - e.vx) * 0.06; e.vy += ((ty / far) * s.speed - e.vy) * 0.06;
+      if (Math.abs(tx) > 2) e.face = tx > 0 ? 1 : -1;
+      if (this.touching(e) && this.hurt(s.damage, e.x) !== "missed") { e.state = "recover"; e.t = 0; e.vx = -(tx / far) * 90; e.vy = -(ty / far) * 90 - 30; }
+    } else {
+      e.state = "patrol";
+      e.vx += ((e.home.x - e.x) * 0.5 - e.vx) * 0.05; e.vy += ((e.home.y - e.y) * 0.5 + Math.sin(this.tick / 40 + e.id) * 6 - e.vy) * 0.05;
+    }
+    this.move(e, DT, false);
   }
 
   private standable(x: number, y: number) {
@@ -675,6 +715,13 @@ export class Sim {
       if (Math.abs(p.x - arrow.x) < p.w / 2 + 3 && arrow.y < p.y && arrow.y > p.y - p.h && this.hurt(1, arrow.x - Math.sign(arrow.vx) * 20) !== "missed") arrow.life = 0;
     }
     this.arrows = this.arrows.filter((a) => a.life > 0);
+    this.blobs = this.blobs.filter((blob) => {
+      blob.vy += GRAVITY * DT; blob.x += blob.vx * DT; blob.y += blob.vy * DT;
+      const hit = Math.abs(p.x - blob.x) < p.w / 2 + 4 && blob.y > p.y - p.h - 2 && blob.y < p.y + 2 && this.hurt(1, blob.x - Math.sign(blob.vx) * 20) !== "missed";
+      if (!hit && !this.solid(Math.floor(blob.x / T), Math.floor(blob.y / T)) && blob.y < this.level.height * T + 60) return true;
+      this.fx.push({ type: "splat", x: blob.x, y: blob.y });
+      return false;
+    });
     for (const item of this.pickups) {
       item.t += DT;
       if (item.event < 0) { item.vy = Math.min(300, item.vy + 700 * DT); item.y += item.vy * DT; if (item.vy > 0 && this.solid(Math.floor(item.x / T), Math.floor((item.y + 8) / T))) { item.y = Math.floor((item.y + 8) / T) * T - 8; item.vy = 0; } }

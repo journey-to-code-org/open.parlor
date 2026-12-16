@@ -2,6 +2,12 @@
 // admin token; the server never sends a player's cookie, only a reference to pick them out by.
 import type { CardDesign } from "@journey-to-code/decks";
 
+/** A Cinderkeep level as it is kept (packages/server/src/cinder.ts): rows of `#` and spaces, a start, and events. */
+export interface LevelFile { id: string; name: string; rows: string[]; start: { col: number; row: number }; events: LevelThing[] }
+/** One of a level's events: its kind, where it is, and whatever else that kind has. */
+export interface LevelThing { type: string; col?: number; row: number; from?: number; to?: number | { col: number; row: number }; [more: string]: unknown }
+export interface KeptLevel { id: string; name: string; published: boolean; at: number; level: LevelFile }
+
 export type TableStatus = "open" | "playing" | "finished" | "closed";
 
 export interface Seat {
@@ -264,6 +270,10 @@ export class Api {
   deleteHouse = (slug: string) => this.send(`/houses/${slug}/delete`, {});
   games = () => this.send<Catalogue>("/games");
   setGames = (change: { order?: string[]; off?: string[]; watching?: boolean }) => this.send<Catalogue>("/games", change);
+
+  cinderLevels = () => this.send<{ levels: KeptLevel[] }>("/cinder").then((r) => r.levels);
+  saveCinderLevel = (id: string, level: LevelFile, published: boolean) => this.send<KeptLevel>(`/cinder/${id}`, { level, published });
+  deleteCinderLevel = (id: string) => this.send(`/cinder/${id}/delete`, {});
 
   tunables = () => this.send<{ games: TunableGame[]; canPromote?: boolean }>("/tunables");
   setTunables = (game: string, values: unknown) => this.send<TunableGame["saved"]>(`/tunables/${game}`, { values });

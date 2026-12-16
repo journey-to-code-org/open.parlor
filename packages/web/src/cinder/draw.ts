@@ -2,7 +2,7 @@
 // drawn a whole number of times bigger, so the pixels stay square. With the art packs in place
 // (art.ts) their pictures are used; without them, or for any one that is missing, a stand-in is
 // drawn here from plain shapes.
-import { BACKDROPS, ENEMY_ANIMS, ENEMY_FACES, enemyAnim, FIGURE_SCALE, frameAt, HERO_ANIMS, KEEPER_SCALE, SMALL, type Anim, type Art, type HeroAnim, type Sprite } from "./art";
+import { BACKDROPS, ENEMY_ANIMS, ENEMY_FACES, ENEMY_LOOK, enemyAnim, FIGURE_SCALE, frameAt, HERO_ANIMS, SMALL, type Anim, type Art, type HeroAnim, type Sprite } from "./art";
 import { EMPTY, T } from "./level";
 import { enemyStats, type Enemy, type Fx, type Player, type Sim } from "./sim";
 
@@ -10,7 +10,7 @@ import { enemyStats, type Enemy, type Fx, type Player, type Sim } from "./sim";
 const VIEW_H = 256;
 const CHUNK = 32;
 const INK = "#0d0b16";
-const COLORS = { grunt: "#8a9a4a", shield: "#6d86a8", brute: "#a5483f", leaper: "#8d5fc0", archer: "#d98a3a", keeper: "#7a1f2b" } as const;
+const COLORS = { grunt: "#8a9a4a", shield: "#6d86a8", brute: "#a5483f", leaper: "#8d5fc0", archer: "#d98a3a", keeper: "#7a1f2b", wisp: "#ffd27a", spitter: "#5fae6a", captain: "#c9a24a" } as const;
 
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; pull: number }
 interface Float { x: number; y: number; text: string; life: number; color: string }
@@ -90,6 +90,7 @@ export class Painter {
         case "roar": this.shake = 8; this.say("IT CALLS FOR HELP"); break;
         case "fell": this.flash = 0.25; break;
         case "respawn": this.first = true; break;
+        case "splat": this.burst(f.x, f.y, 10, "#a8f0a0", 90); break;
         case "spent": this.burst(f.x, f.y + 30, 24, "#a8f0a0", 160, 60); this.say("JUMP POWER SPENT: IT BUILDS AGAIN"); break;
       }
     }
@@ -145,6 +146,10 @@ export class Painter {
     this.hero(p, sim, time);
     for (const saw of sim.saws) if (seen(saw.x)) this.saw(saw.x, saw.y, time);
     for (const shock of sim.shocks) this.shock(shock.x, shock.y, time);
+    for (const blob of sim.blobs) {
+      ctx.fillStyle = "#3d7d4a"; ctx.beginPath(); ctx.arc(Math.round(blob.x), Math.round(blob.y), 4, 0, 7); ctx.fill();
+      ctx.fillStyle = "#a8f0a0"; ctx.fillRect(Math.round(blob.x) - 2, Math.round(blob.y) - 2, 2, 2);
+    }
     for (const arrow of sim.arrows) {
       const way = Math.sign(arrow.vx);
       ctx.fillStyle = "#e8dcc0"; ctx.fillRect(Math.round(arrow.x - (way > 0 ? 10 : 0)), Math.round(arrow.y), 10, 1);
@@ -408,7 +413,7 @@ export class Painter {
    * the figure in the middle, as Unity placed it; its feet are where its standing frame's solid
    * pixels end.
    */
-  private figure(file: string | undefined, standing: string | undefined, x: number, y: number, scale: number, face: number, white: boolean): boolean {
+  private figure(file: string | undefined, standing: string | undefined, x: number, y: number, scale: number, face: number, white: boolean, tint?: string): boolean {
     const sprite = this.art.get(file ?? ""), base = this.art.get(standing ?? "") ?? sprite;
     if (!sprite || !base) return false;
     const { ctx } = this, same = sprite.image.height === base.image.height;
@@ -416,6 +421,7 @@ export class Painter {
     ctx.translate(Math.round(x), Math.round(y));
     ctx.scale(face * scale, scale);
     if (white) ctx.filter = "brightness(3)";
+    else if (tint) ctx.filter = tint;
     ctx.drawImage(sprite.image, -sprite.image.width / 2, -(same ? base.bottom : sprite.bottom));
     ctx.restore();
     return true;
@@ -491,7 +497,7 @@ export class Painter {
     ctx.globalAlpha = dying;
     const anims = ENEMY_ANIMS[e.kind], name = enemyAnim(e.state, e.kind);
     const local = name === "walk" || name === "idle" ? time + e.id : e.state === "strike" ? e.t + stats.windup : e.t;
-    const drawn = this.figure(frameAt(anims[name], local), anims.idle.files[0], e.x, e.y, FIGURE_SCALE * (e.kind === "keeper" ? KEEPER_SCALE : 1), e.face * ENEMY_FACES[e.kind], white);
+    const drawn = this.figure(frameAt(anims[name], local), anims.idle.files[0], e.x, e.y, FIGURE_SCALE * (ENEMY_LOOK[e.kind]?.scale ?? 1), e.face * ENEMY_FACES[e.kind], white, ENEMY_LOOK[e.kind]?.tint);
     if (!drawn) this.standIn(e, time, white);
     ctx.globalAlpha = 1;
     // What it is about to do is told the same way whatever it is drawn with: a mark over its head while it winds up.
@@ -509,6 +515,15 @@ export class Painter {
   }
 
   private standIn(e: Enemy, time: number, white: boolean) {
+    if (e.kind === "wisp") {
+      // A light with a tail, the same with or without the art: the pack has no picture for it.
+      const { ctx } = this, x = Math.round(e.x), y = Math.round(e.y - 5), pulse = 1 + Math.sin(time * 9 + e.id) * 0.25;
+      ctx.fillStyle = white ? "#ffffff" : "#ff9a3d"; ctx.globalAlpha *= 0.35; ctx.beginPath(); ctx.arc(x, y, 7 * pulse, 0, 7); ctx.fill(); ctx.globalAlpha /= 0.35;
+      ctx.fillStyle = white ? "#ffffff" : "#ffd27a"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
+      ctx.fillStyle = "#fff8e0"; ctx.fillRect(x - 1, y - 1, 2, 2);
+      for (let i = 1; i <= 3; i++) { ctx.fillStyle = "#ff9a3d"; ctx.fillRect(Math.round(x - e.vx * 0.05 * i), Math.round(y - e.vy * 0.05 * i + Math.sin(time * 12 + i) * 1.5), 2, 2); }
+      return;
+    }
     const { ctx } = this, stats = enemyStats(e.kind), color = white ? "#ffffff" : COLORS[e.kind], dark = white ? "#ffffff" : INK;
     const walk = e.state === "patrol" || e.state === "chase" || e.state === "charge" ? Math.sin(time * (e.state === "charge" ? 26 : 12) + e.id) : 0;
     const wind = e.state === "windup" ? Math.min(1, e.t / stats.windup) : 0, w = e.w + 4, h = e.h;
@@ -575,7 +590,7 @@ export class Painter {
     if (sim.exitOpen) pool(sim.exit.x, sim.exit.y - 16, 80);
     for (const item of sim.pickups) pool(item.x, item.y, item.what === "gem" ? 16 : 34, 0.7);
     for (const shock of sim.shocks) pool(shock.x, shock.y - 6, 30, 0.8);
-    for (const e of sim.enemies) if (e.kind === "keeper") pool(e.x, e.y - 30, 70, 0.5);
+    for (const e of sim.enemies) if (e.kind === "keeper") pool(e.x, e.y - 30, 70, 0.5); else if (e.kind === "wisp" && e.state !== "dead") pool(e.x, e.y - 5, 34, 0.85);
     this.ctx.imageSmoothingEnabled = true;
     this.ctx.drawImage(this.light, 0, 0);
     this.ctx.imageSmoothingEnabled = false;
