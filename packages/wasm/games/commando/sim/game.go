@@ -20,7 +20,7 @@ package sim
 import "unsafe"
 
 // Version changes whenever a step would play out differently, so a replay knows it is stale.
-const Version = 5
+const Version = 6
 
 const (
 	// Scale is how many units make a pixel.

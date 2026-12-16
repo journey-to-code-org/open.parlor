@@ -113,7 +113,8 @@ func (g *Game) things() {
 				th.VX = step
 			}
 			if g.ready(th) && abs(dx) < 420*Scale {
-				x, y := th.X+10*Scale*th.Facing, th.Y-22*Scale
+				// From the end of its gun, as it is drawn.
+				x, y := th.X+22*Scale*th.Facing, th.Y-30*Scale
 				vx, vy := foeShotSpeed(heat)*th.Facing, int32(0)
 				// Up or down at a slant when you are well above or below, and near.
 				if dy := p.Y - th.Y; abs(dy) > 36*Scale && abs(dx) < 220*Scale {
@@ -155,7 +156,7 @@ func (g *Game) things() {
 			}
 			if g.ready(th) && abs(dx) < 330*Scale {
 				const flight = 64
-				x, y := th.X, th.Y-30*Scale
+				x, y := th.X+16*Scale*th.Facing, th.Y-26*Scale
 				g.addFoeShot(EShot{Kind: 1, X: x, Y: y, VX: (p.X - x) / flight, VY: (p.Y - 8*Scale - y - gravity/2*flight*flight/2) / flight}, Thrower)
 			}
 		case Torcher:
@@ -168,7 +169,7 @@ func (g *Game) things() {
 			if th.N > 0 {
 				th.State = 1
 				if th.Anim%3 == 0 {
-					g.addFoeShot(EShot{Kind: 2, X: th.X + 12*Scale*th.Facing, Y: th.Y - 20*Scale, VX: 640 * th.Facing, Life: 34}, Torcher)
+					g.addFoeShot(EShot{Kind: 2, X: th.X + 20*Scale*th.Facing, Y: th.Y - 26*Scale, VX: 640 * th.Facing, Life: 34}, Torcher)
 					th.N--
 				}
 			} else if g.ready(th) && abs(dx) < 130*Scale {

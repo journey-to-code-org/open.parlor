@@ -16,14 +16,48 @@ var guns = [5]gun{
 
 // How far a Freaking huge shell reaches when it goes off, and what it does to what is in reach.
 const (
+	// Half the height of a shot: it hits what it overlaps, not only what its middle is inside.
+	shotHalf  = 3 * Scale
 	boomReach = 44 * Scale
 	boomDmg   = 5
 )
 
-// Where a shot leaves a player, in pixels from their feet, by aim.
-var muzzle = [8][2]int32{
-	AimE: {12, -21}, AimNE: {10, -30}, AimN: {2, -36}, AimNW: {-10, -30},
-	AimW: {-12, -21}, AimSW: {-8, -8}, AimS: {0, -4}, AimSE: {8, -8},
+// Where a shot leaves a player's gun, in pixels from their feet as they face right. These are
+// measured off the pictures the page draws for each of the two (the tip of Zu's pistol, the mouth
+// of Bra's cannon), so a shot starts where the gun is seen to be. Change the pictures a pose uses
+// (src/commando/sprites.ts) and these change with them.
+type tip [2]int32
+
+type muzzles struct {
+	stand, run, up, air, airDown, airSlant, prone tip
+}
+
+var muzzle = [MaxPlayers]muzzles{
+	{stand: tip{25, -29}, run: tip{16, -29}, up: tip{12, -42}, air: tip{25, -31}, airDown: tip{8, -14}, airSlant: tip{22, -26}, prone: tip{21, -16}},
+	{stand: tip{20, -22}, run: tip{21, -23}, up: tip{19, -40}, air: tip{20, -26}, airDown: tip{8, -12}, airSlant: tip{20, -22}, prone: tip{28, -12}},
+}
+
+// muzzleOf is where player i's shot starts, from their feet, as they stand and aim now.
+func (g *Game) muzzleOf(i int32) (int32, int32) {
+	p := &g.P[i]
+	m := &muzzle[i]
+	at := m.stand
+	up := p.Aim == AimN || p.Aim == AimNE || p.Aim == AimNW
+	switch {
+	case p.Pose == Prone:
+		at = m.prone
+	case up:
+		at = m.up
+	case p.Pose == Air && p.Aim == AimS:
+		at = m.airDown
+	case p.Pose == Air && (p.Aim == AimSE || p.Aim == AimSW):
+		at = m.airSlant
+	case p.Pose == Air:
+		at = m.air
+	case p.Pose == Run:
+		at = m.run
+	}
+	return at[0] * p.Facing, at[1]
 }
 
 // The way each aim points, in 256ths.
@@ -54,18 +88,15 @@ func (g *Game) addShot(sh Shot) {
 func (g *Game) fire(i int32) {
 	p := &g.P[i]
 	w := guns[p.Weapon]
-	at := muzzle[p.Aim]
-	if p.Pose == Prone {
-		at = [2]int32{14 * p.Facing, -6}
-	}
+	mx, my := g.muzzleOf(i)
 	d := aimDir[p.Aim]
-	sh := Shot{Live: 1, Owner: i, Kind: p.Weapon, X: p.X + at[0]*Scale, Y: p.Y + at[1]*Scale, VX: d[0] * w.speed / 256, VY: d[1] * w.speed / 256, Dmg: w.dmg, Pierce: w.pierce}
+	sh := Shot{Live: 1, Owner: i, Kind: p.Weapon, X: p.X + mx*Scale, Y: p.Y + my*Scale, VX: d[0] * w.speed / 256, VY: d[1] * w.speed / 256, Dmg: w.dmg, Pierce: w.pierce}
 	g.event(EvShot, i, p.Weapon, sh.X, sh.Y)
 	// Something right up against the gun, between the player and where the shot would start, takes
 	// it at once.
 	for t := range g.Things {
 		th := &g.Things[t]
-		if th.shootable() && th.X+th.W/2 > min(p.X, sh.X) && th.X-th.W/2 < max(p.X, sh.X) && sh.Y > th.Y-th.H && sh.Y < th.Y {
+		if th.shootable() && th.X+th.W/2 > min(p.X, sh.X) && th.X-th.W/2 < max(p.X, sh.X) && sh.Y+shotHalf > th.Y-th.H && sh.Y-shotHalf < th.Y {
 			g.damage(t, sh.Dmg, i)
 			g.endShot(&sh)
 			return
@@ -103,7 +134,7 @@ func (g *Game) shots() {
 		}
 		for t := range g.Things {
 			th := &g.Things[t]
-			if !th.shootable() || sh.Last == int32(t)+1 || sh.X < th.X-th.W/2 || sh.X > th.X+th.W/2 || sh.Y < th.Y-th.H || sh.Y > th.Y {
+			if !th.shootable() || sh.Last == int32(t)+1 || sh.X < th.X-th.W/2 || sh.X > th.X+th.W/2 || sh.Y+shotHalf < th.Y-th.H || sh.Y-shotHalf > th.Y {
 				continue
 			}
 			g.damage(t, sh.Dmg, sh.Owner)

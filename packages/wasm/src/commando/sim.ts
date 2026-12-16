@@ -86,7 +86,7 @@ export interface Shape {
 const SHAPE: (keyof Shape)[] = ["version", "scale", "tile", "screenW", "screenH", "levelW", "levelH", "players", "events", "draws", "drawColumns", "hudColumns", "eventColumns", "hudPlayer", "hudPerPlayer", "places"];
 
 /** The version of the game this page was written for (sim.Version). */
-export const VERSION = 5;
+export const VERSION = 6;
 
 export interface GameEvent {
   kind: number;
