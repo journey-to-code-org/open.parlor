@@ -5,6 +5,7 @@
 // A LevelFile has no pictures of its own. Its stone is drawn from the first level's tile sheet: for
 // each block, the piece the Unity scene used most often for a block with the same neighbours.
 import scene from "./scene1.json";
+import { moreLevels } from "./levels-more";
 import { buildLevel, ENEMY_KINDS, PICKUP_KINDS, SCENE, T, type EnemyKind, type Level, type LevelEvent } from "./level";
 
 /** A level as it is kept: `rows` are its tiles top to bottom, `#` for stone and anything else for air. */
@@ -178,14 +179,14 @@ function theLongRoad(): LevelFile {
   s.fill(42, floor - 1, 53, floor - 1); s.fill(45, floor - 2, 53, floor - 2); s.fill(48, floor - 3, 53, floor - 3);
   events.push({ type: "enemy", kind: "spitter", col: 51, row: floor - 3 }, ...gems(46, floor - 4, 3), { type: "checkpoint", col: 58, row: floor });
   // A long pit under ledges that give way.
-  pit(63, 80);
+  pit(63, 79);
   for (let c = 64; c <= 78; c += 4) events.push({ type: "platform", kind: "falling", col: c, row: floor, len: 2 }, { type: "pickup", what: "gem", col: c, row: floor - 2 });
   events.push({ type: "enemy", kind: "wisp", col: 71, row: floor - 4 }, { type: "enemy", kind: "wisp", col: 77, row: floor - 5 });
   events.push({ type: "enemy", kind: "shield", col: 88, row: floor }, { type: "enemy", kind: "archer", col: 97, row: floor }, { type: "spikes", col: 92, row: floor, len: 2 });
   // Blades, and a wall with the key above it.
   events.push({ type: "saw", col: 103, row: floor, to: { col: 110, row: floor }, period: 2.8 }, { type: "saw", col: 114, row: floor - 5, to: { col: 114, row: floor }, period: 2.4 }, { type: "checkpoint", col: 119, row: floor });
   s.fill(124, floor - 4, 134, floor - 4); s.fill(133, floor - 12, 134, floor - 5);
-  events.push({ type: "ladder", col: 123, row: floor - 4, len: 4 }, { type: "platform", kind: "still", col: 122, row: floor - 4, len: 2 }, { type: "enemy", kind: "leaper", col: 129, row: floor - 4 }, { type: "pickup", what: "key", col: 131, row: floor - 5 });
+  events.push({ type: "ladder", col: 123, row: floor - 4, len: 4 }, { type: "platform", kind: "still", col: 122, row: floor - 4, len: 2 }, { type: "enemy", kind: "leaper", col: 129, row: floor - 4 }, { type: "pickup", what: "key", col: 131, row: floor - 4 });
   events.push({ type: "sign", col: 138, row: floor, text: "A locked gate. The key was back there, up the ladder." }, { type: "door", col: 142, row: floor, height: 9 });
   s.fill(142, 0, 143, floor - 10);
   // Past the gate: the ambush.
@@ -198,7 +199,8 @@ function theLongRoad(): LevelFile {
   return { id: "road", name: "The Long Road", rows: s.rows(), start: { col: 4, row: floor - 2 }, events };
 }
 
-export const BUILT_IN_FILES: LevelFile[] = [theWell(), theLongRoad()];
+/** The Well, the Long Road, and then the nine that get harder (levels-more.ts). */
+export const BUILT_IN_FILES: LevelFile[] = [theWell(), theLongRoad(), ...moreLevels()];
 /** The levels that come with the game, in the order they are played. */
 export const builtInLevels = (): Level[] => [buildLevel(), ...BUILT_IN_FILES.map(buildFromFile)];
 

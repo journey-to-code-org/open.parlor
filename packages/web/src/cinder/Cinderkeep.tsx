@@ -8,7 +8,7 @@ import { loadArt, NO_ART, type Art } from "./art";
 import { Painter } from "./draw";
 import { ACTIONS, Controls, DEFAULT_KEYS, fillSign, keyName, loadKeys, saveKeys, type Action, type Device, type Keys } from "./input";
 import type { Level } from "./level";
-import { buildFromFile, builtInLevels, fetchCustomLevels, tidyLevelFile } from "./levels";
+import { BUILT_IN_FILES, buildFromFile, builtInLevels, fetchCustomLevels, tidyLevelFile } from "./levels";
 import { DT, newProgress, Sim, type Progress } from "./sim";
 import { closeSound, playFx, wakeSound } from "./sound";
 import "./cinder.css";
@@ -234,7 +234,7 @@ export function Cinderkeep({ onLeave }: { onLeave: () => void }) {
   const labels = controls.labels();
   const carryOn = !draft && !!saved && !saved.won && (saved.checkpoint >= 0 || saved.level !== levels[0]!.id);
   void keys;
-  const builtIn = draft ? 0 : 3;
+  const builtIn = draft ? 0 : BUILT_IN_FILES.length + 1;
   return (
     <div className={`cinder cinder--${device}`}>
       <div className="cinder__stage" ref={stageRef}>
