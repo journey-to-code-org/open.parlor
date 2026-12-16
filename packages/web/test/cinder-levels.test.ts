@@ -133,11 +133,11 @@ function walkable(level: Level, gateOpen: boolean) {
 describe("the levels laid out by rule can be walked with the legs he starts with", () => {
   for (const level of builtInLevels().slice(2)) {
     it(level.name, () => {
-      const exit = level.events.find((e) => e.type === "exit")!, shut = walkable(level, false), open = walkable(level, true);
+      const exit = level.events.find((e): e is Extract<LevelEvent, { type: "exit" }> => e.type === "exit")!, shut = walkable(level, false), open = walkable(level, true);
       expect(open(exit.col, exit.row), "the way out").toBe(true);
       const gate = level.events.find((e) => e.type === "door");
       if (gate) {
-        const keyAt = level.events.find((e) => e.type === "pickup" && e.what === "key")!;
+        const keyAt = level.events.find((e): e is Extract<LevelEvent, { type: "pickup" }> => e.type === "pickup" && e.what === "key")!;
         expect([-1, 0, 1].some((d) => shut(keyAt.col + d, keyAt.row)), "the key, before the gate is open").toBe(true);
         expect(shut(exit.col, exit.row), "the gate does stand in the way").toBe(false);
       }
