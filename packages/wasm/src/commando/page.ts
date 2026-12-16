@@ -34,6 +34,7 @@ import { D, DRAW, EVENT, FLAG, H, INPUT, PHASE, POSE, THING, TILE, loadCommando,
 import { SCENES, drawScene } from "./scenery.ts";
 import { confirm, meter, play, song, toggleMute, wake } from "./sound.ts";
 import { BIG_BOOM, BOOM, LOOKS, playerFrame, thingFrame, wreck, type Atlas } from "./sprites.ts";
+import { touchControls } from "./touch.ts";
 import "./page.css";
 
 const W = 480;
@@ -55,8 +56,11 @@ root.innerHTML = `
 const canvas = root.querySelector("canvas")!;
 const ctx = canvas.getContext("2d")!;
 
+/** Whether a finger has touched the page: the controls are on the screen, and the words say "tap". */
+let touching = false;
 function fit() {
-  const scale = Math.min(innerWidth / W, (innerHeight - 48) / HGT);
+  // On a touchscreen the line about the keys is gone, and the game has the whole screen.
+  const scale = Math.min(innerWidth / W, (innerHeight - (touching ? 0 : 48)) / HGT);
   canvas.style.width = `${Math.floor(W * scale)}px`;
   canvas.style.height = `${Math.floor(HGT * scale)}px`;
 }
@@ -185,6 +189,30 @@ addEventListener("keyup", (e) => {
 });
 addEventListener("blur", () => (keys = 0));
 addEventListener("pointerdown", wake);
+
+// A touchscreen: the controls come up at the first touch, and a tap starts a game or the next one.
+const touch = touchControls(root, {
+  pause: () => mode === "play" && (paused = !paused),
+  mute: () => void toggleMute(),
+  quit: () => (mode = "title"),
+});
+addEventListener(
+  "pointerdown",
+  (e) => {
+    if (e.pointerType === "touch" && !touching) {
+      touching = true;
+      document.documentElement.classList.add("touching");
+      touch.show();
+      fit();
+    }
+    if ((e.target as HTMLElement).closest?.(".bar, a")) return;
+    if (e.pointerType === "mouse" && e.target !== canvas) return;
+    if (mode === "title") begin(1);
+    else if (over && clock - since.over > 50) begin(players);
+    else if (paused) paused = false;
+  },
+  true,
+);
 
 /** A pad's buttons and stick, as an input byte: the standard mapping's A jumps, X or the right trigger shoots, B dashes. */
 function pad(which: number): number {
@@ -448,7 +476,7 @@ function frame(now: number) {
         continue;
       }
       // Bra is whoever holds a second pad, or the computer.
-      game.step(demo ? game.bot(0) : keys | pad(0), players === 2 ? (pads() > 1 ? pad(1) : game.bot(1)) : 0);
+      game.step(demo ? game.bot(0) : keys | pad(0) | touch.bits(), players === 2 ? (pads() > 1 ? pad(1) : game.bot(1)) : 0);
       clock++;
       if (shake > 0) shake--;
       for (const event of game.events()) happened(event);
@@ -585,7 +613,7 @@ function drawTitle(now: number) {
   ctx.save();
   ctx.translate(W / 2, 220);
   ctx.scale(beat, beat);
-  text("PRESS ENTER TO START", 0, 0, 13, "#ffd75a", "center");
+  text(touching ? "TAP TO START" : "PRESS ENTER TO START", 0, 0, 13, "#ffd75a", "center");
   ctx.restore();
   ctx.globalAlpha = 1;
   text("1  ONE PLAYER      2  TWO PLAYERS (BRA IS THE COMPUTER, OR A SECOND PAD)", W / 2, 238, 7, "#fff", "center");
@@ -898,7 +926,7 @@ function draw(now: number) {
   if (over) {
     ctx.fillStyle = `rgba(11, 8, 16, ${0.55 * easeOut((clock - since.over) / 40)})`;
     ctx.fillRect(0, 0, W, HGT);
-    band("GAME OVER", clock - since.over, 0, `${newBest ? "A NEW BEST · " : ""}YOU REACHED STAGE ${stage} · SEED ${seed} · ENTER TO GO AGAIN`, "#ff7a5a");
+    band("GAME OVER", clock - since.over, 0, `${newBest ? "A NEW BEST · " : ""}YOU REACHED STAGE ${stage} · SEED ${seed} · ${touching ? "TAP" : "ENTER"} TO GO AGAIN`, "#ff7a5a");
   } else if (paused) band("PAUSED", 999, 0);
   else if (hud[H.PHASE] === PHASE.CLEARED) {
     band("STAGE CLEARED", clock - since.cleared, 0);
@@ -927,5 +955,6 @@ function draw(now: number) {
 
 // For checking the sound by measurement (?probe): what is coming out right now.
 if (params.has("probe")) Object.assign(window, { commandoProbe: { meter, wake, song } });
+if (params.has("probe")) Object.assign(window, { commandoTouch: () => ({ bits: touch.bits(), x: seats[0]!.x, mode, shown: touch.shown() }) });
 if (params.has("players")) begin(params.get("players") === "2" ? 2 : 1);
 requestAnimationFrame(frame);
