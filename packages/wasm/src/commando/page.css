@@ -1,0 +1,25 @@
+html,
+body {
+  margin: 0;
+  background: #0d0b12;
+  color: #cfc8d8;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+#commando {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 8px;
+}
+#commando canvas {
+  image-rendering: pixelated;
+  display: block;
+}
+#commando .keys {
+  margin: 0;
+  max-width: 720px;
+  text-align: center;
+}
+#commando a {
+  color: #e0b020;
+}

@@ -1,0 +1,122 @@
+// Parlor Commando's Go module, as the page loads it. The game's own rules are tested in Go
+// (games/commando/sim, `go test ./...`); this checks that the .wasm is the same game: the bots'
+// game in replay.json, written by native Go, comes to the same tic, score and hash here.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, test } from "vitest";
+import { D, DRAW, EVENT, H, INPUT, PHASE, TILE, VERSION, loadCommando } from "../src/commando/sim.ts";
+
+const dir = join(import.meta.dirname, "../games/commando");
+const replay = JSON.parse(readFileSync(join(dir, "replay.json"), "utf8")) as {
+  version: number;
+  seed: number;
+  players: number;
+  inputs: [number, number, number][];
+  tics: number;
+  phase: number;
+  score: number;
+  hash: number;
+};
+
+let module: WebAssembly.Module;
+beforeAll(async () => {
+  module = await WebAssembly.compile(readFileSync(join(dir, "commando.wasm")));
+});
+
+describe("the module", () => {
+  test("asks only for the WASI host/go.ts gives, and no files", () => {
+    const given = ["args_get", "args_sizes_get", "clock_time_get", "environ_get", "environ_sizes_get", "fd_write", "poll_oneoff", "proc_exit", "random_get", "sched_yield"];
+    for (const { module: from, name } of WebAssembly.Module.imports(module)) {
+      expect(from).toBe("wasi_snapshot_preview1");
+      expect(given).toContain(name);
+    }
+  });
+
+  test("was built from the version of the game this page is for", async () => {
+    const game = await loadCommando(module);
+    expect(game.shape.version).toBe(VERSION);
+    expect(replay.version).toBe(VERSION);
+    expect(game.shape.screenW).toBe(480);
+    expect(game.shape.screenH).toBe(270);
+  });
+});
+
+describe("the same game as native Go", () => {
+  test("the bots' game in replay.json comes out the same in the .wasm", async () => {
+    const game = await loadCommando(module);
+    game.start(replay.seed, replay.players);
+    let phase = PHASE.PLAYING as number;
+    for (const [a, b, count] of replay.inputs) for (let n = 0; n < count; n++) phase = game.step(a, b);
+    const hud = game.frame().hud;
+    expect(hud[H.TIC]).toBe(replay.tics);
+    expect(phase).toBe(replay.phase);
+    expect((hud[H.SCORE0] ?? 0) + (hud[H.SCORE1] ?? 0)).toBe(replay.score);
+    expect(game.hash()).toBe(replay.hash);
+  });
+
+  test("the bots in the module play the same game as the bots that wrote replay.json", async () => {
+    const game = await loadCommando(module);
+    game.start(replay.seed, replay.players);
+    let phase = PHASE.PLAYING as number;
+    for (let t = 0; t < 60 * 60 * 3 && phase === PHASE.PLAYING; t++) phase = game.step(game.bot(0), game.bot(1));
+    expect(phase).toBe(PHASE.CLEARED);
+    expect(game.hash()).toBe(replay.hash);
+  });
+
+  test("two modules given the same inputs stay the same game, tic by tic", async () => {
+    const [a, b] = await Promise.all([loadCommando(module), loadCommando(module)]);
+    a.start(42, 2);
+    b.start(42, 2);
+    let x = 12345;
+    for (let t = 0; t < 2000; t++) {
+      x = (x * 1103515245 + 12345) >>> 0;
+      const p1 = (x >>> 8) & 255 | INPUT.RIGHT;
+      const p2 = (x >>> 16) & 255;
+      a.step(p1, p2);
+      b.step(p1, p2);
+      if (t % 100 === 0) expect(a.hash()).toBe(b.hash());
+    }
+    expect(a.hash()).toBe(b.hash());
+  });
+});
+
+describe("what the page reads", () => {
+  test("a saved game put back in another module carries on as the first", async () => {
+    const [a, b] = await Promise.all([loadCommando(module), loadCommando(module)]);
+    a.start(5, 1);
+    for (let t = 0; t < 600; t++) a.step(a.bot(0));
+    b.load(a.save());
+    expect(b.hash()).toBe(a.hash());
+    for (let t = 0; t < 600; t++) {
+      a.step(a.bot(0));
+      b.step(b.bot(0));
+    }
+    expect(b.hash()).toBe(a.hash());
+    expect(() => b.load(new Uint8Array(10))).toThrow(/another build/);
+  });
+
+  test("the draw list has the players and their shots, and the tiles have ground", async () => {
+    const game = await loadCommando(module);
+    game.start(1, 2);
+    for (let t = 0; t < 20; t++) game.step(INPUT.FIRE | INPUT.RIGHT, INPUT.FIRE);
+    const { hud, rows } = game.frame();
+    const kinds = Array.from({ length: hud[H.DRAWS] ?? 0 }, (_, r) => rows[r * D.COUNT + D.KIND]);
+    expect(kinds.filter((k) => k === DRAW.PLAYER)).toHaveLength(2);
+    expect(kinds).toContain(DRAW.SHOT);
+    expect(kinds).toContain(DRAW.TARGET);
+    expect(hud[H.LIVES0]).toBe(3);
+    const tiles = game.tiles();
+    expect(tiles[game.shape.levelW * (game.shape.levelH - 1)]).toBe(TILE.SOLID);
+  });
+
+  test("a jump and a shot are events of the step they happen in", async () => {
+    const game = await loadCommando(module);
+    game.start(1, 1);
+    game.step(INPUT.JUMP | INPUT.FIRE);
+    const kinds = game.events().map((e) => e.kind);
+    expect(kinds).toContain(EVENT.JUMP);
+    expect(kinds).toContain(EVENT.SHOT);
+    game.step(INPUT.JUMP);
+    expect(game.events().map((e) => e.kind)).not.toContain(EVENT.JUMP);
+  });
+});

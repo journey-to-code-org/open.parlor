@@ -20,8 +20,11 @@ export default defineConfig({
     // The engine's .wasm is fetched and compiled as it streams in, not inlined into the script.
     assetsInlineLimit: 0,
     target: "es2022",
-    // Four pages: the game, the editor for its pictures and sounds, the stockroom sim and the card battler.
-    rollupOptions: { input: { game: local("index.html"), editor: local("editor/index.html"), market: local("market/index.html"), battler: local("battler/index.html") } },
+    // Five pages: the game, the editor for its pictures and sounds, the stockroom sim, the card battler,
+    // and the run-and-gun whose game is Go.
+    rollupOptions: {
+      input: { game: local("index.html"), editor: local("editor/index.html"), market: local("market/index.html"), battler: local("battler/index.html"), commando: local("commando/index.html") },
+    },
   },
   resolve: {
     alias: {

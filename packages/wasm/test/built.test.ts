@@ -9,7 +9,8 @@ const games = join(import.meta.dirname, "../games");
 test.each([
   { name: "shooter", file: "shooter.wasm", build: "npm run engine" },
   { name: "market", file: "market.wasm", build: "npm run market" },
-])("$name's .wasm was compiled from the C as it is now (if not: $build -w @open-parlor/wasm)", ({ name, file }) => {
+  { name: "commando", file: "commando.wasm", build: "npm run commando" },
+])("$name's .wasm was compiled from the source as it is now (if not: $build -w @open-parlor/wasm)", ({ name, file }) => {
   const game = join(games, name);
   const built = JSON.parse(readFileSync(join(game, `${file}.json`), "utf8")) as { sources: string };
   expect(built.sources).toBe(sourcesHash(game));
