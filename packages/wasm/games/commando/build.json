@@ -1,0 +1,4 @@
+{
+  "sources": [".", "sim"],
+  "output": "commando.wasm"
+}

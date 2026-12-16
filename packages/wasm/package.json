@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "engine": "node scripts/build-engine.mjs shooter",
     "market": "node scripts/build-engine.mjs market",
+    "commando": "node scripts/build-go.mjs commando",
     "typecheck": "tsc -p tsconfig.json --noEmit && svelte-check --tsconfig ./tsconfig.json && zubra types ../ui/src --dir .zubra/types-solid --framework solid && tsc -p tsconfig.market.json --noEmit",
     "test": "vitest run",
     "build:net": "tsc -p tsconfig.net.json",
