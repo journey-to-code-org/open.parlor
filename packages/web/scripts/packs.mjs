@@ -2,7 +2,8 @@
 // with each kind of game (a pack), from the manifest Vite writes. A pack is named in
 // src/offline/packs.json by the screens it is for; its files are those screens' own, and whatever
 // they bring with them that the core doesn't already have. A file two packs share is in both, so
-// it is kept while either is.
+// it is kept while either is. A pack can also claim files the build copies as they are (public/),
+// by a pattern for their paths under dist (`files`): a game's pictures, say.
 //
 // Anything nobody claims goes in the core: a file is never left out by accident.
 
@@ -36,10 +37,10 @@ export function sortFiles(manifest, packs, files) {
       const missing = (pack.entries ?? []).filter((key) => !manifest[key]);
       if (missing.length) throw new Error(`packs: "${pack.id}" names ${missing.join(", ")}, which the build doesn't have`);
       if (!entries.length) throw new Error(`packs: "${pack.id}" has nothing in it`);
-      return [pack.id, entries];
+      return [pack.id, { entries, files: pack.files ? new RegExp(pack.files) : null }];
     }),
   );
-  const packed = new Set([...claimed.values()].flat());
+  const packed = new Set([...claimed.values()].flatMap((c) => c.entries));
   // The core: the page itself and what it imports outright, and every screen fetched later that no pack has claimed.
   const core = new Set();
   for (const key of keys) {
@@ -48,8 +49,11 @@ export function sortFiles(manifest, packs, files) {
   }
   const out = {};
   const inPack = new Set();
-  for (const [id, entries] of claimed) {
-    const own = new Set(entries.flatMap((key) => closure(manifest, key)).filter((file) => !core.has(file) && all.has(file)));
+  // Files a pack claims by their path are that pack's, and not the core's, whatever else they are.
+  const byPath = (file) => [...claimed.values()].some((c) => c.files?.test(file));
+  for (const file of [...core]) if (byPath(file)) core.delete(file);
+  for (const [id, { entries, files: pattern }] of claimed) {
+    const own = new Set([...entries.flatMap((key) => closure(manifest, key)), ...(pattern ? files.filter((file) => pattern.test(file)) : [])].filter((file) => !core.has(file) && all.has(file)));
     out[id] = [...own].sort();
     for (const file of own) inPack.add(file);
   }
