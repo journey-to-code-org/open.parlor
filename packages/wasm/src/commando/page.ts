@@ -259,6 +259,16 @@ let shows: Show[] = [];
 const motion = new Motion();
 /** Moments, as the tic they began at, for what eases in and out afterwards. */
 const since = { stage: -999, banner: -999, cleared: -999, over: -999, boom: -999, lightning: -999, flicker: -999, bossHit: -999 };
+/**
+ * How much is left of something that began at tic `at` and fades over `length` tics: 1 as it
+ * begins, 0 once it is over, and 0 for a moment the clock hasn't reached. (Before this, a moment
+ * kept from the last game, later than the new game's clock, came out hundreds of times too strong:
+ * the screen went white when a game was left and another started.)
+ */
+function fading(at: number, length: number): number {
+  const gone = clock - at;
+  return gone < 0 ? 0 : Math.max(0, 1 - gone / length);
+}
 let bannerWords = "";
 let bannerRed = false;
 let shake = 0;
@@ -299,6 +309,11 @@ function begin(count: number) {
   shows = [];
   motion.bits = [];
   clock = 0;
+  // Every moment kept is in the last game's tics: forget them, as the clock starts again.
+  for (const key of Object.keys(since) as (keyof typeof since)[]) since[key] = -999;
+  shake = 0;
+  bannerWords = "";
+  bannerRed = false;
   over = false;
   paused = false;
   keys = 0;
@@ -644,7 +659,7 @@ function draw(now: number) {
   // and a little bigger than the screen so its own painted floor sinks behind the ground.
   const back = Math.floor(cam / 4);
   if (air.lightning && !calm && clock - since.lightning > 200 && Math.random() < 0.006) since.lightning = clock;
-  const flash = air.lightning && !calm ? Math.max(0, 1 - (clock - since.lightning) / 26) : 0;
+  const flash = air.lightning && !calm ? fading(since.lightning, 26) : 0;
   for (let i = Math.floor(back / W); i * W - back < W + 8; i++) {
     const x = i * W - back;
     ctx.save();
@@ -861,14 +876,14 @@ function draw(now: number) {
       }
     }
     // A flash when something big goes up; red at the edges when hurt, on the last heart, or warned.
-    const bang = 1 - (clock - since.boom) / 16;
+    const bang = fading(since.boom, 16);
     if (bang > 0) {
       ctx.fillStyle = `rgba(255, 240, 210, ${0.28 * bang})`;
       ctx.fillRect(0, 0, W, HGT);
     }
     let red = 0;
     for (let i = 0; i < (hud[H.SEATS] ?? 1); i++) {
-      red = Math.max(red, 0.42 * (1 - (clock - seats[i]!.hurt) / 26));
+      red = Math.max(red, 0.42 * fading(seats[i]!.hurt, 26));
       const [lives = 0, , hearts = 0] = hud.subarray(H.PLAYER + i * H.PER_PLAYER, H.PLAYER + (i + 1) * H.PER_PLAYER);
       if (hearts === 1 && lives > 0) red = Math.max(red, 0.13 + 0.06 * Math.sin(t * 6));
     }
@@ -907,7 +922,7 @@ function draw(now: number) {
     // The boss's health runs down to what it is, and the bar jumps when it is hit.
     const hp = Math.max(0, hud[H.BOSS] ?? 0);
     bossShown = bossShown < hp ? hp : bossShown - Math.max(0.2, (bossShown - hp) / 10);
-    const jump = calm ? 0 : Math.max(0, 1 - (clock - since.bossHit) / 8) * 1.5 * Math.sin(clock * 2.5);
+    const jump = calm ? 0 : fading(since.bossHit, 8) * 1.5 * Math.sin(clock * 2.5);
     const y = HGT - 14 + jump;
     ctx.fillStyle = "rgba(11, 8, 16, .7)";
     ctx.fillRect(W / 2 - 102, y, 204, 8);
