@@ -45,6 +45,22 @@ describe("sorting the build into a core and packs", () => {
     expect(sorted.core.filter((file: string) => packed.has(file))).toEqual([]);
   });
 
+  it("gives a pack the copied files it claims by their path, and takes them out of the core", () => {
+    const pictures = ["a/art/one.png", "a/art/two.png"];
+    const sorted = sortFiles(manifest, [{ id: "a", entries: ["src/a/ATable.tsx"], files: "^a/art/" }, ...config.slice(1)], [...files, ...pictures]);
+    expect(sorted.packs.a).toEqual(["a/art/one.png", "a/art/two.png", "assets/ATable.css", "assets/ATable.js", "assets/shared.js"]);
+    expect(sorted.core.some((file: string) => file.startsWith("a/art/"))).toBe(false);
+  });
+
+  it("keeps the always-kept core small: no game's pictures in it", () => {
+    // Every visitor's device fetches the core on its first visit, whether or not they play anything.
+    // A game's pictures and songs belong in its pack (offline/packs.json, `files`).
+    const cinder = packs.find((p) => p.id === "cinder")!;
+    const sorted = sortFiles({ "index.html": { file: "assets/index.js", isEntry: true }, "src/cinder/Cinderkeep.tsx": { file: "assets/Cinderkeep.js", isDynamicEntry: true } }, [cinder], ["index.html", "assets/index.js", "assets/Cinderkeep.js", "cinder/art/PlatformerSet1/main_lev_build.png", "cinder/art/Hero and Opponents/Sprites/Player/Run/run-1.png"]);
+    expect(sorted.core).toEqual(["assets/index.js", "index.html"]);
+    expect(sorted.packs.cinder).toContain("cinder/art/PlatformerSet1/main_lev_build.png");
+  });
+
   it("refuses a pack that names a screen the build doesn't have, or has nothing in it", () => {
     expect(() => sortFiles(manifest, [{ id: "gone", entries: ["src/gone/Gone.tsx"] }], files)).toThrow(/gone/);
     expect(() => sortFiles(manifest, [{ id: "none", match: "nothing-like-this" }], files)).toThrow(/nothing in it/);
