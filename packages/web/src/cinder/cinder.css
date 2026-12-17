@@ -1,0 +1,54 @@
+/* Cinderkeep: the screen fills the page; on a phone held upright the picture sits at the top and the
+   thumbs have the rest, and on its side the controls lie over the picture's lower corners. */
+.cinder { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: #0d0b16; color: #f3ecdc; font-family: ui-monospace, Menlo, Consolas, monospace; touch-action: none; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+.cinder__stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.cinder__screen { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; image-rendering: pixelated; }
+.cinder__pause { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 40px; height: 40px; border: 1px solid #54496e; border-radius: 8px; background: rgba(13, 11, 22, 0.6); color: #f3ecdc; font-size: 14px; }
+
+.cinder__sheet { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px max(20px, env(safe-area-inset-right)) 20px max(20px, env(safe-area-inset-left)); background: rgba(13, 11, 22, 0.86); text-align: center; overflow-y: auto; user-select: text; }
+.cinder__sheet h1 { margin: 0; font-size: clamp(28px, 7vw, 54px); letter-spacing: 0.08em; color: #ffd27a; text-shadow: 0 0 24px rgba(255, 150, 60, 0.55), 3px 3px 0 #3a0d15; }
+.cinder__sheet h2 { margin: 0; font-size: 24px; letter-spacing: 0.08em; color: #ffd27a; }
+.cinder__lede { margin: 0; max-width: 46ch; line-height: 1.5; font-size: 14px; color: #d9d0e6; }
+.cinder__small { margin: 0; max-width: 60ch; font-size: 12px; line-height: 1.5; color: #a79fba; }
+.cinder__buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 520px; }
+.cinder__tally { display: flex; gap: 28px; margin: 4px 0; }
+.cinder__tally dt { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: #a79fba; }
+.cinder__tally dd { margin: 2px 0 0; font-size: 24px; color: #fff3c4; }
+.cinder__keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: min(100%, 460px); text-align: left; font-size: 13px; }
+.cinder__keys li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; }
+.cinder__keys kbd { padding: 3px 8px; border: 1px solid #54496e; border-radius: 6px; background: #1c1730; color: #fff3c4; font: inherit; white-space: nowrap; }
+.cinder__keys button { padding: 4px 10px; border: 1px solid #54496e; border-radius: 6px; background: none; color: #f3ecdc; font: inherit; cursor: pointer; }
+.cinder__keys button:disabled { opacity: 0.4; }
+
+.cinder__full { right: calc(max(8px, env(safe-area-inset-right)) + 48px); font-size: 18px; }
+.cinder__sound { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: center; font-size: 13px; color: #d9d0e6; }
+.cinder__sound label { display: flex; align-items: center; gap: 8px; }
+.cinder__sound input { width: 150px; accent-color: #ffd27a; }
+
+.cinder__levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: min(100%, 460px); text-align: left; font-size: 14px; }
+.cinder__levels li { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid #3a3348; border-radius: 8px; background: rgba(28, 23, 48, 0.7); }
+.cinder__levels small { grid-row: 2; color: #a79fba; font-size: 11px; }
+.cinder__levels button { grid-row: 1 / span 2; grid-column: 2; padding: 6px 14px; border: 1px solid #ffd27a; border-radius: 6px; background: none; color: #ffd27a; font: inherit; cursor: pointer; }
+
+.cinder__pad { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: stretch; gap: 12px; height: min(46vh, 300px); padding: 10px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+.cinder__stick { position: relative; flex: 1 1 50%; border: 1px dashed #3a3348; border-radius: 16px; }
+.cinder__hint { position: absolute; inset: 0; display: grid; place-items: center; color: #54496e; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; pointer-events: none; }
+.cinder__ring { position: absolute; width: 96px; height: 96px; margin: -48px 0 0 -48px; border: 2px solid #54496e; border-radius: 50%; pointer-events: none; }
+.cinder__ring i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: #ffd27a; opacity: 0.85; }
+.cinder__thumbs { flex: 0 0 auto; display: grid; grid-template-columns: repeat(2, 76px); grid-template-rows: repeat(2, 76px); gap: 10px; align-self: end; }
+.cinder__b { border: 2px solid #54496e; border-radius: 50%; background: rgba(40, 34, 60, 0.75); color: #f3ecdc; font: 600 12px ui-monospace, Menlo, Consolas, monospace; touch-action: none; }
+.cinder__b:active { background: #54496e; }
+.cinder__b--jump { border-color: #7df0ff; }
+.cinder__b--attack { border-color: #ffb347; }
+.cinder__b--roll { border-color: #8fd3a8; }
+.cinder__b--block { border-color: #8a97b8; }
+
+/* A phone on its side, or anything wide and short: the controls lie over the picture. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .cinder__pad { position: absolute; inset: auto 0 0 0; height: 62%; pointer-events: none; }
+  .cinder__stick, .cinder__thumbs { pointer-events: auto; }
+  .cinder__stick { flex: 0 0 42%; border-color: transparent; }
+  .cinder__hint { align-items: end; padding-bottom: 8px; }
+  .cinder__thumbs { grid-template-columns: repeat(2, 68px); grid-template-rows: repeat(2, 68px); }
+  .cinder__b { background: rgba(40, 34, 60, 0.45); }
+}

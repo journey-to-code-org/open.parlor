@@ -56,6 +56,7 @@ export const routes: Routes = [
       { path: "designs", title: title("designs"), loadComponent: () => import("./pages/designs").then((m) => m.DesignsPage) },
       { path: "courses", title: title("courses"), loadComponent: () => import("./pages/courses").then((m) => m.CoursesPage) },
       { path: "shootout", title: title("shootout"), loadComponent: () => import("./pages/shootout").then((m) => m.ShootoutPage) },
+      { path: "keep", title: title("keep"), loadComponent: () => import("./pages/keep").then((m) => m.KeepPage) },
       { path: "activity", title: title("activity"), loadComponent: () => import("./pages/activity").then((m) => m.ActivityPage) },
     ],
   },

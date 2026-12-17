@@ -10,5 +10,6 @@ export const SECTIONS = [
   { value: "designs", label: "Card designs" },
   { value: "courses", label: "Courses & lanes" },
   { value: "shootout", label: "Road to the Shootout" },
+  { value: "keep", label: "Cinderkeep levels" },
   { value: "activity", label: "Activity" },
 ] as const;

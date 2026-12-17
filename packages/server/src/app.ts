@@ -21,6 +21,7 @@ import { createSpectate } from "./spectate.js";
 import { createTv } from "./tv.js";
 import type { Backups } from "./backup.js";
 import { createCourses } from "./courses.js";
+import { createCinder } from "./cinder.js";
 import { createDesigns } from "./designs.js";
 import { BLOCKED_MESSAGE, createModeration } from "./moderation.js";
 import type { Packs } from "./packs.js";
@@ -186,6 +187,8 @@ export function createCardRoom(
   // The Android app's link to this site (android.ts).
   const android = createAndroid(options.android);
   const tunables = createTunables(rooms.sync);
+  // Cinderkeep's levels made in the admin panel (cinder.ts).
+  const cinder = createCinder(rooms.sync);
   const promote = createPromote(rooms.sync, options.promote);
   const assistant = createAssistant(ai, tunables, promote);
   const github = createGithubLogin({ origin: (request) => publicOrigin(Object.fromEntries(request.headers)) || new URL(request.url).origin, ...options.github });
@@ -206,7 +209,7 @@ export function createCardRoom(
   const spectate = createSpectate(rooms, catalogue, options.spectate);
   // A television as the table and the phones as controllers (tv.ts).
   const tv = createTv(rooms, catalogue, { origin: (request) => publicOrigin(Object.fromEntries(request.headers)) || new URL(request.url).origin, ...options.tv });
-  const moderation = createModeration(rooms, designs, { tableChat: tables, token: options.adminToken, github, houses, catalogue, tunables, promote, assistant, backups: options.backups, packs: options.packs, bots: bots ? () => bots.stats() : undefined, courses });
+  const moderation = createModeration(rooms, designs, { tableChat: tables, token: options.adminToken, github, houses, catalogue, tunables, promote, assistant, backups: options.backups, packs: options.packs, bots: bots ? () => bots.stats() : undefined, courses, cinder });
   // "Report a problem": a player's report becomes an issue on GitHub.
   // With the parlor's own AI key, a report or request can be tidied before it's sent.
   const bugs = createBugs(rooms, { ...(ai.shared ? { tidy: (input) => ai.tidy(input) } : {}), ...options.bugs });
@@ -248,7 +251,7 @@ export function createCardRoom(
   }
   /** The routes that aren't the rooms kit's own. */
   const ours = async (request: Request) =>
-    (await refusal(request)) ?? (await github.fetch(request)) ?? (await moderation.fetch(request)) ?? (await pushRoutes(request)) ?? (await bugs.fetch(request)) ?? (await news.fetch(request)) ?? (await designs.fetch(request)) ?? (await courses.fetch(request)) ?? (await catalogue.fetch(request)) ?? (await tunables.fetch(request)) ?? (await pages.fetch(request)) ?? (await spectate.fetch(request)) ?? (await tv.fetch(request)) ?? (await challenges.fetch(request)) ?? (await devices.fetch(request)) ?? (await calls.fetch(request)) ?? (await foreheads.fetch(request)) ?? (await surprises.fetch(request)) ?? (await standings.fetch(request)) ?? (await rematch.fetch(request)) ?? android.fetch(request) ?? (await lobby.fetch(request)) ?? (await tables.fetch(request)) ?? (await houses.fetch(request));
+    (await refusal(request)) ?? (await github.fetch(request)) ?? (await moderation.fetch(request)) ?? (await pushRoutes(request)) ?? (await bugs.fetch(request)) ?? (await news.fetch(request)) ?? (await designs.fetch(request)) ?? (await courses.fetch(request)) ?? (await catalogue.fetch(request)) ?? (await tunables.fetch(request)) ?? (await cinder.fetch(request)) ?? (await pages.fetch(request)) ?? (await spectate.fetch(request)) ?? (await tv.fetch(request)) ?? (await challenges.fetch(request)) ?? (await devices.fetch(request)) ?? (await calls.fetch(request)) ?? (await foreheads.fetch(request)) ?? (await surprises.fetch(request)) ?? (await standings.fetch(request)) ?? (await rematch.fetch(request)) ?? android.fetch(request) ?? (await lobby.fetch(request)) ?? (await tables.fetch(request)) ?? (await houses.fetch(request));
 
   return {
     rooms,
@@ -321,7 +324,7 @@ export function createCardRoom(
         req.headers.cookie = as.cookie;
         return this.handle(req, res);
       }
-      if (TABLE_CHAT.test(url.pathname) || under(url.pathname, ["/houses", "/challenges", "/lobby", "/push", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/spectate", "/tv", "/bugs", "/news", "/me", "/calls", "/foreheads", "/surprises", "/leaders", "/rematch", "/.well-known/assetlinks.json", ...PAGE_MOUNTS])) {
+      if (TABLE_CHAT.test(url.pathname) || under(url.pathname, ["/houses", "/challenges", "/lobby", "/push", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/cinder/levels", "/spectate", "/tv", "/bugs", "/news", "/me", "/calls", "/foreheads", "/surprises", "/leaders", "/rematch", "/.well-known/assetlinks.json", ...PAGE_MOUNTS])) {
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {
