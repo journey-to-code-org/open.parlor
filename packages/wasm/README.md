@@ -32,6 +32,23 @@ the one the game came with. The published pack is kept beside the parlor's datab
 (`shootout.pack`; see `packages/server/src/packs.ts`). A season is saved in each player's
 browser; nothing of it is kept on the server.
 
+## Equilibrium
+
+At `/wasm/equilibrium/`, behind its own tile. A top-down action RPG made in Godot, in
+[mnichols08/equilibrium](https://github.com/mnichols08/equilibrium): the game is Godot's web
+export, and its rules are Rust compiled to WebAssembly (`eq_web.js` and `eq_web_bg.wasm`), loaded
+beside it. It is not built here. That repository builds and plays it in a browser on every push
+to its main, and keeps the build on its `godot-web` branch; `public/equilibrium/` is a copy of that
+branch, and `VERSION` says which commit it is. To bring over a newer one, run
+Actions > Update Equilibrium (`.github/workflows/update-equilibrium.yml`), or by hand:
+
+    git clone --depth 1 -b godot-web https://github.com/mnichols08/equilibrium /tmp/eq
+    rm -rf packages/wasm/public/equilibrium && mkdir packages/wasm/public/equilibrium
+    cp /tmp/eq/* packages/wasm/public/equilibrium/
+
+It is played alone, in the browser, and needs nothing of the parlor's server. A world is not
+saved between visits yet.
+
 ## The shooter
 
 The engine is [doomgeneric](https://github.com/ozkl/doomgeneric), a port of the Doom engine made

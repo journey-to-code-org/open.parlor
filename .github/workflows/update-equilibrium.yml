@@ -1,0 +1,43 @@
+# Brings Equilibrium over from mnichols08/equilibrium, where it is made, and opens a pull request
+# with it. Run it by hand (Actions > Update Equilibrium > Run workflow). That repository builds the
+# game for the web and plays it in a browser on every push to its main, and keeps the build on its
+# godot-web branch; this copies that branch into packages/wasm/public/equilibrium.
+name: Update Equilibrium
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: update-equilibrium
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the game over
+        run: |
+          git clone --depth 1 -b godot-web https://github.com/mnichols08/equilibrium "$RUNNER_TEMP/equilibrium"
+          rm -rf packages/wasm/public/equilibrium
+          mkdir -p packages/wasm/public/equilibrium
+          cp "$RUNNER_TEMP"/equilibrium/* packages/wasm/public/equilibrium/
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "The parlor already has this build. Nothing to do."
+            exit 0
+          fi
+          commit=$(awk '{print $2}' packages/wasm/public/equilibrium/VERSION)
+          short=${commit:0:7}
+          branch="equilibrium/$short"
+          git config user.name "Mikey Nichols"
+          git config user.email "33106391+mnichols08@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add -A packages/wasm/public/equilibrium
+          git commit -m "Equilibrium from mnichols08/equilibrium $short"
+          git push --force -u origin "$branch"
+          body=$(printf 'Equilibrium from [mnichols08/equilibrium %s](https://github.com/mnichols08/equilibrium/commit/%s), as built and played in a browser there.\n\nMade by the "Update Equilibrium" workflow. A pull request opened by a workflow does not start CI on its own: close and reopen it, or push to it, to run it.' "$short" "$commit")
+          gh pr create --base main --head "$branch" --title "Equilibrium from mnichols08/equilibrium $short" --body "$body" \
+            || echo "::warning::The branch $branch is pushed, but the pull request could not be opened. Open it from the branch."
