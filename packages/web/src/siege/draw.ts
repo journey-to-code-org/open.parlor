@@ -336,6 +336,9 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
           flash = Math.max(flash, 0.6);
           flashColour = "#ffffff";
           break;
+        case "mark":
+          ring(e.x, e.y, SEAT_COLOURS[e.seat ?? 0]!, 40, 30, 30, 100);
+          break;
         case "respawn":
           ring(e.x, e.y, SEAT_COLOURS[e.seat ?? 0]!, 30, 40, 30, 300);
           break;
@@ -643,6 +646,33 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
 
     const things = view.things;
     for (const t of things) if (t.kind === "gate") drawGate(t);
+    // Marks: a beacon a crewmate has put on a hex.
+    for (const t of things)
+      if (t.kind === "mark") {
+        const colour = SEAT_COLOURS[t.seat ?? 0]!;
+        const left = (t.health ?? 1000) / 1000;
+        ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = colour;
+        ctx.globalAlpha = 0.4 + 0.6 * left;
+        ctx.lineWidth = 34;
+        for (let i = 0; i < 2; i++) {
+          const grow = ((time + i * 30) % 60) / 60;
+          ctx.globalAlpha = (1 - grow) * left;
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, 120 + grow * 420, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = left;
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.moveTo(t.x, t.y - 40);
+        ctx.lineTo(t.x - 110, t.y - 260);
+        ctx.lineTo(t.x + 110, t.y - 260);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
+      }
     for (const t of things) if (t.kind.startsWith("tower:")) drawTower(t);
     ctx.globalCompositeOperation = "lighter";
     // Shards.

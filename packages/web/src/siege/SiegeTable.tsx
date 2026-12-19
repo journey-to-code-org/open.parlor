@@ -143,7 +143,12 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
   const flushRef = useRef<() => void>(() => {});
   const orderRef = useRef<(cmd: SiegestormInput["cmd"], col?: number, row?: number, kind?: SiegestormTower) => void>(() => {});
   const [touch] = useState(coarse);
-  const names = stream?.names ?? Array.from({ length: seats }, (_, i) => (watch ? (i === 0 ? "Ace" : `Wingman ${i}`) : i === 0 ? "You" : `Wingman ${i}`));
+  const normalRules = siegestorm.normalize(rules);
+  /** The seat that commands, as the game will make it. */
+  const commanderSeat = seats >= 2 && normalRules.commander === 1 ? 0 : seats >= 2 && normalRules.commander === 2 ? seats - 1 : -1;
+  const iCommand = commanderSeat === me && !spectator;
+  const namesBase = stream?.names ?? Array.from({ length: seats }, (_, i) => (watch ? (i === 0 ? "Ace" : `Wingman ${i}`) : i === 0 ? "You" : `Wingman ${i}`));
+  const names = namesBase.map((n, i) => (i === commanderSeat ? `${n} (commander)` : n));
 
   useEffect(() => {
     const el = canvas.current!;
@@ -238,6 +243,7 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
       }
       const kind = pickRef.current;
       if (kind) give("build", col, row, kind);
+      else if (state.commander === me) give("mark", col, row);
       setChosen(null);
     }
 
@@ -426,10 +432,10 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
       // Hovering a hex with a tower picked: green where it can go, red where it can't.
       let hover: Overlay["hover"] = null;
       const kind = pickRef.current;
-      if (kind && mouse) {
+      if ((kind || state.commander === me) && mouse) {
         const [fx, fy] = screen.toField(mouse.x, mouse.y);
         const cell = hexAt(fx, fy);
-        hover = cell ? { ...cell, ok: !b.closed.includes(cell.row * b.cols + cell.col) && !b.built.some((t) => t.col === cell.col && t.row === cell.row), range: b.shop.find((s) => s.key === kind)!.range } : null;
+        hover = cell ? { ...cell, ok: !b.closed.includes(cell.row * b.cols + cell.col) && !b.built.some((t) => t.col === cell.col && t.row === cell.row), range: kind ? b.shop.find((s) => s.key === kind)!.range : 0 } : null;
       }
       const sticks: Overlay["sticks"] = [...fingers.values()].filter((f) => f.role !== "tap").map((f) => ({ x: f.x, y: f.y, nx: f.nx, ny: f.ny, colour: f.role === "move" ? "#4fc3ff" : "#ff5c7a" }));
       const overlay = { hover, picked: standing ? { col: standing.col, row: standing.row, range: standing.range } : null, sticks, me, watch: watchingRef.current };
@@ -447,7 +453,7 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
       const [x, y] = local(e);
       if (e.pointerType === "mouse") {
         mouse = { x, y, down: true };
-        if (pickRef.current || e.button === 2) {
+        if (pickRef.current || e.button === 2 || state.commander === me) {
           const [fx, fy] = screen.toField(x, y);
           const cell = hexAt(fx, fy);
           if (cell) tapHex(cell.col, cell.row);
@@ -458,7 +464,7 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
       el.setPointerCapture(e.pointerId);
       // Building, a touch is a tap on a hex; otherwise each thumb is a stick.
       const roles = [...fingers.values()].map((f) => f.role);
-      const role = pickRef.current ? "tap" : x < el.clientWidth / 2 && !roles.includes("move") ? "move" : !roles.includes("aim") ? "aim" : "tap";
+      const role = pickRef.current || state.commander === me ? "tap" : x < el.clientWidth / 2 && !roles.includes("move") ? "move" : !roles.includes("aim") ? "aim" : "tap";
       fingers.set(e.pointerId, { role, x, y, nx: x, ny: y, at: performance.now() });
     }
     function move(e: PointerEvent) {
@@ -484,7 +490,7 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
       if (f && performance.now() - f.at < 260 && Math.hypot(f.nx - f.x, f.ny - f.y) < 14) {
         const [fx, fy] = screen.toField(f.x, f.y);
         const cell = hexAt(fx, fy);
-        if (cell && (pickRef.current || game.view(state).build!.built.some((t) => t.col === cell.col && t.row === cell.row))) tapHex(cell.col, cell.row);
+        if (cell && (pickRef.current || state.commander === me || game.view(state).build!.built.some((t) => t.col === cell.col && t.row === cell.row))) tapHex(cell.col, cell.row);
       }
     }
     const onKey = (e: KeyboardEvent) => {
@@ -517,6 +523,12 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
           if (k === "r") underShip(pickRef.current);
           if (k === "enter") give("send");
           if (k === "u" && chosenRef.current) give("upgrade", chosenRef.current.col, chosenRef.current.row);
+          if (k === "m") {
+            const ship = myShip();
+            const at: [number, number] | null = mouse ? screen.toField(mouse.x, mouse.y) : ship ? [ship.x, ship.y] : null;
+            const cell = at ? hexAt(at[0], at[1]) : null;
+            if (cell) give("mark", cell.col, cell.row);
+          }
         }
       }
       if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright", "tab"].includes(k)) e.preventDefault();
@@ -596,7 +608,8 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
 
   const standing = chosen && build ? build.built.find((t) => t.col === chosen.col && t.row === chosen.row) : undefined;
   const nextIn = hud?.next ? Math.ceil(hud.next.inTicks / game.rate) : 0;
-  const canBuild = !watching && !spectator && !ending;
+  const canBuild = !watching && !spectator && !ending && (commanderSeat < 0 || iCommand);
+  const pilotUnderCommand = !watching && !spectator && !ending && commanderSeat >= 0 && !iCommand;
   return (
     <main className="arcade siege">
       <div className="arcade-cabinet">
@@ -654,6 +667,7 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
                   ))}
                   <li>Keys: 1–4 pick a tower, R builds it under your ship (or upgrades what's there), Enter sends the wave, Esc puts the tower down, V switches 3-D and flat.</li>
                   <li>Controller: A builds or upgrades under your ship, X picks the next tower, Y sends the wave.</li>
+                  {commanderSeat >= 0 && <li>Commander: {iCommand ? "you" : names[commanderSeat]} place every tower (for a fifth less) and send the waves; a tap on an empty hex marks it for the pilots. Pilots: fly, shoot and fetch the gold; M marks the hex under the pointer.</li>}
                   {seats > 1 && <li>A crew: fly close to a crewmate and a beam joins you, burning whatever crosses it. Finish what a crewmate started for a crossfire, worth double.</li>}
                 </ul>
                 <div className="arcade-row">
@@ -712,7 +726,19 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
           )}
         </div>
         <div className="arcade-shop siege-shop">
-          {!canBuild || !build ? (
+          {pilotUnderCommand ? (
+            <>
+              <div className="arcade-cell">
+                <small>{names[commanderSeat] ?? "The commander"} builds</small>
+                <b>{touch ? "Fly, shoot, fetch the gold" : "Fly · M marks a hex for the crew"}</b>
+              </div>
+              <span className="arcade-grow" />
+              <button type="button" className="arcade-btn item siege-flush" disabled={!hud?.bombs} title="Flush: clears every bullet, hurts what's near (Space)" onClick={() => flushRef.current()}>
+                <b>Flush</b>
+                <small>{hud?.bombs ?? 0}</small>
+              </button>
+            </>
+          ) : !canBuild || !build ? (
             <>
               <div className="arcade-cell">
                 <small>{spectator ? "At the table" : watching ? "The computer is flying" : "Siege Storm"}</small>
@@ -778,17 +804,19 @@ export function SiegeTable({ rules, seats, seed, watch, stream, onLeave }: Props
                   <small>{hud?.next ? `+${hud.next.bonus}` : "—"}</small>
                 </button>
               )}
-              <button type="button" className="arcade-btn item siege-flush" disabled={!hud?.bombs} title="Flush: clears every bullet, hurts what's near (Space)" onClick={() => flushRef.current()}>
-                <b>Flush</b>
-                <small>{hud?.bombs ?? 0}</small>
-              </button>
+              {!iCommand && (
+                <button type="button" className="arcade-btn item siege-flush" disabled={!hud?.bombs} title="Flush: clears every bullet, hurts what's near (Space)" onClick={() => flushRef.current()}>
+                  <b>Flush</b>
+                  <small>{hud?.bombs ?? 0}</small>
+                </button>
+              )}
             </>
           )}
         </div>
         <div className="arcade-rail low siege-rail">
           <div className="arcade-cell siege-hint">
             <small>Siege Storm{live ? " · live" : ""}</small>
-            <b>{pick ? (touch ? `Tap a hex for a ${pick}` : `Click a hex for a ${pick}`) : watching ? "Watch, or take over" : seats > 1 ? `A crew of ${seats}` : "Hold the gate"}</b>
+            <b>{iCommand && !pick ? (touch ? "You command: tap a hex to mark it" : "You command: click a hex to mark it") : pick ? (touch ? `Tap a hex for a ${pick}` : `Click a hex for a ${pick}`) : watching ? "Watch, or take over" : seats > 1 ? `A crew of ${seats}` : "Hold the gate"}</b>
           </div>
           <span className="arcade-grow" />
           <button type="button" className="arcade-btn" disabled={no3d} title={no3d ? "This device can't draw it in 3-D" : "3-D or flat (V)"} onClick={switchLook}>
