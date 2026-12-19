@@ -19,6 +19,7 @@ import {
   Shape,
   SphereGeometry,
   TorusGeometry,
+  ShaderMaterial,
   type Material,
   type Texture,
 } from "three";
@@ -120,12 +121,45 @@ export interface ShipModel {
   flames: Mesh[];
   /** Where the guns are, in the ship's own space. */
   guns: [number, number, number][];
+  /** Lights that blink: red on the left tip, green on the right, white at the tail. */
+  lights: Mesh[];
+  /** Where the wing tips are, for vapour trails. */
+  tips: [number, number, number][];
+  /** The flames' shader, whose power follows the throttle. */
+  flame: ShaderMaterial;
 }
 
-/** The player's ship: blue and white, red-striped, two big engines. About 14 long. */
-export function playerShip(kit: Kit): ShipModel {
+/** A flame: white-hot at the nozzle, orange, then nothing, flickering. `uPower` is 0 to about 1.5. */
+export function flameMaterial(hot: number, cool: number): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uPower: { value: 1 }, uHot: { value: new Color(hot) }, uCool: { value: new Color(cool) } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uTime, uPower; uniform vec3 uHot, uCool; varying vec2 vUv;
+      void main(){
+        float t = vUv.y;
+        float flick = 0.85 + 0.15 * sin(uTime * 63.0 + vUv.x * 40.0) * sin(uTime * 41.0);
+        float a = pow(1.0 - t, 1.6) * flick;
+        vec3 c = mix(uHot * 2.0, uCool * 1.8, smoothstep(0.0, 0.45, t));
+        gl_FragColor = vec4(c * a * (0.4 + uPower * 0.6), 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+}
+
+/** The paint a pilot's ship gets: the first is the one in the title picture. */
+export const LIVERIES = [0x5a78c0, 0x4aa06a, 0xd0782a, 0x8a5ac8, 0xc84a5a, 0x3ab0c0] as const;
+
+/** A pilot's ship: blue and white (or another livery), red-striped, two big engines. About 14 long. */
+export function playerShip(kit: Kit, livery: number = LIVERIES[0]): ShipModel {
   const g = new Group();
-  add(g, body(9, 1.25, 0.9, 4), kit.hull);
+  const paint = livery === LIVERIES[0] ? kit.hull : kit.hull.clone();
+  if (paint !== kit.hull) paint.color.set(livery);
+  add(g, body(9, 1.25, 0.9, 4), paint);
   // The spine and its stripe.
   add(g, new BoxGeometry(0.9, 0.5, 6), kit.hullWhite, 0, 0.75, 0.6);
   add(g, new BoxGeometry(0.3, 0.52, 5), kit.red, 0, 0.78, 0.8);
@@ -142,12 +176,13 @@ export function playerShip(kit: Kit): ShipModel {
     const gun = add(g, new CylinderGeometry(0.12, 0.12, 3.2, 6), kit.dark, side * 6.8, -0.1, 2.4);
     gun.rotation.x = Math.PI / 2;
     // Tail fins, canted out.
-    const fin = add(g, wing(2.6, 2.6, 0.9, 1.9, 0.16), kit.hull, side * 1.1, 0.5, 2.6);
+    const fin = add(g, wing(2.6, 2.6, 0.9, 1.9, 0.16), paint, side * 1.1, 0.5, 2.6);
     fin.rotation.z = side * (Math.PI / 2 - 0.35);
     if (side < 0) fin.scale.x = -1;
   }
   // The engines.
   const flames: Mesh[] = [];
+  const flame = flameMaterial(0xfff0d0, 0xff6a1a);
   for (const side of [-1, 1]) {
     const pod = add(g, new CylinderGeometry(0.85, 0.95, 4.2, 12), kit.metal, side * 1.55, -0.1, 3.4);
     pod.rotation.x = Math.PI / 2;
@@ -155,14 +190,24 @@ export function playerShip(kit: Kit): ShipModel {
     ring.rotation.y = 0;
     const core = add(g, new CylinderGeometry(0.7, 0.7, 0.1, 12), lit(0xff8a3a, 1.35), side * 1.55, -0.1, 5.5);
     core.rotation.x = Math.PI / 2;
-    const flame = new Mesh(new ConeGeometry(0.55, 1, 12, 1, true), new MeshBasicMaterial({ color: glow(0xff7a2a, 1.6), transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, blending: AdditiveBlending }));
-    flame.geometry.rotateX(Math.PI / 2);
-    flame.geometry.translate(0, 0, 0.5);
-    flame.position.set(side * 1.55, -0.1, 5.6);
-    g.add(flame);
-    flames.push(flame);
+    const cone = new Mesh(new ConeGeometry(0.6, 1, 14, 1, true), flame);
+    cone.geometry.rotateX(Math.PI / 2);
+    cone.geometry.translate(0, 0, 0.5);
+    cone.position.set(side * 1.55, -0.1, 5.6);
+    g.add(cone);
+    flames.push(cone);
   }
-  return { group: g, flames, guns: [[-6.8, -0.1, -0.5], [6.8, -0.1, -0.5]] };
+  // Navigation lights, and a glow along the canopy's edge.
+  const lights = [
+    add(g, new SphereGeometry(0.22, 8, 6), lit(0xff2a2a, 6), -7.1, 0, 1.2),
+    add(g, new SphereGeometry(0.22, 8, 6), lit(0x2aff6a, 6), 7.1, 0, 1.2),
+    add(g, new SphereGeometry(0.18, 8, 6), lit(0xffffff, 8), 0, 1.15, 3.6),
+  ];
+  lights[2]!.userData.strobe = true;
+  const rim = add(g, new TorusGeometry(0.72, 0.05, 4, 24), lit(0x7ae8ff, 2.5), 0, 0.82, -2.6);
+  rim.scale.set(1, 2.4, 1);
+  rim.rotation.x = Math.PI / 2;
+  return { group: g, flames, guns: [[-6.8, -0.1, -0.5], [6.8, -0.1, -0.5]], lights, tips: [[-7, 0, 1.4], [7, 0, 1.4]], flame };
 }
 
 /** A raider fighter: dark red, forward-swept, a single red eye of an engine. About 11 long. */

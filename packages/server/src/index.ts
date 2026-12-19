@@ -107,7 +107,8 @@ const games = new Rooms({ now: () => performance.now() });
 setInterval(() => games.check(), 250).unref();
 // And the meets (/wasm/meet/<name>), for games where each device runs its own player and only
 // tells the others about it: Road to the Shootout's races. A meet passes on what its members say.
-const meets = new Meets({ now: () => performance.now() });
+// Skyrift's pilots say a lot at once (where every raider is), so a message may run to 3,800 characters.
+const meets = new Meets({ now: () => performance.now(), longest: 3800 });
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",

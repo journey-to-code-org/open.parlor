@@ -55,3 +55,25 @@
   .sky__title::before { background: linear-gradient(180deg, rgba(5, 4, 12, 0.1) 10%, rgba(5, 4, 12, 0.88) 55%); }
   .sky__title { align-items: flex-end; justify-content: center; }
 }
+
+/* Flying together. */
+.sky__field { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #d4e8f2; }
+.sky__field input, .sky__field select { background: #0a1622; color: #e8fbff; border: 1px solid rgba(124, 242, 255, 0.35); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.sky__field input { width: 12ch; }
+.sky__join { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
+.sky__code { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 14px; }
+.sky__code span { font-size: 12px; letter-spacing: 0.15em; text-transform: uppercase; color: #9fc4d4; }
+.sky__code b { font-size: 34px; letter-spacing: 0.25em; color: #7cf2ff; text-shadow: 0 0 16px rgba(90, 220, 255, 0.6); }
+.sky__copy { padding: 6px 12px; border: 1px solid rgba(124, 242, 255, 0.45); border-radius: 6px; background: none; color: #e8fbff; font: inherit; cursor: pointer; }
+.sky__code .share-qr { flex-basis: 100%; }
+.sky__crew { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sky__crew li { padding: 5px 12px; border: 1px solid rgba(125, 255, 154, 0.4); border-radius: 999px; background: rgba(0, 24, 16, 0.5); font-size: 13px; }
+.sky__choose { display: flex; gap: 8px; }
+.sky__choose button { padding: 8px 14px; border: 1px solid rgba(124, 242, 255, 0.35); border-radius: 8px; background: rgba(0, 16, 28, 0.6); color: #d4e8f2; font: inherit; cursor: pointer; }
+.sky__choose button[aria-pressed="true"] { border-color: #ffd24a; color: #ffd24a; box-shadow: 0 0 12px rgba(255, 210, 74, 0.3); }
+.sky__small { margin: 0; max-width: 52ch; font-size: 12px; line-height: 1.5; color: #9fc4d4; }
+.sky__error { margin: 0; color: #ff8a7a; font-size: 13px; }
+.sky__standings { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: min(100%, 380px); }
+.sky__standings li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid rgba(124, 242, 255, 0.25); border-radius: 8px; background: rgba(0, 16, 28, 0.6); }
+.sky__standings li.me { border-color: #ffd24a; }
+.sky__standings span { color: #b8d4e0; font-size: 13px; }
