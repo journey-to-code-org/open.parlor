@@ -713,6 +713,8 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
   });
 
   // ---- Tethers between crewmates.
+  const beaconPool = pool(scene, new CylinderGeometry(0.35, 0.9, 14, 12, 1, true).translate(0, 7, 0), additive(0xffffff, 1.6, 0.5), 12);
+  const beaconRing = pool(scene, new TorusGeometry(1, 0.08, 6, 40).rotateX(Math.PI / 2), glow(0xffffff, 2.8), 24);
   const trailPool = pool(scene, new SphereGeometry(1, 10, 8), additive(0xffffff, 1.8, 0.55), 4 * 22);
   const tetherBeam = pool(scene, new CylinderGeometry(1, 1, 1, 8, 1, true), additive(0xffffff, 2.2, 0.85), 8);
   const tetherCore = pool(scene, new CylinderGeometry(1, 1, 1, 6), glow(0xffffff, 3.4), 8);
@@ -950,6 +952,9 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
           wave(x, z, 9, 1, 40);
           shake = Math.max(shake, 0.8);
           flash = [1, 1, 1, 0.4];
+          break;
+        case "mark":
+          ring(x, z, SEAT_HEX[e.seat ?? 0]!, 0.25, 30, 1, 3);
           break;
         case "respawn":
           ring(x, z, SEAT_HEX[e.seat ?? 0]!, 0.2, 40, 4, 2.5);
@@ -1278,6 +1283,20 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       trail.unshift([p.x, p.y, p.z]);
       if (trail.length > 22) trail.length = 22;
     });
+    beaconPool.begin();
+    beaconRing.begin();
+    for (const t of view.things) {
+      if (t.kind !== "mark") continue;
+      const left = (t.health ?? 1000) / 1000;
+      const c = new Color(SEAT_HEX[t.seat ?? 0]!).multiplyScalar(0.4 + 0.6 * left);
+      beaconPool.put(t.x * K, 0, t.y * K, [1, left, 1], null, c);
+      for (let i = 0; i < 2; i++) {
+        const grow = ((time + i * 30) % 60) / 60;
+        beaconRing.put(t.x * K, 0.3 + grow * 1.5, t.y * K, 1.2 + grow * 3, null, new Color(SEAT_HEX[t.seat ?? 0]!).multiplyScalar((1 - grow) * left));
+      }
+    }
+    beaconPool.end();
+    beaconRing.end();
     trailPool.begin();
     shipTrail.forEach((trail, seat) => {
       const c = new Color(SEAT_HEX[seat]!);

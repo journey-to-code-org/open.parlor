@@ -120,6 +120,9 @@ export function createSiegeSound(fieldWidth: number) {
           hiss(0.9, 0.2, 5000, 60, pan);
           tone(600, 40, 0.9, "sawtooth", 0.1, pan);
           break;
+        case "mark":
+          [880, 1320].forEach((f, i) => setTimeout(() => tone(f, f, 0.12, "sine", 0.06, pan), i * 90));
+          break;
         case "respawn":
           tone(300, 1200, 0.35, "triangle", 0.06, pan);
           break;
