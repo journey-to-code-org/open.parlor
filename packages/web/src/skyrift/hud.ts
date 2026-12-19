@@ -1,7 +1,7 @@
 // The heads-up display, drawn over the 3-D picture on a flat canvas of its own: the sight, boxes
 // round what can be shot, the radar, shield, hull, guns' heat, boost, missiles and the warnings.
 import { Vector3 } from "three";
-import type { Game } from "./game";
+import { DOGFIGHT_TO, type Game } from "./game";
 
 const CYAN = "#7cf2ff", RED = "#ff5a4a", GOLD = "#ffd24a", GREEN = "#7dff9a", DIM = "rgba(124,242,255,0.35)";
 
@@ -20,7 +20,46 @@ function bar(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: nu
 
 export function drawHud(g: CanvasRenderingContext2D, game: Game, w: number, h: number, s: number, aim: { x: number; y: number } | null, thumbs = false) {
   g.clearRect(0, 0, w, h);
-  if (game.state === "dead") return;
+  // The sun's flare: soft rings strung from it through the middle of the screen.
+  const sun = game.sunOnScreen();
+  if (sun) {
+    const sx = sun.x * w, sy = sun.y * h, cx = w / 2, cy = h / 2;
+    const edge = Math.max(0, 1 - Math.hypot(sun.x - 0.5, sun.y - 0.5) * 1.4);
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    for (const [t, r, colour] of [[0.5, 0.05, "120,200,255"], [0.9, 0.025, "255,200,120"], [1.3, 0.08, "160,255,200"], [1.7, 0.04, "255,140,200"]] as const) {
+      const x = sx + (cx - sx) * t * 2, y = sy + (cy - sy) * t * 2, rr = r * h;
+      const grad = g.createRadialGradient(x, y, 0, x, y, rr);
+      grad.addColorStop(0, `rgba(${colour},${0.16 * edge})`);
+      grad.addColorStop(1, `rgba(${colour},0)`);
+      g.fillStyle = grad;
+      g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
+  if (game.state === "dead") {
+    if (game.role !== "solo" && game.respawnIn > 0) {
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.font = `800 ${26 * s}px ui-monospace, Menlo, Consolas, monospace`;
+      g.fillStyle = "#ffd24a";
+      g.fillText(`Back in ${Math.ceil(game.respawnIn)}`, w / 2, h * 0.45);
+      drawStandings(g, game, w, s);
+    }
+    return;
+  }
+  if (game.home) {
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = `700 ${18 * s}px ui-monospace, Menlo, Consolas, monospace`;
+    g.fillStyle = GREEN;
+    g.fillText("Through the gate. Waiting for the others", w / 2, h * 0.15);
+    drawStandings(g, game, w, s);
+    return;
+  }
+  // A dark edge round everything, so it reads over snow and sky as well as space.
+  g.shadowColor = "rgba(0,0,0,0.75)";
+  g.shadowBlur = 3 * s;
   g.lineWidth = 1.5 * s;
   g.font = `600 ${12 * s}px ui-monospace, Menlo, Consolas, monospace`;
   g.textBaseline = "middle";
@@ -102,6 +141,32 @@ export function drawHud(g: CanvasRenderingContext2D, game: Game, w: number, h: n
     }
     void fwd;
   }
+  // The other pilots: green for a wingman, red for a rival, with their names.
+  for (const p of game.hudWings()) {
+    const at = game.project(p.pos);
+    const colour = p.rival ? RED : GREEN;
+    if (!at.front || at.x < 0.02 || at.x > 0.98 || at.y < 0.04 || at.y > 0.96) continue;
+    const x = at.x * w, y = at.y * h, r = Math.max(10, Math.min(36, 4000 / Math.max(60, p.dist))) * s;
+    g.strokeStyle = colour;
+    g.beginPath();
+    g.arc(x, y, r, Math.PI * 0.15, Math.PI * 0.85);
+    g.moveTo(x + Math.cos(Math.PI * 1.15) * r, y + Math.sin(Math.PI * 1.15) * r);
+    g.arc(x, y, r, Math.PI * 1.15, Math.PI * 1.85);
+    g.stroke();
+    g.fillStyle = colour;
+    g.font = `700 ${11 * s}px ui-monospace, Menlo, Consolas, monospace`;
+    g.fillText(p.name, x, y - r - 8 * s);
+    if (p.dist < 900) g.fillText(`${Math.round(p.dist)}`, x, y + r + 9 * s);
+    if (p.locked > 0) {
+      g.strokeStyle = p.locked >= 1 ? GREEN : "rgba(125,255,154,0.6)";
+      g.lineWidth = 2.5 * s;
+      const lr = r + 6 * s + (1 - Math.min(1, p.locked)) * 30 * s;
+      g.beginPath(); g.arc(x, y, lr, 0, Math.PI * 2); g.stroke();
+      g.lineWidth = 1.5 * s;
+    }
+  }
+  g.font = `600 ${12 * s}px ui-monospace, Menlo, Consolas, monospace`;
+
   // The gate, once open.
   const gate = game.gatePos();
   if (gate) {
@@ -147,6 +212,7 @@ export function drawHud(g: CanvasRenderingContext2D, game: Game, w: number, h: n
   };
   for (const t of game.hudTargets()) dot(t.pos, t.kind === "objective" || t.kind === "core" ? GOLD : RED, (t.kind === "objective" ? 6 : 4) * s, t.kind === "objective" || t.kind === "core");
   if (gate) dot(gate, GREEN, 7 * s, true);
+  for (const p of game.hudWings()) dot(p.pos, p.rival ? "#ff7a9a" : GREEN, 5 * s, !p.rival);
   g.fillStyle = CYAN;
   g.beginPath(); g.moveTo(rx, ry - 6 * s); g.lineTo(rx + 4 * s, ry + 4 * s); g.lineTo(rx - 4 * s, ry + 4 * s); g.closePath(); g.fill();
 
@@ -181,12 +247,14 @@ export function drawHud(g: CanvasRenderingContext2D, game: Game, w: number, h: n
   g.font = `600 ${13 * s}px ui-monospace, Menlo, Consolas, monospace`;
   g.fillStyle = GOLD;
   const m = game.mission;
-  const left = game.coreOpen ? "Destroy the reactor core" : game.gateOpen ? "Fly through the exit" : `${m.objective.what}: ${m.objective.count - game.objectivesLeft} / ${m.objective.count}`;
+  const left = game.mode === "dogfight" ? `Dogfight: first to ${DOGFIGHT_TO}` : game.coreOpen ? "Destroy the reactor core" : game.gateOpen ? "Fly through the exit" : `${m.objective.what}: ${m.objective.count - game.objectivesLeft} / ${m.objective.count}`;
   g.fillText(left.toUpperCase(), 16 * s, 16 * s);
   g.fillStyle = "#d8f6ff";
   g.fillText(`SCORE ${game.score.points}`, 16 * s, 34 * s);
   const t = Math.floor(game.score.time);
   g.fillText(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`, 16 * s, 52 * s);
+
+  if (game.role !== "solo") drawStandings(g, game, w, s, thumbs);
 
   // Messages and warnings, in the middle.
   g.textAlign = "center";
@@ -207,4 +275,23 @@ export function drawHud(g: CanvasRenderingContext2D, game: Game, w: number, h: n
     g.fillStyle = RED;
     g.fillText(warn, w / 2, h * 0.64);
   }
+}
+
+/** Who has done what, top right under the buttons: kills and losses, best first. */
+function drawStandings(g: CanvasRenderingContext2D, game: Game, w: number, s: number, thumbs = false) {
+  const rows = game.standings();
+  if (rows.length < 2) return;
+  const x = w - 16 * s, top = (thumbs ? 330 : 66) * s;
+  g.save();
+  g.textAlign = "right";
+  g.textBaseline = "top";
+  g.font = `600 ${12 * s}px ui-monospace, Menlo, Consolas, monospace`;
+  g.fillStyle = "rgba(0,10,20,0.45)";
+  g.fillRect(x - 190 * s, top - 6 * s, 196 * s, (rows.length * 17 + 10) * s);
+  rows.forEach((r, i) => {
+    g.fillStyle = r.me ? "#ffd24a" : "#d8f6ff";
+    const name = r.name.length > 12 ? r.name.slice(0, 11) + "…" : r.name;
+    g.fillText(`${name}  ${r.kills} K  ${r.deaths} D`, x, top + i * 17 * s);
+  });
+  g.restore();
 }
