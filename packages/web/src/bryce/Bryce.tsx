@@ -34,6 +34,16 @@ function loadSave(): Save {
     };
   } catch { return fresh; }
 }
+/** On a phone, ask for the whole screen, on its side, when a place starts (a tap is needed for it,
+ * and iPhones say no to both: the tip to turn the phone covers that). */
+function bigScreen() {
+  if (!matchMedia("(pointer: coarse)").matches || document.fullscreenElement) return;
+  const el = document.documentElement;
+  void el.requestFullscreen?.({ navigationUI: "hide" })
+    .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape"))
+    .catch(() => { /* not allowed here */ });
+}
+function leaveBigScreen() { if (document.fullscreenElement) void document.exitFullscreen().catch(() => { /* fine */ }); }
 function keep(s: Save) { try { localStorage.setItem(SAVE_AT, JSON.stringify(s)); } catch { /* not kept */ } }
 
 const RES: Record<Picture, number> = { best: 1, good: 0.8, fast: 0.6, flat: 0.75 };
@@ -85,6 +95,7 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
 
   const go = useCallback((l: Level) => {
     wakeSound();
+    bigScreen();
     setLevel(l);
     setResult(null);
     setMode("loading");
@@ -448,7 +459,7 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
                       <ActionButton onClick={() => go(LEVELS[save.reached]!)}>{save.reached ? `Carry on: ${LEVELS[save.reached]!.name}` : "Start"}</ActionButton>
                       <ActionButton variant="outline" onClick={() => setMode("levels")}>Places</ActionButton>
                       <ActionButton variant="outline" onClick={() => setMode("help")}>Controls and settings</ActionButton>
-                      <ActionButton variant="outline" onClick={onLeave}>Back to the parlor</ActionButton>
+                      <ActionButton variant="outline" onClick={() => { leaveBigScreen(); onLeave(); }}>Back to the parlor</ActionButton>
                     </div>
                   </div>
                 </>
@@ -553,7 +564,7 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
             </div>
           </div>
         )}
-        {mode === "play" && touch && <div className="bry__turn bry__turn--on">Turn the phone on its side for the whole view.</div>}
+        {mode === "play" && touch && <div className="bry__turn bry__turn--on" key={run}>Tip: turn the phone on its side for the whole view</div>}
       </div>
     </div>
   );
