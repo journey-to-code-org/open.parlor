@@ -1,0 +1,3 @@
+/* Riftrunner wears Skyrift's clothes (skyrift.css); only its title differs. */
+.rift__title { background-position: 20% center; }
+.rift__name { font-size: clamp(28px, 6vw, 60px) !important; letter-spacing: 0.08em !important; text-shadow: 0 0 28px rgba(255, 150, 60, 0.7), 0 0 4px #ffb24a, 4px 4px 0 #1a103a !important; }

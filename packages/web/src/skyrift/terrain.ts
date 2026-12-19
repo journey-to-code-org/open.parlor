@@ -15,7 +15,7 @@ import {
 import { groundHeight, LAVA_LEVEL, type Mission } from "./world";
 
 /** The rock picture laid on by world position from three sides, blended by which way the ground faces. */
-function triplanar(material: MeshStandardMaterial, scale: number) {
+export function triplanar(material: MeshStandardMaterial, scale: number) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTri = { value: scale };
     shader.vertexShader = shader.vertexShader
