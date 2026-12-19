@@ -153,8 +153,30 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
     field.width = canvas.width;
     field.height = canvas.height;
     const f = field.getContext("2d")!;
-    f.fillStyle = "#05060d";
+    f.fillStyle = "#04050c";
     f.fillRect(0, 0, field.width, field.height);
+    const neb = (x: number, y: number, r: number, colour: string) => {
+      const g = f.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, colour);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      f.fillStyle = g;
+      f.fillRect(0, 0, field!.width, field!.height);
+    };
+    const W0 = field!.width;
+    const H0 = field!.height;
+    neb(W0 * 0.2, H0 * 0.25, Math.max(W0, H0) * 0.55, "rgba(120,30,140,0.22)");
+    neb(W0 * 0.85, H0 * 0.8, Math.max(W0, H0) * 0.6, "rgba(20,110,150,0.18)");
+    neb(W0 * 0.5, H0 * 0.5, Math.max(W0, H0) * 0.35, "rgba(60,80,200,0.10)");
+    // Stars, the same every time for this size.
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 220; i++) {
+      f.fillStyle = `rgba(220,230,255,${0.2 + rnd() * 0.6})`;
+      const r = rnd() * 1.4 * dpr + 0.3;
+      f.beginPath();
+      f.arc(rnd() * W0, rnd() * H0, r, 0, Math.PI * 2);
+      f.fill();
+    }
     f.save();
     f.translate(ox, oy);
     f.scale(scale, scale);
@@ -209,7 +231,27 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
       f.fill();
     }
     f.restore();
+    // A vignette, as through a lens.
+    const v = f.createRadialGradient(field.width / 2, field.height / 2, Math.min(field.width, field.height) * 0.35, field.width / 2, field.height / 2, Math.max(field.width, field.height) * 0.75);
+    v.addColorStop(0, "rgba(0,0,0,0)");
+    v.addColorStop(1, "rgba(0,0,0,0.6)");
+    f.fillStyle = v;
+    f.fillRect(0, 0, field.width, field.height);
   }
+
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** Pieces of a shape thrown clear when it goes, turning. */
+  let chunks: { x: number; y: number; vx: number; vy: number; a: number; spin: number; size: number; life: number; colour: string }[] = [];
+  function chunk(x: number, y: number, n: number, colour: string, speed: number, size: number) {
+    for (let i = 0; i < n && chunks.length < 300; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = speed * (0.4 + Math.random());
+      chunks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, a: Math.random() * 6, spin: (Math.random() - 0.5) * 0.4, size: size * (0.5 + Math.random() * 0.7), life: 40 + Math.random() * 25, colour });
+    }
+  }
+  /** When each shape was first seen, for its warping in; where each ship has been, for its trail. */
+  const born = new Map<number, number>();
+  const trails = new Map<number, [number, number][]>();
 
   function burst(x: number, y: number, n: number, colour: string, speed: number, size = 26, life = 40) {
     for (let i = 0; i < n && sparks.length < 1600; i++) {
@@ -228,10 +270,12 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
     for (const e of events) {
       switch (e.kind) {
         case "boom":
+          chunk(e.x, e.y, 5, tone(e.tone), 30, 60);
           burst(e.x, e.y, 18, tone(e.tone), 40);
           ring(e.x, e.y, tone(e.tone), 22, 20, 22);
           break;
         case "big-boom":
+          chunk(e.x, e.y, 12, tone(e.tone), 40, 90);
           burst(e.x, e.y, 40, tone(e.tone), 60, 34, 55);
           burst(e.x, e.y, 14, "#ffffff", 30, 20, 30);
           ring(e.x, e.y, tone(e.tone), 40, 30, 40);
@@ -343,7 +387,15 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
     ctx.strokeStyle = colour;
     ctx.fillStyle = colour + "22";
     ctx.lineWidth = kind === "boss" ? 34 : 22;
-    const r = t.r * 0.85;
+    const first = born.get(t.id) ?? (born.set(t.id, time), time);
+    const grow = still ? 1 : Math.min(1, (time - first) / 18);
+    const r = t.r * 0.85 * (1 - Math.pow(1 - grow, 3));
+    // A soft glow behind it.
+    const halo = ctx.createRadialGradient(t.x, t.y, 0, t.x, t.y, r * 2.2);
+    halo.addColorStop(0, colour + "44");
+    halo.addColorStop(1, colour + "00");
+    ctx.fillStyle = halo;
+    ctx.fillRect(t.x - r * 2.2, t.y - r * 2.2, r * 4.4, r * 4.4);
     if (kind === "trooper") polygon(ctx, t.x, t.y, r, 4, spin * 0.4);
     else if (kind === "runner") polygon(ctx, t.x, t.y, r, 3, spin);
     else if (kind === "chaser") {
@@ -445,6 +497,20 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
 
   function drawShip(t: ArcadeThing, me: boolean) {
     const colour = SEAT_COLOURS[t.seat ?? 0]!;
+    const trail = trails.get(t.id) ?? [];
+    trail.unshift([t.x, t.y]);
+    if (trail.length > 18) trail.length = 18;
+    trails.set(t.id, trail);
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 1; i < trail.length; i++) {
+      ctx.globalAlpha = 0.5 * (1 - i / trail.length);
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(trail[i]![0], trail[i]![1], 55 * (1 - i / trail.length), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
     if (t.ghost && Math.floor(time / 4) % 2) return;
     const a = ((t.angle ?? 27000) / 18000) * Math.PI;
     const prev = last.get(t.id);
@@ -482,6 +548,18 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
 
   function drawGate(t: ArcadeThing) {
     const health = (t.health ?? 1000) / 1000;
+    // Its shield: a ring of light that breathes.
+    const shield = 520 + Math.sin(time / 20) * 20;
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = health > 0.5 ? "rgba(125,255,176,0.35)" : health > 0.25 ? "rgba(255,210,74,0.35)" : "rgba(255,77,109,0.4)";
+    ctx.lineWidth = 26;
+    ctx.setLineDash([60, 40]);
+    ctx.lineDashOffset = -time * 3;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, shield, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalCompositeOperation = "source-over";
     const pulse = 1 + Math.sin(time / 12) * 0.04;
     const colour = health > 0.5 ? "#7dffb0" : health > 0.25 ? "#ffd24a" : "#ff4d6d";
     const g = ctx.createRadialGradient(t.x, t.y, 0, t.x, t.y, 700);
@@ -529,6 +607,20 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
     shake = Math.max(0, shake * 0.9 - 0.3);
     ctx.setTransform(scale, 0, 0, scale, ox + sx, oy + sy);
 
+    // A pulse of light rippling out from the gate over the hexes, every few seconds.
+    if (!still) {
+      const gate0 = view.things.find((t) => t.kind === "gate");
+      if (gate0) {
+        const ring0 = (time % 380) / 380;
+        ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = `rgba(90,140,255,${0.35 * (1 - ring0)})`;
+        ctx.lineWidth = 180;
+        ctx.beginPath();
+        ctx.arc(gate0.x, gate0.y, 300 + ring0 * 4200, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalCompositeOperation = "source-over";
+      }
+    }
     // Reach and placement.
     const reach = overlay.picked ?? overlay.hover;
     if (reach) {
@@ -627,6 +719,30 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
         ctx.arc(t.x, t.y, t.r * 0.5, 0, Math.PI * 2);
         ctx.fill();
       }
+    // Pieces, turning as they go.
+    for (const c of chunks) {
+      ctx.globalAlpha = Math.min(1, c.life / 20);
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.a);
+      ctx.strokeStyle = c.colour;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(-c.size / 2, -c.size / 2, c.size, c.size);
+      ctx.restore();
+      c.x += c.vx;
+      c.y += c.vy;
+      c.vx *= 0.94;
+      c.vy *= 0.94;
+      c.a += c.spin;
+      c.life--;
+    }
+    ctx.globalAlpha = 1;
+    chunks = chunks.filter((c) => c.life > 0);
+    if (time % 60 === 0) {
+      const alive = new Set(things.map((t) => t.id));
+      for (const id of born.keys()) if (!alive.has(id)) born.delete(id);
+      for (const id of trails.keys()) if (!alive.has(id)) trails.delete(id);
+    }
     // Sparks and rings.
     for (const p of sparks) {
       ctx.globalAlpha = Math.max(0, p.life / p.max);

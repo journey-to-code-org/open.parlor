@@ -59,6 +59,9 @@ import {
   Vector3,
   WebGLRenderer,
   DirectionalLight,
+  CanvasTexture,
+  Points,
+  PointsMaterial,
   type BufferGeometry as Geometry,
 } from "three";
 import { SIEGESTORM_GATE, SIEGESTORM_HEX, siegestormCellAt, type ArcadeEvent, type ArcadeThing, type ArcadeView } from "@journey-to-code/games";
@@ -258,14 +261,126 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       cells.push({ col, row, x: x * K, z: y * K, cell: row * COLS + col });
     }
   const tileGeo = new CylinderGeometry(HEX_R * K * 0.93, HEX_R * K * 0.97, 0.5, 6).translate(0, -0.25, 0);
-  const tiles = new InstancedMesh(tileGeo, new MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.6 }), cells.length);
+  const [gateX, gateY] = siegestormCellAt(SIEGESTORM_GATE.col, SIEGESTORM_GATE.row);
+  const tileMat = new ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uGate: { value: new Vector2(gateX * K, gateY * K) }, uR: { value: HEX_R * K * 0.93 }, uHurt: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vC;
+      varying vec2 vLocal;
+      varying vec2 vWorld;
+      varying float vTop;
+      void main() {
+        mat4 m = modelMatrix;
+        #ifdef USE_INSTANCING
+          m = m * instanceMatrix;
+        #endif
+        vec4 wp = m * vec4(position, 1.0);
+        vLocal = position.xz;
+        vWorld = wp.xz;
+        vTop = step(0.5, normal.y);
+        #ifdef USE_INSTANCING_COLOR
+          vC = instanceColor;
+        #else
+          vC = vec3(1.0);
+        #endif
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec2 uGate;
+      uniform float uR;
+      uniform float uHurt;
+      varying vec3 vC;
+      varying vec2 vLocal;
+      varying vec2 vWorld;
+      varying float vTop;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        vec2 q = abs(vLocal);
+        // How far out from the middle of the hex, 0 at the middle and 1 at the edge.
+        float d = max(q.x, dot(q, vec2(0.5, 0.8660254))) / (uR * 0.8660254);
+        float edge = smoothstep(0.78, 0.97, d);
+        float inner = smoothstep(0.55, 0.0, d);
+        // A pulse rippling out from the gate every few seconds, and a slow shimmer.
+        float far = distance(vWorld, uGate);
+        float ring = fract(uTime * 0.16);
+        float pulse = exp(-pow((far - ring * 46.0) / 2.2, 2.0)) * (1.0 - ring);
+        float twinkle = 0.75 + 0.25 * sin(uTime * 1.3 + hash(floor(vWorld * 0.35)) * 6.28);
+        vec3 glass = mix(vec3(0.018, 0.022, 0.05), vC * 0.09, inner) ;
+        vec3 c = glass + vC * edge * (0.9 * twinkle + pulse * 2.4) + vC * pulse * 0.25;
+        c += vec3(1.0, 0.1, 0.2) * uHurt * edge * 1.5;
+        c = mix(vec3(0.01, 0.012, 0.03) + vC * 0.05, c, vTop);
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  const tiles = new InstancedMesh(tileGeo, tileMat, cells.length);
   const rimGeo = new RingGeometry(HEX_R * K * 0.84, HEX_R * K * 0.92, 6, 1, Math.PI / 2).rotateX(-Math.PI / 2).translate(0, 0.02, 0);
   const rims = new InstancedMesh(rimGeo, new MeshBasicMaterial({ color: new Color(1.15, 1.15, 1.15), toneMapped: false, transparent: true, opacity: 0.7, depthWrite: false }), cells.length);
   scene.add(tiles, rims);
   // An endless dark floor under the field, catching the light.
-  const floor = new Mesh(new CylinderGeometry(120, 120, 0.1, 6), new MeshStandardMaterial({ color: 0x05060c, roughness: 0.9, metalness: 0.2 }));
-  floor.position.set(FIELD / 2, -0.6, FIELD / 2);
+  const floorMat = new ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vW;
+      void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xz; gl_Position = projectionMatrix * viewMatrix * wp; }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vW;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+      }
+      float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+      void main() {
+        vec2 p = vW * 0.025;
+        float n = fbm(p + vec2(uTime * 0.01, -uTime * 0.006));
+        float m = fbm(p * 1.7 - vec2(uTime * 0.008, 0.0) + 4.0);
+        vec3 c = vec3(0.012, 0.012, 0.03);
+        c += vec3(0.32, 0.05, 0.35) * pow(n, 3.0) * 0.55 + vec3(0.02, 0.22, 0.35) * pow(m, 3.0) * 0.45;
+        // Stars: a few, twinkling.
+        vec2 cell = floor(vW * 0.6);
+        float star = step(0.985, hash(cell)) * smoothstep(0.32, 0.0, length(fract(vW * 0.6) - 0.5));
+        c += vec3(0.8, 0.85, 1.0) * star * (0.6 + 0.4 * sin(uTime * 2.0 + hash(cell) * 30.0));
+        // Darker under the field, so it sits on the dark.
+        float under = smoothstep(42.0, 26.0, distance(vW, vec2(30.0)));
+        c *= 1.0 - under * 0.6;
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  const floor = new Mesh(new CylinderGeometry(160, 160, 0.1, 48), floorMat);
+  floor.position.set(FIELD / 2, -2.5, FIELD / 2);
   scene.add(floor);
+  // Motes of light drifting up through the field.
+  const MOTES = 260;
+  const moteGeo = new BufferGeometry();
+  const motePos = new Float32Array(MOTES * 3);
+  const moteSeed = Array.from({ length: MOTES }, () => [Math.random() * 64 - 2, Math.random() * 9, Math.random() * 64 - 2, 0.004 + Math.random() * 0.01]);
+  moteGeo.setAttribute("position", new BufferAttribute(motePos, 3));
+  const moteDot = document.createElement("canvas");
+  moteDot.width = moteDot.height = 32;
+  {
+    const g = moteDot.getContext("2d")!;
+    const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, "rgba(255,255,255,1)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 32, 32);
+  }
+  const motes = new Points(moteGeo, new PointsMaterial({ size: 0.28, map: new CanvasTexture(moteDot), color: new Color(0.9, 0.7, 1.6), transparent: true, opacity: 0.7, depthWrite: false, blending: AdditiveBlending, toneMapped: false }));
+  motes.frustumCulled = false;
+  scene.add(motes);
+  let hurt = 0;
   let groundFor = "";
   let roadSet = new Set<number>();
   let closedSet = new Set<number>();
@@ -364,8 +479,8 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       m.makeTranslation(cell.x, 0, cell.z);
       tiles.setMatrixAt(i, m);
       rims.setMatrixAt(i, m);
-      tiles.setColorAt(i, c.setHex(roadSet.has(cell.cell) ? 0x241226 : cell.cell === GATE_CELL ? 0x14202a : 0x0e1426));
-      rims.setColorAt(i, c.setHex(roadSet.has(cell.cell) || cell.cell === GATE_CELL ? 0x000000 : 0x2a4aa0));
+      tiles.setColorAt(i, c.setHex(roadSet.has(cell.cell) ? 0xff3d9a : cell.cell === GATE_CELL ? 0x7dffb0 : 0x3a6cff));
+      rims.setColorAt(i, c.setHex(0x000000));
     });
     tiles.instanceMatrix.needsUpdate = true;
     rims.instanceMatrix.needsUpdate = true;
@@ -442,6 +557,47 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
   lifeRing.position.y = 0.08;
   castle.add(lifeRing);
   let lifeWas = -1;
+  const domeMat = new ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uColor: { value: new Color(0x7dffb0) }, uHit: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    toneMapped: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vP;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        vP = position;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uHit;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vP;
+      void main() {
+        float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4);
+        float bands = 0.5 + 0.5 * sin(vP.y * 9.0 - uTime * 3.0);
+        float hex = abs(sin(atan(vP.z, vP.x) * 9.0)) * abs(sin(vP.y * 7.0));
+        float a = f * (0.55 + 0.25 * bands) + smoothstep(0.92, 1.0, hex) * 0.18 + uHit * (0.4 + f);
+        gl_FragColor = vec4(mix(uColor, vec3(1.0, 0.2, 0.3), uHit) * a * 1.6, 1.0);
+      }
+    `,
+  });
+  const dome = new Mesh(new SphereGeometry(4.6, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+  castle.add(dome);
+  // A column of light from the crystal up into the dark.
+  const column = new Mesh(new CylinderGeometry(0.18, 0.5, 30, 12, 1, true), additive(0x7dffb0, 0.9, 0.35));
+  column.position.y = 20;
+  castle.add(column);
   scene.add(castle);
 
   // ---- Towers: a model each, made when built and kept by id.
@@ -557,6 +713,7 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
   });
 
   // ---- Tethers between crewmates.
+  const trailPool = pool(scene, new SphereGeometry(1, 10, 8), additive(0xffffff, 1.8, 0.55), 4 * 22);
   const tetherBeam = pool(scene, new CylinderGeometry(1, 1, 1, 8, 1, true), additive(0xffffff, 2.2, 0.85), 8);
   const tetherCore = pool(scene, new CylinderGeometry(1, 1, 1, 6), glow(0xffffff, 3.4), 8);
 
@@ -575,6 +732,16 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
   // ---- Effects: sparks, rings, beams, arcs, lights.
   const sparkPool = pool(scene, new OctahedronGeometry(1), new MeshBasicMaterial({ color: new Color(2.8, 2.8, 2.8), toneMapped: false }), MAX_SPARKS);
   let sparks: Spark[] = [];
+  const chunkPool = pool(scene, new BoxGeometry(1, 1, 1), glassMaterial(1.6), 400);
+  let chunks: { x: number; y: number; z: number; vx: number; vy: number; vz: number; ax: Vector3; spin: number; turn: number; life: number; max: number; size: number; colour: Color }[] = [];
+  function chunk(x: number, z: number, hex: number, n: number, size: number, speed: number) {
+    const c = new Color(hex);
+    for (let i = 0; i < n && chunks.length < 400; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = speed * (0.5 + Math.random());
+      chunks.push({ x, y: 1, z, vx: Math.cos(a) * v, vy: 0.15 + Math.random() * 0.25, vz: Math.sin(a) * v, ax: new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), spin: (Math.random() - 0.5) * 0.4, turn: 0, life: 50 + Math.random() * 30, max: 80, size: size * (0.5 + Math.random() * 0.7), colour: c });
+    }
+  }
   const ringGeo = new RingGeometry(0.92, 1, 64).rotateX(-Math.PI / 2);
   const rings = Array.from({ length: 28 }, () => {
     const m = new Mesh(ringGeo, additive(0xffffff, 2.5, 1));
@@ -617,6 +784,11 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
   const NO_FLASH: [number, number, number, number] = [0, 0, 0, 0];
   let shake = 0;
   let time = 0;
+  /** The frame each shape was first seen, for its warping in. */
+  const foeBorn = new Map<number, number>();
+  /** Where each ship has been lately, for its trail; where each bullet was last frame. */
+  const shipTrail = SEAT_HEX.map(() => [] as [number, number, number][]);
+  const lastBullet = new Map<number, [number, number]>();
   /** Where each shot was last frame, for its streak. */
   const lastShot = new Map<number, [number, number]>();
   let words: { x: number; y: number; z: number; text: string; life: number; colour: string; size: number }[] = [];
@@ -683,11 +855,13 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       const hex = e.tone ? toneHex(e.tone) : 0xffffff;
       switch (e.kind) {
         case "boom":
+          chunk(x, z, hex, 5, 0.32, 0.12);
           spark(x, 0.8, z, 16, hex, 0.28);
           ring(x, z, hex, 0.18, 18);
           boom(x, z, hex, 30, 12);
           break;
         case "big-boom":
+          chunk(x, z, hex, 12, 0.5, 0.18);
           spark(x, 1, z, 50, hex, 0.42, 0.3, 55);
           spark(x, 1, z, 16, 0xffffff, 0.25, 0.2, 30);
           ring(x, z, hex, 0.32, 30);
@@ -697,6 +871,7 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
           if (e.text && e.seat === mine) word(x, z, e.text, "#" + hex.toString(16).padStart(6, "0"), 18);
           break;
         case "boss-down":
+          chunk(x, z, 0xffd24a, 40, 0.8, 0.3);
           for (let i = 0; i < 6; i++) setTimeout(() => {
             const ox = x + (Math.random() - 0.5) * 6;
             const oz = z + (Math.random() - 0.5) * 6;
@@ -758,6 +933,8 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
           }
           break;
         case "breach":
+          domeMat.uniforms.uHit!.value = 1;
+          hurt = 1;
           ring(x, z, 0xff2d55, 0.5, 40, 3, 3);
           spark(x, 2, z, 40, 0xff2d55, 0.45, 0.3, 45);
           boom(x, z, 0xff2d55, 120, 24);
@@ -947,12 +1124,15 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       hoverWas = hover;
       cells.forEach((cell, i) => {
         const on = overlay.hover && overlay.hover.col === cell.col && overlay.hover.row === cell.row;
-        rims.setColorAt(i, tmpColor.setHex(on ? (overlay.hover!.ok ? 0x7dffb0 : 0xff4d6d) : roadSet.has(cell.cell) || cell.cell === GATE_CELL ? 0x000000 : 0x2a4aa0));
+        rims.setColorAt(i, tmpColor.setHex(on ? (overlay.hover!.ok ? 0x7dffb0 : 0xff4d6d) : 0x000000));
       });
       rims.instanceColor!.needsUpdate = true;
     }
     // Every buildable rim breathes a little; the one picked out, more.
-    (rims.material as MeshBasicMaterial).opacity = 0.55 + Math.sin(time / 40) * 0.1;
+    (rims.material as MeshBasicMaterial).opacity = 1;
+    tileMat.uniforms.uTime!.value = reduced ? 0 : time / 60;
+    hurt = Math.max(0, hurt - 0.03);
+    tileMat.uniforms.uHurt!.value = hurt;
 
     // The castle: its crystal and its ring tell its lives.
     const gate = view.things.find((t) => t.kind === "gate");
@@ -963,6 +1143,10 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       archMat.color.setHex(hex).multiplyScalar(2.2);
       lifeMat.color.setHex(hex).multiplyScalar(2.4);
       castleLight.color.setHex(hex);
+      (domeMat.uniforms.uColor!.value as Color).setHex(hex);
+      domeMat.uniforms.uTime!.value = time / 60;
+      domeMat.uniforms.uHit!.value = Math.max(0, (domeMat.uniforms.uHit!.value as number) - 0.04);
+      ((column.material as MeshBasicMaterial).color as Color).setHex(hex).multiplyScalar(0.9);
       crystal.rotation.y = time / 50;
       crystal.position.y = 5.2 + Math.sin(time / 30) * 0.2;
       const lives = Math.round(health * 200);
@@ -1014,6 +1198,7 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       foeHull[k].begin();
     }
     healthBar.begin();
+    const seenFoes = new Set<number>();
     let bossSeen: ArcadeThing | null = null;
     for (const t of view.things) {
       if (!t.kind.startsWith("foe:")) continue;
@@ -1022,8 +1207,11 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
         bossSeen = t;
         continue;
       }
-      const r = t.r * K;
-      const spinBy = time / (kind === "runner" ? 14 : kind === "brute" ? 80 : 32) + t.id;
+      seenFoes.add(t.id);
+      const born = foeBorn.get(t.id) ?? (foeBorn.set(t.id, time), time);
+      const grow = Math.min(1, (time - born) / 20);
+      const r = t.r * K * (reduced ? 1 : 1 - Math.pow(1 - grow, 3));
+      const spinBy = time / (kind === "runner" ? 14 : kind === "brute" ? 80 : 32) + t.id + (1 - grow) * 6;
       q.setFromAxisAngle(up, spinBy);
       if (kind === "trooper" || kind === "gunner") q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), spinBy * 0.6));
       const bob = reduced ? 0 : Math.sin(time / 12 + t.id) * 0.15;
@@ -1038,6 +1226,7 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       foeBody[k].end();
       foeHull[k].end();
     }
+    for (const id of foeBorn.keys()) if (!seenFoes.has(id)) foeBorn.delete(id);
     healthBar.end();
     boss.visible = !!bossSeen;
     if (bossSeen) {
@@ -1078,7 +1267,23 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       ship.halo.visible = seat === overlay.me && !overlay.watch;
       if (Math.hypot(moved[0], moved[1]) > 0.05 && !reduced) spark(x - Math.cos(a) * 0.8, 1.1, z - Math.sin(a) * 0.8, 1, SEAT_HEX[seat]!, 0.04, 0.16, 18, 0);
     }
-    ships.forEach((s, seat) => !seen.has(seat) && (s.group.visible = false));
+    ships.forEach((s, seat) => {
+      if (!seen.has(seat)) {
+        s.group.visible = false;
+        shipTrail[seat]!.length = 0;
+        return;
+      }
+      const trail = shipTrail[seat]!;
+      const p = s.group.position;
+      trail.unshift([p.x, p.y, p.z]);
+      if (trail.length > 22) trail.length = 22;
+    });
+    trailPool.begin();
+    shipTrail.forEach((trail, seat) => {
+      const c = new Color(SEAT_HEX[seat]!);
+      trail.forEach(([x, y, z], i) => i > 0 && trailPool.put(x, y - 0.1, z, 0.42 * (1 - i / trail.length), null, c));
+    });
+    trailPool.end();
 
     // Tethers: a beam between crewmates, crackling.
     tetherBeam.begin();
@@ -1109,7 +1314,17 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
       if (t.kind === "bullet") {
         const r = t.r * K;
         bullets.put(t.x * K, 1.2, t.y * K, r * 0.75, null, 0xffd0e0);
-        bulletHalo.put(t.x * K, 1.2, t.y * K, r * (1.9 + (reduced ? 0 : Math.sin(time / 3 + t.id) * 0.2)), null);
+        const prev = lastBullet.get(t.id);
+        const bx = t.x * K;
+        const bz = t.y * K;
+        const mvx = prev ? bx - prev[0] : 0;
+        const mvz = prev ? bz - prev[1] : 0;
+        const speed = Math.hypot(mvx, mvz);
+        const pulse = 1.9 + (reduced ? 0 : Math.sin(time / 3 + t.id) * 0.2);
+        if (speed > 0.01) {
+          q.setFromAxisAngle(up, -Math.atan2(mvz, mvx));
+          bulletHalo.put(bx - mvx * 1.5, 1.2, bz - mvz * 1.5, [r * pulse + speed * 3, r * pulse * 0.8, r * pulse * 0.8], q.clone());
+        } else bulletHalo.put(bx, 1.2, bz, r * pulse, null);
       } else if (t.kind === "shot") {
         const prev = lastShot.get(t.id);
         const x = t.x * K;
@@ -1135,9 +1350,43 @@ export function createSiege3d(canvas: HTMLCanvasElement, flat: HTMLCanvasElement
     shots.end();
     shards.end();
     lastShot.clear();
-    for (const t of view.things) if (t.kind === "shot") lastShot.set(t.id, [t.x * K, t.y * K]);
+    lastBullet.clear();
+    for (const t of view.things) {
+      if (t.kind === "shot") lastShot.set(t.id, [t.x * K, t.y * K]);
+      else if (t.kind === "bullet") lastBullet.set(t.id, [t.x * K, t.y * K]);
+    }
 
     // Effects.
+    chunkPool.begin();
+    for (const ch of chunks) {
+      ch.x += ch.vx;
+      ch.y += ch.vy;
+      ch.z += ch.vz;
+      ch.vy -= 0.018;
+      if (ch.y < 0.15) {
+        ch.y = 0.15;
+        ch.vy = -ch.vy * 0.4;
+        ch.vx *= 0.6;
+        ch.vz *= 0.6;
+        ch.spin *= 0.6;
+      }
+      ch.turn += ch.spin;
+      ch.life--;
+      q.setFromAxisAngle(ch.ax, ch.turn);
+      chunkPool.put(ch.x, ch.y, ch.z, ch.size * Math.min(1, ch.life / 20), q.clone(), ch.colour);
+    }
+    chunks = chunks.filter((ch) => ch.life > 0);
+    chunkPool.end();
+    // The motes.
+    for (let i = 0; i < MOTES; i++) {
+      const m = moteSeed[i]!;
+      if (!reduced) m[1] = (m[1]! + m[3]!) % 9;
+      motePos[i * 3] = m[0]! + Math.sin(time / 90 + i) * 0.4;
+      motePos[i * 3 + 1] = m[1]!;
+      motePos[i * 3 + 2] = m[2]!;
+    }
+    moteGeo.getAttribute("position").needsUpdate = true;
+    floorMat.uniforms.uTime!.value = reduced ? 0 : time / 60;
     sparkPool.begin();
     for (const p of sparks) {
       p.x += p.vx;
