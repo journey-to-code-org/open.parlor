@@ -22,6 +22,7 @@ import { createTv } from "./tv.js";
 import type { Backups } from "./backup.js";
 import { createCourses } from "./courses.js";
 import { createCinder } from "./cinder.js";
+import { createRiftrunner } from "./riftrunner.js";
 import { createDesigns } from "./designs.js";
 import { BLOCKED_MESSAGE, createModeration } from "./moderation.js";
 import type { Packs } from "./packs.js";
@@ -189,6 +190,8 @@ export function createCardRoom(
   const tunables = createTunables(rooms.sync);
   // Cinderkeep's levels made in the admin panel (cinder.ts).
   const cinder = createCinder(rooms.sync);
+  // Riftrunner's own board, of runs checked for being possible (riftrunner.ts).
+  const riftrunner = createRiftrunner(rooms.sync, { blockedWords: options.lobby?.blockedNames });
   const promote = createPromote(rooms.sync, options.promote);
   const assistant = createAssistant(ai, tunables, promote);
   const github = createGithubLogin({ origin: (request) => publicOrigin(Object.fromEntries(request.headers)) || new URL(request.url).origin, ...options.github });
@@ -251,7 +254,7 @@ export function createCardRoom(
   }
   /** The routes that aren't the rooms kit's own. */
   const ours = async (request: Request) =>
-    (await refusal(request)) ?? (await github.fetch(request)) ?? (await moderation.fetch(request)) ?? (await pushRoutes(request)) ?? (await bugs.fetch(request)) ?? (await news.fetch(request)) ?? (await designs.fetch(request)) ?? (await courses.fetch(request)) ?? (await catalogue.fetch(request)) ?? (await tunables.fetch(request)) ?? (await cinder.fetch(request)) ?? (await pages.fetch(request)) ?? (await spectate.fetch(request)) ?? (await tv.fetch(request)) ?? (await challenges.fetch(request)) ?? (await devices.fetch(request)) ?? (await calls.fetch(request)) ?? (await foreheads.fetch(request)) ?? (await surprises.fetch(request)) ?? (await standings.fetch(request)) ?? (await rematch.fetch(request)) ?? android.fetch(request) ?? (await lobby.fetch(request)) ?? (await tables.fetch(request)) ?? (await houses.fetch(request));
+    (await refusal(request)) ?? (await github.fetch(request)) ?? (await moderation.fetch(request)) ?? (await pushRoutes(request)) ?? (await bugs.fetch(request)) ?? (await news.fetch(request)) ?? (await designs.fetch(request)) ?? (await courses.fetch(request)) ?? (await catalogue.fetch(request)) ?? (await tunables.fetch(request)) ?? (await cinder.fetch(request)) ?? (await riftrunner.fetch(request)) ?? (await pages.fetch(request)) ?? (await spectate.fetch(request)) ?? (await tv.fetch(request)) ?? (await challenges.fetch(request)) ?? (await devices.fetch(request)) ?? (await calls.fetch(request)) ?? (await foreheads.fetch(request)) ?? (await surprises.fetch(request)) ?? (await standings.fetch(request)) ?? (await rematch.fetch(request)) ?? android.fetch(request) ?? (await lobby.fetch(request)) ?? (await tables.fetch(request)) ?? (await houses.fetch(request));
 
   return {
     rooms,
@@ -324,7 +327,7 @@ export function createCardRoom(
         req.headers.cookie = as.cookie;
         return this.handle(req, res);
       }
-      if (TABLE_CHAT.test(url.pathname) || under(url.pathname, ["/houses", "/challenges", "/lobby", "/push", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/cinder/levels", "/spectate", "/tv", "/bugs", "/news", "/me", "/calls", "/foreheads", "/surprises", "/leaders", "/rematch", "/.well-known/assetlinks.json", ...PAGE_MOUNTS])) {
+      if (TABLE_CHAT.test(url.pathname) || under(url.pathname, ["/houses", "/challenges", "/lobby", "/push", "/designs", "/courses", "/moderation", "/catalogue", "/tunables", "/cinder/levels", "/riftrunner/scores", "/spectate", "/tv", "/bugs", "/news", "/me", "/calls", "/foreheads", "/surprises", "/leaders", "/rematch", "/.well-known/assetlinks.json", ...PAGE_MOUNTS])) {
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {
