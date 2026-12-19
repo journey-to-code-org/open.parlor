@@ -2,7 +2,7 @@
 // distance, so you put the 300 mark on something 300 metres off), the rangefinder, the wind, the
 // rounds, the food left, Bryce in his corner reacting, and the bullet cam's bars.
 import { ATLAS, type Frame } from "./atlas";
-import { actorBox, groundAt, MAGAZINE, type Game, type Mood } from "./game";
+import { actorBox, groundAt, type Game, type Mood } from "./game";
 import type { View } from "./draw";
 
 const MARKS: Record<string, number[]> = {
@@ -97,8 +97,9 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: Game, v: View, opts: {
 
   // Food left, top right: plates of it.
   const food = ATLAS.props.anims[g.level.lunch === "pizza" ? "slice" : "spaghetti"][0] as Frame;
-  const size = u * 5.5;
-  for (let i = 0; i < g.level.bites; i++) {
+  // Smaller plates when the easy settings give Bryce more of them.
+  const size = u * 5.5 * Math.min(1, 6 / g.food);
+  for (let i = 0; i < g.food; i++) {
     const x = w - u * 3 - 56 * (w / Math.max(1, v.w)) - Math.min(70, u * 10) - (i + 1) * (size + u);
     ctx.globalAlpha = i < g.bites ? 1 : 0.22;
     drawFrame(ctx, opts.props, food, x, u * 2, size, size);
@@ -122,8 +123,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: Game, v: View, opts: {
   ctx.restore();
 
   // Rounds, bottom right.
-  for (let i = 0; i < MAGAZINE; i++) {
-    const x = w - u * 4 - i * u * 2.6, y = h - u * (opts.touch ? 30 : 9);
+  for (let i = 0; i < g.diff.magazine; i++) {
+    const x = w - u * 4 - i * u * (g.diff.magazine > 6 ? 2 : 2.6), y = h - u * (opts.touch ? 30 : 9);
     ctx.fillStyle = i < g.rounds && !g.reloading ? "#e9c46a" : "rgba(255,255,255,0.2)";
     ctx.beginPath(); ctx.roundRect(x - u * 0.8, y - u * 3, u * 1.6, u * 5, [u * 0.8, u * 0.8, u * 0.2, u * 0.2]); ctx.fill();
   }

@@ -3,6 +3,7 @@
 // seeded, so the same inputs give the same game (the tests play it with a bot). The painting is
 // 1000 units tall and W wide; distances are in metres; a metre at distance d is focal / d units.
 import { ATLAS, type Frame, type Who } from "./atlas";
+import { NORMAL, type Difficulty } from "./difficulty";
 import type { Kind, Lane, Level, Prop, Pt } from "./levels";
 
 export const DT = 1 / 60;
@@ -13,9 +14,6 @@ export const MUZZLE = 850;
 const GRAVITY = 9.8;
 /** Wind drift in metres is the wind times the time of flight squared times this. */
 const WIND_PULL = 1.2;
-const CYCLE = 1.0;
-const RELOAD = 2.4;
-export const MAGAZINE = 5;
 /** How far the crosshair wanders, in painting units, steady and when out of breath. */
 const SWAY = 6;
 const HIP = 18;
@@ -223,6 +221,8 @@ export interface Score { points: number; shots: number; hits: number; kills: num
 
 export class Game {
   readonly level: Level;
+  /** How hard it is (see difficulty.ts). */
+  readonly diff: Difficulty;
   time = 0;
   actors: Actor[] = [];
   props: PropState[];
@@ -232,7 +232,7 @@ export class Game {
   score: Score;
   combo = 0;
   /** Rounds left in the magazine; when the next shot can go. */
-  rounds = MAGAZINE;
+  rounds: number;
   readyAt = 0;
   reloading = false;
   breath = 1;
@@ -258,16 +258,18 @@ export class Game {
   mask?: Mask;
   private camCooldown = 0;
 
-  constructor(level: Level, seed = 1, mask?: Mask) {
+  constructor(level: Level, seed = 1, mask?: Mask, diff: Difficulty = NORMAL) {
     this.level = level;
+    this.diff = diff;
+    this.rounds = diff.magazine;
     this.mask = mask;
     this.rand = rng(seed * 2654435761 + level.id.length);
     this.phase = [0, 1, 2, 3].map(() => this.rand() * Math.PI * 2);
-    this.bites = level.bites;
-    this.score = { points: 0, shots: 0, hits: 0, kills: 0, bites: level.bites, best: 0, longest: 0, penalties: 0 };
+    this.bites = this.food;
+    this.score = { points: 0, shots: 0, hits: 0, kills: 0, bites: this.food, best: 0, longest: 0, penalties: 0 };
     for (const lane of level.lanes) this.lanes.set(lane.id, laneGeo(level, lane));
     this.props = level.props.map((prop) => { const u = toUnits(level, prop.at); return { prop, x: u.x, y: u.y, d: u.d, gone: false, fall: 0 }; });
-    for (const w of level.waves) for (let i = 0; i < (w.count ?? 1); i++) this.spawns.push({ at: w.at + i * (w.gap ?? 1), kind: w.kind, lane: w.lane });
+    for (const w of level.waves) for (let i = 0; i < (w.count ?? 1); i++) this.spawns.push({ at: (w.at + i * (w.gap ?? 1)) * diff.spread, kind: w.kind, lane: w.lane });
     this.spawns.sort((a, b) => a.at - b.at);
     this.lastSpawn = this.spawns[this.spawns.length - 1]?.at ?? 0;
     for (const st of level.statues ?? []) {
@@ -280,7 +282,7 @@ export class Game {
 
   private make(kind: Kind, lane: LaneGeo | null, x: number, y: number, d: number, look = ""): Actor {
     const k = KINDS[kind];
-    return { id: this.nextId++, kind, lane, s: 0, x, y, d, vx: 0, vy: 0, hp: k.hp, state: "walk", t: 0, age: 0, speed: k.speed * (0.88 + this.rand() * 0.24), flip: false, look, safeUntil: 0, next: 0, home: 0, alpha: 1 };
+    return { id: this.nextId++, kind, lane, s: 0, x, y, d, vx: 0, vy: 0, hp: k.hp, state: "walk", t: 0, age: 0, speed: k.speed * this.diff.speed * (0.88 + this.rand() * 0.24), flip: false, look, safeUntil: 0, next: 0, home: 0, alpha: 1 };
   }
 
   spawn(kind: Kind, laneId: string): Actor | null {
@@ -306,14 +308,14 @@ export class Game {
   /** How far a bullet falls and drifts by the time it has gone d metres, in painting units. */
   ballistics(d: number, at = this.time): { drop: number; drift: number; time: number } {
     const t = d / MUZZLE, k = ppm(this.level, d);
-    return { drop: 0.5 * GRAVITY * t * t * k, drift: this.wind(at) * t * t * WIND_PULL * k, time: t };
+    return { drop: 0.5 * GRAVITY * t * t * k, drift: this.wind(at) * this.diff.wind * t * t * WIND_PULL * k, time: t };
   }
 
   /** The crosshair's wander now, in painting units. */
   sway(): { x: number; y: number } {
     if (!this.scoped) return { x: 0, y: 0 };
     const held = this.gasp <= 0 && this.breathHeld;
-    const amp = SWAY * (this.gasp > 0 ? 2.2 : held ? 0.12 : 1);
+    const amp = SWAY * this.diff.sway * (this.gasp > 0 ? 2.2 : held ? 0.12 : 1);
     const t = this.time, p = this.phase;
     return { x: amp * (Math.sin(t * 1.1 + p[0]!) + 0.6 * Math.sin(t * 2.3 + p[1]!)), y: amp * (0.8 * Math.sin(t * 1.7 + p[2]!) + 0.5 * Math.sin(t * 3.1 + p[3]!)) };
   }
@@ -346,7 +348,7 @@ export class Game {
     this.aimed = { x: input.aim.x + sw.x, y: input.aim.y + sw.y };
 
     // The rifle: work the bolt after each shot, reload after five.
-    if (this.reloading && this.time >= this.readyAt) { this.reloading = false; this.rounds = MAGAZINE; }
+    if (this.reloading && this.time >= this.readyAt) { this.reloading = false; this.rounds = this.diff.magazine; }
     if (input.fire) this.fire(input);
 
     // Spawning.
@@ -390,8 +392,8 @@ export class Game {
     }
     this.score.shots++;
     this.rounds--;
-    this.readyAt = this.time + CYCLE;
-    if (this.rounds <= 0) { this.reloading = true; this.readyAt = this.time + RELOAD; this.events.push({ t: "sound", name: "reload", at: 0.5 }); }
+    this.readyAt = this.time + this.diff.cycle;
+    if (this.rounds <= 0) { this.reloading = true; this.readyAt = this.time + this.diff.reload; this.events.push({ t: "sound", name: "reload", at: 0.5 }); }
     this.events.push({ t: "shot", x: this.aimed.x, y: this.aimed.y }, { t: "sound", name: "rifle-shot" }, { t: "sound", name: "rifle-bolt", at: 0.38 }, { t: "sound", name: "rifle-casing", at: 0.7 }, { t: "bryce", mood: "fire" });
     let ax = this.aimed.x, ay = this.aimed.y;
     if (!input.scoped) { const r = HIP * Math.sqrt(this.rand()), th = this.rand() * Math.PI * 2; ax += Math.cos(th) * r; ay += Math.sin(th) * r; }
@@ -408,7 +410,16 @@ export class Game {
       if (a.state === "down" || a.state === "gone") continue;
       consider(a.d, (x, y, lead) => {
         const box = actorBox(this.level, a, this.time);
-        return inside(box, x - a.vx * lead, y - a.vy * lead, this.mask);
+        const px = x - a.vx * lead, py = y - a.vy * lead;
+        const r = inside(box, px, py, this.mask);
+        // The easier settings let a near miss on a creature count (never on a friend).
+        const slack = this.diff.slack;
+        if (r.hit || !slack || !KINDS[a.kind].hostile) return r;
+        for (const f of [0.5, 1]) for (let i = 0; i < 8; i++) {
+          const th = (i / 8) * Math.PI * 2;
+          if (inside(box, px + Math.cos(th) * slack * f, py + Math.sin(th) * slack * f, this.mask).hit) return { hit: true, bull: false };
+        }
+        return r;
       }, a, null);
     }
     for (const p of this.props) {
@@ -511,7 +522,11 @@ export class Game {
     this.events.push({ t: "bryce", mood: k.hp >= 3 || this.combo % 5 === 0 ? "thumbs" : "fist" });
   }
 
+  /** The bites of food Bryce starts with at this difficulty. */
+  get food() { return Math.max(1, this.level.bites + this.diff.bites); }
+
   private award(x: number, y: number, points: number, label: string) {
+    if (points > 0) points = Math.round(points * this.diff.points);
     this.score.points += points;
     this.score.best = Math.max(this.score.best, points);
     this.events.push({ t: "score", x, y, points, label });

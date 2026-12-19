@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { actorBox, DT, Game, groundAt, KINDS, W, type Actor, type Input } from "../src/bryce/game";
+import { DIFFICULTIES, NORMAL, type Difficulty } from "../src/bryce/difficulty";
 import { LEVELS } from "../src/bryce/levels";
 
 /** Where to put the crosshair to hit `a`: its middle where it will be, less the drop and drift, less the sway. */
@@ -15,8 +16,8 @@ function aimAt(g: Game, a: Actor) {
 }
 
 /** Plays a level: shoots whatever is closest to its goal, never the friends. */
-function bot(levelIndex: number, seed = 1, skill = 1) {
-  const g = new Game(LEVELS[levelIndex]!, seed);
+function bot(levelIndex: number, seed = 1, skill = 1, diff: Difficulty = NORMAL) {
+  const g = new Game(LEVELS[levelIndex]!, seed, undefined, diff);
   let steps = 0;
   const limit = 60 * 60 * 6;
   while (!g.over && steps++ < limit) {
@@ -152,6 +153,50 @@ describe("the rules", () => {
       expect(g.over, `${LEVELS[i]!.id}: ${g.bites} bites left, ${g.score.kills} kills, ${g.time.toFixed(0)} s, still ${g.targets().map((a) => a.kind).join(",")}`).toBe("won");
       expect(g.score.penalties).toBe(0);
       expect(g.score.points).toBeGreaterThan(0);
+    }
+  });
+
+  it("is won by the bot at every difficulty, on every level", () => {
+    for (const diff of DIFFICULTIES) {
+      if (diff.id === "normal") continue;
+      for (let i = 0; i < LEVELS.length; i++) {
+        const g = bot(i, 2, 1, diff);
+        expect(g.over, `${diff.id} ${LEVELS[i]!.id}: ${g.bites} of ${g.food} left`).toBe("won");
+        expect(g.score.penalties).toBe(0);
+      }
+    }
+  });
+
+  it("goes from easiest to hardest, Normal being the game as made", () => {
+    expect(DIFFICULTIES.map((d) => d.id)).toEqual(["picnic", "easy", "normal", "hard", "sniper"]);
+    for (let i = 1; i < DIFFICULTIES.length; i++) {
+      const a = DIFFICULTIES[i - 1]!, b = DIFFICULTIES[i]!;
+      expect(b.speed).toBeGreaterThan(a.speed);
+      expect(b.sway).toBeGreaterThan(a.sway);
+      expect(b.wind).toBeGreaterThan(a.wind);
+      expect(b.bites).toBeLessThan(a.bites);
+      expect(b.points).toBeGreaterThan(a.points);
+      expect(b.slack).toBeLessThanOrEqual(a.slack);
+    }
+    const n = new Game(LEVELS[0]!, 1);
+    expect(n.diff).toBe(NORMAL);
+    expect(n.food).toBe(LEVELS[0]!.bites);
+    expect(n.rounds).toBe(5);
+    for (const l of LEVELS) expect(new Game(l, 1, undefined, DIFFICULTIES[4]).food).toBeGreaterThanOrEqual(1);
+  });
+
+  it("counts a near miss on a rat on the easy settings only", () => {
+    for (const [diff, want] of [[DIFFICULTIES[0]!, true], [NORMAL, false]] as const) {
+      const g = new Game(LEVELS[0]!, 4, undefined, diff);
+      const a = g.spawn("scurrier", LEVELS[0]!.lanes[0]!.id)!;
+      let hit = false;
+      for (let i = 0; i < 300 && !hit; i++) {
+        const box = actorBox(g.level, a, g.time), b = g.ballistics(a.d), sw = g.sway();
+        const aim = { x: box.x + box.w / 2 + a.vx * b.time - b.drift - sw.x, y: box.y - 8 + a.vy * b.time - b.drop - sw.y };
+        g.step({ aim, scoped: true, breath: true, fire: i === 30 });
+        hit = a.state === "down";
+      }
+      expect(hit, diff.id).toBe(want);
     }
   });
 
