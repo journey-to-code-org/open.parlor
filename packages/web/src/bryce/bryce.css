@@ -19,6 +19,12 @@
 .bry__lede { margin: 0; max-width: 56ch; line-height: 1.55; font-size: 15px; color: #fbf3e4; font-family: Georgia, serif; }
 .bry__small { margin: 0; max-width: 56ch; font-size: 13px; line-height: 1.5; color: #e0cfae; font-family: Georgia, serif; }
 .bry__buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 600px; }
+.bry__diff { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.bry__diffs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(18, 10, 6, 0.7); }
+.bry__diffs button { min-height: 40px; padding: 6px 14px; border: 2px solid transparent; border-radius: 9px; background: none; color: #e0cfae; font: 800 14px inherit; cursor: pointer; }
+.bry__diffs button:hover { color: #fbf3e4; border-color: rgba(255, 211, 92, 0.4); }
+.bry__diffs button.is-on { background: #c8321e; border-color: #ffd35c; color: #fff; }
+.bry__diff .bry__small { text-align: center; min-height: 2.6em; }
 .bry__levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; width: min(100%, 560px); text-align: left; }
 .bry__levels li { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; align-items: center; padding: 8px; border: 2px solid rgba(255, 211, 92, 0.3); border-radius: 10px; background: rgba(40, 18, 8, 0.75); }
 .bry__levels img { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; display: block; }

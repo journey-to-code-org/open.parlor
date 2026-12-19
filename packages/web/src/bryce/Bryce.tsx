@@ -8,6 +8,7 @@ import ActionButton from "@open-parlor/ui/zubra-ui/action-button.zb";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ATLAS, type Who } from "./atlas";
 import { makeMask, Painter, type Art, type View } from "./draw";
+import { DIFFICULTIES, difficulty, type DifficultyId } from "./difficulty";
 import { DT, Game, W, type Input, type Mood } from "./game";
 import { drawHud } from "./hud";
 import { LEVELS, RANKS, type Level } from "./levels";
@@ -16,9 +17,9 @@ import "./bryce.css";
 
 const SAVE_AT = "bryce:save";
 type Picture = "best" | "good" | "fast" | "flat";
-interface Save { reached: number; best: Record<string, number>; stars: Record<string, number>; picture: Picture; tilt: boolean; feel: number }
+interface Save { reached: number; best: Record<string, number>; stars: Record<string, number>; picture: Picture; tilt: boolean; feel: number; diff: DifficultyId }
 function loadSave(): Save {
-  const fresh: Save = { reached: 0, best: {}, stars: {}, picture: matchMedia("(pointer: coarse)").matches ? "fast" : "good", tilt: false, feel: 1 };
+  const fresh: Save = { reached: 0, best: {}, stars: {}, picture: matchMedia("(pointer: coarse)").matches ? "fast" : "good", tilt: false, feel: 1, diff: "normal" };
   try {
     const k = JSON.parse(localStorage.getItem(SAVE_AT) ?? "null") as Partial<Save> | null;
     if (!k) return fresh;
@@ -29,6 +30,7 @@ function loadSave(): Save {
       picture: k.picture && ["best", "good", "fast", "flat"].includes(k.picture) ? k.picture : fresh.picture,
       tilt: k.tilt === true,
       feel: typeof k.feel === "number" ? Math.max(0.4, Math.min(2.5, k.feel)) : 1,
+      diff: difficulty(k.diff).id,
     };
   } catch { return fresh; }
 }
@@ -49,7 +51,7 @@ let maskP: Promise<ReturnType<typeof makeMask>> | null = null;
 
 type Mode = "title" | "levels" | "help" | "loading" | "brief" | "play" | "paused" | "won" | "lost";
 
-interface Result { points: number; best: number; accuracy: number; kills: number; bites: number; longest: number; stars: number; rank: string; penalties: number }
+interface Result { food: number; diff: string; points: number; best: number; accuracy: number; kills: number; bites: number; longest: number; stars: number; rank: string; penalties: number }
 
 export function Bryce({ onLeave }: { onLeave: () => void }) {
   const [save, setSave] = useState<Save>(loadSave);
@@ -133,7 +135,7 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
       maskP ??= Promise.resolve(makeMask(sh));
       const mask = await maskP;
       images = { pano, sheets: sh };
-      const game = new Game(level, Math.floor(Math.random() * 1e6) + 1, mask);
+      const game = new Game(level, Math.floor(Math.random() * 1e6) + 1, mask, difficulty(query.get("diff") ?? saveRef.current.diff));
       if (query.get("debug")) Object.assign(window as object, { bryce: game, bryceHands: hands.current });
       gameRef.current = game;
       painter = new Painter(images as Art, level);
@@ -191,15 +193,15 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
           weather(game.wind(), level.weather === "rain");
           if (game.over) {
             const s = game.score, acc = game.accuracy;
-            const kept = game.bites / level.bites;
+            const kept = game.bites / game.food;
             const stars = game.over === "won" ? (kept >= 1 && acc >= 60 ? 3 : kept >= 0.5 ? 2 : 1) : 0;
-            const rank = RANKS[Math.max(0, Math.min(RANKS.length - 1, Math.floor((s.points / level.par) * RANKS.length)))]!;
+            const rank = RANKS[Math.max(0, Math.min(RANKS.length - 1, Math.floor((s.points / (level.par * game.diff.points)) * RANKS.length)))]!;
             const sv = saveRef.current;
             if (game.over === "won") {
               update({ ...sv, reached: Math.max(sv.reached, Math.min(LEVELS.length - 1, index + 1)), best: { ...sv.best, [level.id]: Math.max(sv.best[level.id] ?? 0, s.points) }, stars: { ...sv.stars, [level.id]: Math.max(sv.stars[level.id] ?? 0, stars) } });
               play("win", 0.3);
             }
-            setResult({ points: s.points, best: Math.max(sv.best[level.id] ?? 0, s.points), accuracy: acc, kills: s.kills, bites: game.bites, longest: s.longest, stars, rank, penalties: s.penalties });
+            setResult({ food: game.food, diff: game.diff.name, points: s.points, best: Math.max(sv.best[level.id] ?? 0, s.points), accuracy: acc, kills: s.kills, bites: game.bites, longest: s.longest, stars, rank, penalties: s.penalties });
             setMode(game.over);
             quietWeather();
           }
@@ -407,6 +409,19 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
     </div>
   );
 
+  const diffNow = difficulty(save.diff);
+  const picker = (restart?: boolean) => (
+    <div className="bry__diff" role="radiogroup" aria-label="Difficulty">
+      <div className="bry__diffs">
+        {DIFFICULTIES.map((d) => (
+          <button key={d.id} type="button" role="radio" aria-checked={d.id === save.diff} className={d.id === save.diff ? "is-on" : ""}
+            onClick={() => { if (d.id === save.diff) return; update({ ...saveRef.current, diff: d.id }); if (restart) go(level); }}>{d.name}</button>
+        ))}
+      </div>
+      <p className="bry__small">{diffNow.blurb}</p>
+    </div>
+  );
+
   const playing = mode === "play" || mode === "paused" || mode === "brief" || mode === "won" || mode === "lost" || mode === "loading";
   const stars = (n: number) => <span className="bry__stars">{[0, 1, 2].map((i) => (i < n ? "★" : <i key={i}>★</i>))}</span>;
 
@@ -428,6 +443,7 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
                   <h1 className="bry__name">Bryce's Lunch Break<small>a sniper game, with sauce</small></h1>
                   <div style={{ display: "flex", flexDirection: "column", gap: 14, alignItems: "center", paddingBottom: 26 }}>
                     <p className="bry__lede">Somebody keeps going after Bryce's lunch. He's up on the shelf with the rifle. Rats in the stockroom, gulls and raccoons out front, live garden gnomes down the road, samsquatches across the holler, and something with red eyes at the bridge.</p>
+                    {picker()}
                     <div className="bry__buttons">
                       <ActionButton onClick={() => go(LEVELS[save.reached]!)}>{save.reached ? `Carry on: ${LEVELS[save.reached]!.name}` : "Start"}</ActionButton>
                       <ActionButton variant="outline" onClick={() => setMode("levels")}>Places</ActionButton>
@@ -440,6 +456,7 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
               {mode === "levels" && (
                 <div className="bry__sheet" style={{ position: "relative", background: "rgba(18,10,6,0.82)", borderRadius: 14, margin: "auto 0" }}>
                   <h2>The places</h2>
+                  {picker()}
                   <ol className="bry__levels">
                     {LEVELS.map((l, i) => (
                       <li key={l.id}>
@@ -478,6 +495,7 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
             <small>Place {index + 1} of {LEVELS.length} · {level.place}</small>
             <h2>{level.name}</h2>
             <p className="bry__lede">{level.brief}</p>
+            {picker(true)}
             <div className="bry__buttons">
               <ActionButton onClick={() => { wakeSound(); setMode("play"); }}>Go</ActionButton>
               <ActionButton variant="outline" onClick={toTitle}>Back</ActionButton>
@@ -487,6 +505,7 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
         {mode === "paused" && (
           <div className="bry__sheet">
             <h2>Paused</h2>
+            <p className="bry__small">Difficulty: {diffNow.name}. To change it, start this place again from the title or the places list.</p>
             {settings}
             <div className="bry__buttons">
               <ActionButton onClick={() => { wakeSound(); setMode("play"); }}>Carry on</ActionButton>
@@ -506,7 +525,8 @@ export function Bryce({ onLeave }: { onLeave: () => void }) {
               <div><dt>Hits</dt><dd>{result.accuracy}%</dd></div>
               <div><dt>Got</dt><dd>{result.kills}</dd></div>
               <div><dt>Longest</dt><dd>{result.longest} m</dd></div>
-              <div><dt>Lunch left</dt><dd>{Math.max(0, result.bites)} of {level.bites}</dd></div>
+              <div><dt>Lunch left</dt><dd>{Math.max(0, result.bites)} of {result.food}</dd></div>
+              <div><dt>Difficulty</dt><dd>{result.diff}</dd></div>
             </dl>
             {result.penalties > 0 && <p className="bry__small">{result.penalties === 1 ? "One shot went somewhere it shouldn't have." : `${result.penalties} shots went where they shouldn't have.`}</p>}
             {mode === "won" && !next && <p className="bry__lede">The rats, the gulls, the gnomes, the samsquatches and the thing at the bridge, all seen off. Bryce finishes his spaghetti.</p>}
