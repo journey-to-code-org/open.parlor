@@ -490,6 +490,9 @@ export function controlsFor(game: ArcadeGameId, options: { autofire: () => boole
     case "zubraquest":
       // It has a screen of its own (quest/QuestTable.tsx), with a pad and two buttons.
       throw new Error("Zubra Quest is played on its own screen");
+    case "siegestorm":
+      // It has a table of its own (siege/SiegeTable.tsx): sticks and orders at once.
+      throw new Error("Siege Storm is played at its own table");
     case "mountainroad":
     case "pinkslips":
       // It is a game of its own, compiled to WebAssembly (drive/Shootout.tsx), with its own controls.
