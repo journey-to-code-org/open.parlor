@@ -15,7 +15,7 @@ import { arcadeGame, type ArcadeGame } from "@journey-to-code/games";
 import { personaFor, styleFor, type TableSettings } from "@journey-to-code/rules";
 import { RefusedMove, type RoomDefinition } from "@journey-to-code/rooms/server";
 
-export const FLIGHT_GAMES = ["skyfire", "shapestorm"] as const;
+export const FLIGHT_GAMES = ["skyfire", "shapestorm", "siegestorm"] as const;
 export type FlightGameId = (typeof FLIGHT_GAMES)[number];
 export const isFlight = (id: unknown): id is FlightGameId => FLIGHT_GAMES.includes(id as FlightGameId);
 

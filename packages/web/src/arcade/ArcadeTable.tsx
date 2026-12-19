@@ -19,6 +19,7 @@ import { controlsFor, freshPadMap, shapestormPad, type ShapestormPads } from "./
 import { claimPad, padPoller } from "./pad";
 import { padFocus } from "./padFocus";
 import { createPredictor, type Frame } from "./predict";
+import { SiegeTable } from "../siege/SiegeTable";
 import { mountArcadeSheets, type SheetsProps } from "../solid/arcade/Sheets";
 import { LiveSolidIsland } from "../wifi/island";
 import { arcadeSays } from "./flavour";
@@ -1682,6 +1683,8 @@ function Flown({ view, table, seat, names, onLeave }: { view: FlownView; table: 
   const game = arcadeGame(view.game)!;
   // The driver is read once, as the table opens: the socket says everything after that.
   const driver = useMemo<StreamDriver>(() => ({ table, seat, names, result: view.result }), [table, seat]);
+  // Siege Storm has a table of its own (siege/SiegeTable.tsx): sticks and orders at once.
+  if (view.game === "siegestorm") return <SiegeTable rules={game.presets[0] as ArcadeRules} seats={view.seats} seed={0} stream={driver} onLeave={onLeave} />;
   return <ArcadeTable game={view.game} rules={game.presets[0] as ArcadeRules} seats={view.seats} seed={0} autofire={loadAutofire()} stream={driver} onLeave={onLeave} />;
 }
 

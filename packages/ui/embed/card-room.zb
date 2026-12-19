@@ -480,6 +480,12 @@
       "blurb": "Welcome to the Daycare. The line is out the door and Delbie is watching.",
       "solo": true
     },
+    "siegestorm": {
+      "name": "Siege Storm",
+      "emoji": "🏰",
+      "blurb": "Shapes march the roads to Ryan's gate. Fly out and shoot them where you aim, pick up the shards they leave for gold, and build towers on the hexes while the fight goes on. Every fifth wave, a boss throws a storm of bullets. Alone or with a crew of four.",
+      "solo": true
+    },
     "delbies": {
       "name": "Delbie's Daycare & Geriatrics",
       "emoji": "🔧",

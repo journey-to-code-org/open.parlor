@@ -42,6 +42,7 @@ const Shootout = lazyScreen(() => import("./drive/Shootout").then((m) => m.Shoot
 const ArcadeTable = lazyScreen(() => import("./arcade/ArcadeTable").then((m) => m.ArcadeTable));
 const RacePage = lazyScreen(() => import("./RacePage").then((m) => m.RacePage));
 const LeadersPage = lazyScreen(() => import("./LeadersPage").then((m) => m.LeadersPage));
+const SiegeTable = lazyScreen(() => import("./siege/SiegeTable").then((m) => m.SiegeTable));
 const AirHockeyTable = lazyScreen(() => import("./arcade/AirHockeyTable").then((m) => m.AirHockeyTable));
 const QuestTable = lazyScreen(() => import("./quest/QuestTable").then((m) => m.QuestTable));
 const Peekaboo = lazyScreen(() => import("./peekaboo/Peekaboo").then((m) => m.Peekaboo));
@@ -406,6 +407,7 @@ export function App() {
   // Air hockey is two ends of one table, with a finger at each: it has a table of its own.
   if (screen.kind === "arcade" && screen.game === "counter") return <CounterTable key={screen.seed} rules={screen.rules} seed={screen.seed} onLeave={() => setScreen({ kind: "setup" })} />;
   if (screen.kind === "arcade" && screen.game === "zubraquest") return <QuestTable key={screen.seed} rules={screen.rules} seed={screen.seed} onLeave={() => setScreen({ kind: "setup" })} />;
+  if (screen.kind === "arcade" && screen.game === "siegestorm") return <SiegeTable key={screen.seed} rules={screen.rules} seats={screen.seats} seed={screen.seed} watch={screen.watch} onLeave={() => setScreen({ kind: "setup" })} />;
   if (screen.kind === "arcade" && screen.game === "airhockey") return <AirHockeyTable key={screen.seed} rules={screen.rules} seats={screen.seats} seed={screen.seed} onLeave={() => setScreen({ kind: "setup" })} />;
   if (screen.kind === "arcade") return <ArcadeTable key={`${screen.seed}:${screen.rival?.name ?? ""}`} {...screen} onLeave={() => setScreen({ kind: "setup" })} />;
   if (isIdleGame(game)) return <IdleTable key={game} game={game} onHome={home} />;
