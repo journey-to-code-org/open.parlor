@@ -119,6 +119,28 @@ export function drawHud(g: CanvasRenderingContext2D, game: Game, w: number, h: n
     }
   }
 
+  // Crew-mates: a name over each ship, in its paint.
+  for (const t of game.wingTags()) {
+    const q = P(at.copy(t.at).setY(t.at.y + 10));
+    if (!q.front) continue;
+    g.textAlign = "center";
+    g.textBaseline = "bottom";
+    g.font = `700 ${11 * s}px ${FONT}`;
+    g.fillStyle = `#${t.colour.toString(16).padStart(6, "0")}`;
+    g.fillText(t.name, q.x, q.y);
+    g.fillStyle = "rgba(0,0,0,0.5)";
+    g.fillRect(q.x - 14 * s, q.y + 2 * s, 28 * s, 3 * s);
+    g.fillStyle = t.hull < 0.3 ? RED : GREEN;
+    g.fillRect(q.x - 14 * s, q.y + 2 * s, 28 * s * t.hull, 3 * s);
+  }
+  if (game.out && game.state === "flying") {
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = `800 ${18 * s}px ${FONT}`;
+    g.fillStyle = GOLD;
+    g.fillText("Out of ships — your crew flies on", w / 2, h * 0.45);
+  }
+
   // The top: score and combo on the left, the stage's progress or the boss's health in the middle.
   const top = 14 * s;
   g.textBaseline = "top";
@@ -126,6 +148,11 @@ export function drawHud(g: CanvasRenderingContext2D, game: Game, w: number, h: n
   g.font = `800 ${20 * s}px ${FONT}`;
   g.fillStyle = "#fff3c4";
   g.fillText(String(game.score.points).padStart(7, "0"), 14 * s, top);
+  if (game.crew) {
+    g.font = `700 ${11 * s}px ${FONT}`;
+    g.fillStyle = "#d8f6ff";
+    g.fillText(`CREW ${game.crewPoints}`, 14 * s, top + 42 * s);
+  }
   if (game.combo > 1) {
     g.font = `800 ${13 * s}px ${FONT}`;
     g.fillStyle = GOLD;

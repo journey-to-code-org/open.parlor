@@ -40,14 +40,15 @@ export class Flight {
   private closed = false;
   private queued: string[] = [];
 
-  constructor(readonly code: string, private name: string) {}
+  /** `room` names the meet: Skyrift's are sky-<code>; another game can have its own. */
+  constructor(readonly code: string, private name: string, private room = "sky") {}
 
   open(): Promise<void> {
     return new Promise((resolve, reject) => {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       let socket: WebSocket;
       try {
-        socket = new WebSocket(`${scheme}://${location.host}/wasm/meet/sky-${this.code}`);
+        socket = new WebSocket(`${scheme}://${location.host}/wasm/meet/${this.room}-${this.code}`);
       } catch (e) {
         reject(e);
         return;
