@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { createApp, h, reactive } from "vue";
 import { mountRoomBoard } from "../solid/RoomBoard";
 import RoomForm from "./RoomForm.vue";
+import { useSteadyHeight } from "../steady";
 
 interface Props {
   view: WordView;
@@ -17,6 +18,8 @@ interface Props {
 }
 
 export function RoomPanel({ view, names, watching, busy, send }: Props) {
+  // The question and its answers keep their tallest height for the game, so the table under them stays put.
+  const steady = useSteadyHeight<HTMLDivElement>(0.6);
   const boardEl = useRef<HTMLDivElement>(null);
   const formEl = useRef<HTMLDivElement>(null);
   const board = useRef<ReturnType<typeof mountRoomBoard> | null>(null);
@@ -44,7 +47,7 @@ export function RoomPanel({ view, names, watching, busy, send }: Props) {
   }, [view, names, busy, watching]);
 
   return (
-    <div className={`room${watching ? " room-watching" : ""}`}>
+    <div ref={watching ? undefined : steady} className={`room${watching ? " room-watching" : ""}`}>
       <div ref={boardEl} />
       {!watching && <div ref={formEl} />}
     </div>

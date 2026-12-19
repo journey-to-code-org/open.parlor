@@ -41,6 +41,7 @@ import { loadField3d, type Field3d } from "./field3d";
 import { Fx } from "./fx";
 import { lookOf } from "./looks";
 import { beginPlayback, eventsBetween, frameAt, playbackOver, type Playback } from "./play";
+import { useSteadyHeight } from "../steady";
 
 export interface FieldTableProps {
   view: FieldView;
@@ -93,6 +94,8 @@ interface Body {
 }
 
 export function FieldTable({ view, names, act, onLeave, banner, chat, settings, watching, together, onHelp, onAgain }: FieldTableProps) {
+  // Your end of the table keeps its tallest height for the game, so the felt above it stays one size.
+  const steadyMe = useSteadyHeight<HTMLElement>();
   const game = kitGame(view.game)!;
   /** The view on the screen: it lags the table's while a shot is in the air. */
   const [shown, setShown] = useState(view);
@@ -686,7 +689,7 @@ export function FieldTable({ view, names, act, onLeave, banner, chat, settings, 
         </div>
       </div>
 
-      <section className="me" data-seat={me}>
+      <section ref={steadyMe} className="me" data-seat={me}>
         {chat && <TableChat {...chat} />}
       </section>
 
