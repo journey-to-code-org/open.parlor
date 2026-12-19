@@ -14,6 +14,7 @@ import { HandSortBar, useHandOrder } from "../HandSort";
 import { cardKey } from "../handOrder";
 import { SoundButton } from "../SoundButton";
 import { palaceDecks } from "./decks";
+import { useSteadyHeight } from "../steady";
 
 type PCard = Extract<Card, { kind: "pip" }>;
 const WORD: Record<number, [string, string]> = { 11: ["jack", "jacks"], 12: ["queen", "queens"], 13: ["king", "kings"], 14: ["ace", "aces"] };
@@ -123,6 +124,8 @@ function PickedBar(props: { rank: number; count: number; of: string[]; onPlay: (
 
 /** Palace at the table: the pile, everyone's face-up cards, your hand. Works for a practice game or a family table. */
 export function PalaceTable({ view, seat: me, names, act, onLeave, banner, chat, settings, watching }: PalaceTableProps) {
+  // Your end of the table keeps its tallest height for the game, so the felt above it stays one size.
+  const steadyMe = useSteadyHeight<HTMLElement>();
   const [error, setError] = useState<string | null>(null);
   /** Cards picked to play together: one rank, tapped one by one in the hand (or face-up). */
   const [picked, setPicked] = useState<string[]>([]);
@@ -486,7 +489,7 @@ export function PalaceTable({ view, seat: me, names, act, onLeave, banner, chat,
         </div>
       </div>
 
-      <section className="me">
+      <section ref={steadyMe} className="me">
         {chat && <TableChat {...chat} />}
         {picked.length > 0 && pickedRank !== null ? (
           <PickedBar

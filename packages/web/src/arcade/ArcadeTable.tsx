@@ -49,6 +49,7 @@ import { holdStormMusic, setStormMusicOn, stormMusic, wakeStormMusic } from "./s
 import { loadStormMode, playingStormRules, stormLook, stormSongNow } from "./storm/mode";
 import { stormPlace, stormSong } from "./storm/place";
 import NumberTicker from "@open-parlor/ui/zubra-ui/number-ticker.zb";
+import { useSteadyHeight } from "../steady";
 
 /** What the server's room says of an arcade game played live (see the server's arcade.ts). */
 export interface LiveView {
@@ -186,6 +187,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   const shared = !!table || !!stream;
   const game = arcadeGame(id)!;
   const canvas = useRef<HTMLCanvasElement>(null);
+  // The rails above and below the field keep their tallest height, so badges and second lines coming and going never resize the field.
+  const steadyTop = useSteadyHeight<HTMLDivElement>(0.25);
+  const steadyLow = useSteadyHeight<HTMLDivElement>(0.25);
   // The 3-D scene's canvas lies under the field's own, which then only draws what goes over it.
   const glCanvas = useRef<HTMLCanvasElement>(null);
   const gl = useRef<Arcade3d | null>(null);
@@ -1240,7 +1244,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
     <main className="arcade" data-game={game.id}>
       {/* The cabinet's marquee (its name, lit up) is drawn from data-marquee on a wide screen. */}
       <div className={build ? "arcade-cabinet builds" : "arcade-cabinet"} data-marquee={game.name}>
-        <div className="arcade-rail">
+        <div ref={steadyTop} className="arcade-rail">
           <div className="arcade-cell">
             <small>Score</small>
             <b className="arcade-score" ref={scoreEl}>0</b>
@@ -1265,6 +1269,22 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
             <div className="arcade-toast" role="status">
               {toast}
             </div>
+          )}
+          {/* Shapestorm's first flight: the controls, a tip at a time, over the top of the field (so the field doesn't shrink for it). */}
+          {stormTip && !ending && (
+            <p className="arcade-tip arcade-coach arcade-over" role="note">
+              <b>💡</b> {stormTip}{" "}
+              <button
+                type="button"
+                className="arcade-link"
+                onClick={() => {
+                  stormCoachDone();
+                  setStormTip(null);
+                }}
+              >
+                Skip
+              </button>
+            </p>
           )}
           {/* The pause and game-over sheets are a Solid island (solid/arcade/Sheets.tsx). */}
           <LiveSolidIsland mount={mountArcadeSheets} props={sheets} />
@@ -1436,22 +1456,6 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
             <b>👆 Tap again</b> on the same hex to build it there, or tap another hex to look there instead.
           </p>
         )}
-        {/* Shapestorm's first flight: the controls, a tip at a time. */}
-        {stormTip && !ending && (
-          <p className="arcade-tip arcade-coach" role="note">
-            <b>💡</b> {stormTip}{" "}
-            <button
-              type="button"
-              className="arcade-link"
-              onClick={() => {
-                stormCoachDone();
-                setStormTip(null);
-              }}
-            >
-              Skip
-            </button>
-          </p>
-        )}
         {/* The keys (?), for anyone at a keyboard. */}
         {keysShown && build && (
           <div className="arcade-keys" role="note" aria-label="Keys">
@@ -1537,7 +1541,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
         </div>
         </div>
         </div>
-        <div className="arcade-rail low">
+        <div ref={steadyLow} className="arcade-rail low">
           {build ? (
             <>
               <div className="arcade-cell">

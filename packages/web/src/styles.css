@@ -171,6 +171,8 @@ h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 600; }
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  /* A card's height even when empty (the last card played, the deal not yet in), so the felt above stays one size. */
+  min-height: calc(var(--card-h) * 1.28);
 }
 .hand::-webkit-scrollbar { display: none; }
 .hand > * + * { margin-left: calc(var(--strip) - var(--card-w)); }
@@ -2550,6 +2552,7 @@ html[data-motion="off"] .die, html[data-motion="off"] .die.tumbling { animation:
 @media (prefers-reduced-motion: reduce) { .sheet.report-sheet { animation: none; } }
 /* ---- Your hand, your way: the sort bar, and dragging cards into your own order ---- */
 .hand-sort { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 2px; position: relative; z-index: 2; }
+.hand-sort.idle { visibility: hidden; }
 .hand-sort-group { display: flex; border-radius: 999px; background: rgba(0, 0, 0, 0.3); padding: 2px; }
 .hand-sort button {
   min-height: 32px;
@@ -2900,6 +2903,8 @@ html[data-motion="off"] .hand[data-rearranging] > playing-card { transition: non
 @media (prefers-reduced-motion: reduce) { .arcade-toast { animation: none; } }
 .arcade-tip.arcade-coach { background: #0f2a3a; color: #d6f3ff; }
 .arcade-tip.arcade-coach b { color: #7df9ff; }
+/* A tip laid over the top of the field rather than under it, so the field keeps its size. */
+.arcade-tip.arcade-over { position: absolute; z-index: 1; top: 8px; left: 8px; right: 8px; border-radius: 10px; background: rgba(15, 42, 58, 0.92); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); }
 .arcade-link { background: none; border: 0; padding: 0 2px; color: #9ab; text-decoration: underline; font: inherit; cursor: pointer; }
 .arcade-tip.arcade-boss-line { background: #3a0f16; color: #ffd0d6; }
 .arcade-tip.arcade-boss-line b { color: #ff6b7a; }

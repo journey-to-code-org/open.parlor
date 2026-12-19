@@ -15,6 +15,7 @@ import { TableSettingsButton } from "./TableSettings";
 import { useWants3d } from "./display";
 import { HandSortBar, useHandOrder } from "./HandSort";
 import { SoundButton } from "./SoundButton";
+import { useSteadyHeight } from "./steady";
 
 interface Props {
   table: TableState;
@@ -33,6 +34,8 @@ const NO_CARDS: Card[] = [];
 const SUIT_PLACE = { spades: 0, hearts: 1, clubs: 2, diamonds: 3 } as const;
 
 export function Table({ table: t, names, onLeave, banner, chat, settings }: Props) {
+  // Your end of the table keeps its tallest height for the game, so the felt above it stays one size.
+  const steadyMe = useSteadyHeight<HTMLElement>();
   const view = t.view!;
   const me = t.seat;
   const preset = view.preset;
@@ -173,7 +176,7 @@ export function Table({ table: t, names, onLeave, banner, chat, settings }: Prop
         </div>
       </div>
 
-      <section className="me">
+      <section ref={steadyMe} className="me">
         {chat && <TableChat {...chat} />}
         <div className="me-badge">{seat(me, "row")}</div>
         <HandSortBar {...mine.bar} />

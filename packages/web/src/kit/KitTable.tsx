@@ -35,6 +35,7 @@ import { cardKey } from "../handOrder";
 import { SoundButton } from "../SoundButton";
 import { named } from "./named";
 import { ResultTable, sideName } from "./result";
+import { useSteadyHeight } from "../steady";
 
 // These live in files of their own, so a table that wants one doesn't bring the whole card table with it.
 export { named, ResultTable, sideName };
@@ -76,6 +77,8 @@ export function KitTable({
   watching,
   together, onHelp, onAgain
 }: KitTableProps) {
+  // Your end of the table keeps its tallest height for the game, so the felt above it stays one size.
+  const steadyMe = useSteadyHeight<HTMLElement>();
   const game = kitGame(view.game)!;
   const me = view.me;
   const [error, setError] = useState<string | null>(null);
@@ -412,7 +415,7 @@ export function KitTable({
         )}
       </div>
 
-      <section className="me" data-seat={me}>
+      <section ref={steadyMe} className="me" data-seat={me}>
         {chat && <TableChat {...chat} />}
         <div className="me-badge">
           <KitSeat view={view} seat={me} name={names[me] ?? "You"} row chips={chips} />

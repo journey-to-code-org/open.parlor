@@ -52,6 +52,7 @@ import { GlideLayer, glides, inLayer } from "./Glide";
 import { drawsLink, Links } from "./Links";
 import { SnakesBoard } from "./SnakesBoard";
 import { SoundButton } from "../SoundButton";
+import { useSteadyHeight } from "../steady";
 
 export interface BoardTableProps {
   /** The same game again at once (a practice table): without it, "Play again" goes back to the game's page. */
@@ -115,6 +116,8 @@ interface Asking {
 }
 
 export function BoardTable({ view, names, act, onLeave, banner, watching, together, chat, settings, onHelp, onAgain}: BoardTableProps) {
+  // Your end of the table keeps its tallest height for the game, so the felt above it stays one size.
+  const steadyMe = useSteadyHeight<HTMLElement>();
   const game = kitGame(view.game)!;
   useOverSound(view.over, view.me, watching || together);
   // Snakes & Ladders makes its own sounds as each move is walked.
@@ -463,7 +466,7 @@ export function BoardTable({ view, names, act, onLeave, banner, watching, togeth
         {view.sheet && <Sheet sheet={view.sheet} names={names} me={me} waiting={tumbling} onPick={(type, cell) => void send({ type, cell })} />}
       </div>
 
-      <section className="me" data-seat={me}>
+      <section ref={steadyMe} className="me" data-seat={me}>
         {chat && <TableChat {...chat} />}
         <div className="me-badge">
           <BoardSeat view={view} seat={me} name={names[me] ?? "You"} row />
