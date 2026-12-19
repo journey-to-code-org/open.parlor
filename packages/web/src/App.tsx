@@ -49,6 +49,7 @@ const Peekaboo = lazyScreen(() => import("./peekaboo/Peekaboo").then((m) => m.Pe
 const Cinderkeep = lazyScreen(() => import("./cinder/Cinderkeep").then((m) => m.Cinderkeep));
 const Skyrift = lazyScreen(() => import("./skyrift/Skyrift").then((m) => m.Skyrift));
 const Riftrunner = lazyScreen(() => import("./riftrunner/Riftrunner").then((m) => m.Riftrunner));
+const Bryce = lazyScreen(() => import("./bryce/Bryce").then((m) => m.Bryce));
 const Forehead = lazyScreen(() => import("./forehead/Forehead").then((m) => m.Forehead));
 const CounterTable = lazyScreen(() => import("./counter/CounterTable").then((m) => m.CounterTable));
 const CourseEditor = lazyScreen(() => import("./golf/editors").then((m) => m.CourseEditor));
@@ -75,6 +76,8 @@ type Screen =
   | { kind: "skyrift" }
   /** Riftrunner, Skyrift on rails in the manner of After Burner: a game of its own, kept on this device. */
   | { kind: "riftrunner" }
+  /** Bryce's Lunch Break, the sniper game: a game of its own, kept on this device. */
+  | { kind: "bryce" }
   /** Forehead, the video-call guessing game: a call started here, or joined from its link (`?forehead=join#code`). */
   | { kind: "forehead" }
   | { kind: "arcade"; game: ArcadeGameId; rules: ArcadeRules; seats: number; seed: number; autofire: boolean; rival?: { name: string; score: number }; watch?: boolean; replay?: { seed: number; log: ArcadeLog<unknown> }; resume?: { log: ArcadeLog<unknown> } }
@@ -114,6 +117,7 @@ function fromUrl(): Screen {
   if (q.get("cinder")) return { kind: "cinder" };
   if (q.get("skyrift")) return { kind: "skyrift" };
   if (q.get("riftrunner")) return { kind: "riftrunner" };
+  if (q.get("bryce")) return { kind: "bryce" };
   const golf = q.get("golf");
   if (golf) return { kind: "golf", id: golf };
   const lane = q.get("lane");
@@ -342,6 +346,7 @@ export function App() {
   if (screen.kind === "cinder") return <Cinderkeep onLeave={home} />;
   if (screen.kind === "skyrift") return <Skyrift onLeave={home} />;
   if (screen.kind === "riftrunner") return <Riftrunner onLeave={home} />;
+  if (screen.kind === "bryce") return <Bryce onLeave={home} />;
   if (screen.kind === "move") return <MoveDevice onLeave={home} onOpenHouse={openHouse} />;
   if (screen.kind === "sketchbook") return <Sketchbook onLeave={() => pickGame("drawguess")} />;
   if (screen.kind === "local-kit")
