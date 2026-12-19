@@ -287,7 +287,7 @@ export const LEVELS: readonly Level[] = [
     place: "The old truss bridge over the gorge, a thunderstorm, midnight",
     brief: "Bryce is eating on the rocks by the bridge when the zombie rats come up out of the gorge. Something with red eyes is circling the bridge. You'll only see it clearly in the lightning and under the lamps. Four hits bring it down.",
     art: "pano-bridge",
-    music: "holler",
+    music: "bridge",
     focal: 3000,
     ground: [[0.6, 60], [0.7, 35], [0.8, 18], [0.86, 12], [0.95, 9], [1, 8]],
     food: [0.33, 0.862, 12],
