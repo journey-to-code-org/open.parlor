@@ -31,6 +31,7 @@ import { TableSettingsButton } from "../TableSettings";
 import { Canvas, PlaceBoard, TraceGrid, type TraceFlash } from "./WordPieces";
 import { inOrder } from "./pen";
 import { FlyingReactions, Gallery, Playback, savePicture } from "./Playback";
+import { useSteadyHeight } from "../steady";
 
 export { PassTable } from "./PassTable";
 
@@ -66,6 +67,8 @@ const missesLeft = (info: string[]) => {
 };
 
 export function WordTable({ view, names, act, onLeave, banner, chat, settings, watching, together, onHelp, onAgain}: WordTableProps) {
+  // Your end of the table keeps its tallest height for the game, so the felt above it stays one size.
+  const steadyMe = useSteadyHeight<HTMLElement>();
   const game = kitGame(view.game)!;
   const me = view.me;
   useOverSound(view.over, me, watching || together);
@@ -587,7 +590,7 @@ export function WordTable({ view, names, act, onLeave, banner, chat, settings, w
         )}
       </div>
 
-      <section className="me" data-seat={me}>
+      <section ref={steadyMe} className="me" data-seat={me}>
         {chat && <TableChat {...chat} />}
         <div className="me-badge">
           <WordSeat view={view} seat={me} name={names[me] ?? "You"} row />

@@ -293,11 +293,12 @@ interface BarProps {
 
 /** The sort bar above your hand: how to group it, which end is high, and "Mine" for your own order. */
 export function HandSortBar({ groups, sort, mine, count, onSort, onMine }: BarProps) {
-  if (count < 2) return null;
+  // Under two cards there is nothing to sort, but the bar keeps its room (hidden), so the table above it doesn't grow and shrink.
+  const idle = count < 2;
   const flippable = mine || sort.group !== "game";
   const flipped: HandSort = { group: sort.group === "game" ? (groups.find((g) => g !== "game") ?? "suit") : sort.group, dir: sort.dir === "high" ? "low" : "high" };
   return (
-    <div className="hand-sort" role="group" aria-label="Sort your hand">
+    <div className={idle ? "hand-sort idle" : "hand-sort"} role="group" aria-label="Sort your hand" aria-hidden={idle || undefined} inert={idle}>
       <div className="hand-sort-group">
         {groups.map((g) => (
           <button key={g} type="button" aria-pressed={!mine && sort.group === g} title={GROUP_LABEL[g].title} onClick={() => onSort({ ...sort, group: g })}>
