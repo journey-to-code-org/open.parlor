@@ -119,12 +119,16 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
   let flash = 0;
   let flashColour = "#ffffff";
   let time = 0;
+  let sizedFor = "";
   /** Where each thing was last frame, for the shots' streaks and the ships' thrust. */
   const last = new Map<number, [number, number]>();
   /** Which way each tower last fired, for its barrel. */
   const facing = new Map<string, number>();
 
   function resize() {
+    const want = `${canvas.clientWidth}x${canvas.clientHeight}x${window.devicePixelRatio}`;
+    if (want === sizedFor) return;
+    sizedFor = want;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
@@ -217,6 +221,8 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
   const ring = (x: number, y: number, colour: string, grow: number, life = 26, width = 30, r = 40) => rings.push({ x, y, r, grow, life, max: life, colour, width });
   const word = (x: number, y: number, text: string, colour: string, size = 180) => words.length < 40 && words.push({ x, y, text, life: 60, colour, size });
 
+  /** Whose words are shown: mine, and nobody's while watching. */
+  let mine = 0;
   /** The tick's events, as sparks, rings, beams and words. */
   function hear(events: readonly ArcadeEvent[]) {
     for (const e of events) {
@@ -230,7 +236,7 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
           burst(e.x, e.y, 14, "#ffffff", 30, 20, 30);
           ring(e.x, e.y, tone(e.tone), 40, 30, 40);
           shake = Math.max(shake, 10);
-          if (e.text) word(e.x, e.y, e.text, tone(e.tone), 150);
+          if (e.text && e.seat === mine) word(e.x, e.y, e.text, tone(e.tone), 150);
           break;
         case "boss-down":
           for (let i = 0; i < 5; i++) setTimeout(() => burst(e.x + (Math.random() - 0.5) * 600, e.y + (Math.random() - 0.5) * 600, 60, i % 2 ? "#ffd24a" : "#ff6ad5", 80, 40, 70), i * 120);
@@ -246,7 +252,7 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
           break;
         case "shard":
           burst(e.x, e.y, 3, "#d8ff5a", 18, 16, 18);
-          if ((e.amount ?? 0) % 10 === 0) word(e.x, e.y, `×${e.amount}`, "#d8ff5a", 170);
+          if ((e.amount ?? 0) % 10 === 0 && e.seat === mine) word(e.x, e.y, `×${e.amount}`, "#d8ff5a", 170);
           break;
         case "dart":
           if (e.to) beams.push({ x: e.x, y: e.y, tx: e.to[0], ty: e.to[1], life: 7, max: 7, colour: "#4fc3ff", width: 18 + (e.level ?? 1) * 6, zig: false });
@@ -512,8 +518,9 @@ export function createSiegeScreen(canvas: HTMLCanvasElement) {
     ctx.stroke();
   }
 
-  function draw(view: ArcadeView, overlay: Overlay) {
+  function draw(view: ArcadeView, overlay: Overlay & { watch?: boolean }) {
     time++;
+    mine = overlay.watch ? -1 : overlay.me;
     drawField(view);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(field!, 0, 0);

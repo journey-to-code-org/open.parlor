@@ -176,3 +176,52 @@ describe("a flown table on the server", () => {
     expect((await a(`/rooms/${id}`)).body.summary).toMatchObject({ game: "skyfire", over: false });
   });
 });
+
+describe("Siege Storm at a table", () => {
+  const siege = arcadeGame("siegestorm")!;
+  /** A page for Siege Storm: as `page`, playing that game. */
+  function siegePage() {
+    let state: unknown = null;
+    let inputs: unknown[] = [];
+    let tick = 0;
+    return {
+      get state() {
+        return state;
+      },
+      send(text: string) {
+        const m = JSON.parse(text);
+        if (m.snap) {
+          state = m.snap;
+          inputs = m.inputs;
+          tick = m.tick;
+        } else if (m.f) {
+          for (const frame of m.f as [number, unknown][][]) {
+            for (const [seat, input] of frame) inputs[seat] = input;
+            siege.step(state as never, inputs as never);
+            tick++;
+          }
+        }
+      },
+    };
+  }
+
+  it("is flown, and an order travels with a seat's controls: both pages see the tower go up", () => {
+    const flights = createFlights();
+    const s = flightRoom.setup({ game: "siegestorm", rules: siege.presets[0] as never, seats: 2 }, 5);
+    flights.start("s1", s, people(2));
+    const a = siegePage();
+    const b = siegePage();
+    const flyA = flights.join("s1", 0, a)!;
+    const flyB = flights.join("s1", 1, b)!;
+    flights.advance("s1", 20);
+    const st = a.state as { closed: number[]; towers: unknown[] };
+    let cell = -1;
+    for (let c = 0; c < 143 && cell < 0; c++) if (!st.closed.includes(c)) cell = c;
+    flyA.input({ dx: 30, dy: 0, aim: 9000, n: 1, cmd: "build", col: cell % 11, row: Math.floor(cell / 11), kind: "dart" });
+    flyB.input({ dx: -30, dy: 10, aim: 27000 });
+    flights.advance("s1", 120);
+    expect((a.state as { towers: unknown[] }).towers).toHaveLength(1);
+    expect(b.state).toEqual(a.state);
+    flights.close();
+  });
+});
