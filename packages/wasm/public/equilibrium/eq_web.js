@@ -135,6 +135,34 @@ export class Shore {
         return ret !== 0;
     }
     /**
+     * Picks up a game kept by [`Shore::save`], or gives back nothing if
+     * it isn't one, or was saved by a game too different from this one.
+     * @param {string} json
+     * @returns {Shore | undefined}
+     */
+    static resume(json) {
+        const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.shore_resume(ptr0, len0);
+        return ret === 0 ? undefined : Shore.__wrap(ret);
+    }
+    /**
+     * The game as it stands, as JSON, to keep until the next visit.
+     * @returns {string}
+     */
+    save() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.shore_save(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * What to draw, as JSON. See [`Scene`] for the fields.
      * @returns {string}
      */

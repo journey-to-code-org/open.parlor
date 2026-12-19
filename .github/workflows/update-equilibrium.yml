@@ -31,7 +31,7 @@ jobs:
           fi
           commit=$(awk '{print $2}' packages/wasm/public/equilibrium/VERSION)
           short=${commit:0:7}
-          branch="equilibrium/$short"
+          branch="update-equilibrium-$short"
           git config user.name "Mikey Nichols"
           git config user.email "33106391+mnichols08@users.noreply.github.com"
           git checkout -b "$branch"
