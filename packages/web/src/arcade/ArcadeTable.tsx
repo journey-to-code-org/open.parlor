@@ -1093,6 +1093,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
             bossNext: !!build.next && build.next.wave % 10 === 0,
             powers: !!build.powers?.length,
             roadKinds: build.shop.some((i) => i.road && !i.locked),
+            walls: build.shop.some((i) => i.key === "wall" && !i.locked),
           },
           coachSeen.current,
         )

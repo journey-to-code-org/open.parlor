@@ -12,6 +12,8 @@ export interface CoachSees {
   powers: boolean;
   /** Walls and spikes are in this game. */
   roadKinds: boolean;
+  /** Walls are in this game (Siege and Wild; Classic has spikes only). Absent counts as yes. */
+  walls?: boolean;
 }
 
 export interface CoachTip {
@@ -27,7 +29,8 @@ export const COACH: CoachTip[] = [
   { id: "build", text: "Pick a tower in the shop, then tap a stone hex beside the road to build it there.", done: (s) => s.built.length >= 1 },
   { id: "more", text: "Towers shoot whatever comes in reach. Put two or three more along the road, where the roads meet if you can.", done: (s) => s.built.length >= 3 || s.wave >= 4 },
   { id: "send", text: "Ready early? Send the next wave now with the button at the bottom: the sooner, the more bonus gold.", done: (s) => s.wave >= 3 },
-  { id: "road", text: "Walls and spikes go on the road itself. A wall sends the waves the long way round your towers; spikes stab whatever walks over.", when: (s) => s.roadKinds && s.wave >= 3, done: (s) => s.built.some((b) => b.key === "wall" || b.key === "trap") || s.wave >= 7 },
+  { id: "road", text: "Walls and spikes go on the road itself. A wall sends the waves the long way round your towers; spikes stab whatever walks over.", when: (s) => s.roadKinds && s.walls !== false && s.wave >= 3, done: (s) => s.built.some((b) => b.key === "wall" || b.key === "trap") || s.wave >= 7 },
+  { id: "spikes", text: "Spikes go on the road itself: they stab whatever walks over them.", when: (s) => s.roadKinds && s.walls === false && s.wave >= 3, done: (s) => s.built.some((b) => b.key === "trap") || s.wave >= 7 },
   { id: "upgrade", text: "Tap a tower you've built to upgrade it (or sell it). A level-3 tower is worth three level-1s.", when: (s) => s.wave >= 4, done: (s) => s.built.some((b) => b.level >= 2) || s.wave >= 9 },
   { id: "boss", text: "A boss comes with the next wave. Keep gold back for a meteor (M) and drop it just ahead of the boss.", when: (s) => s.bossNext && s.powers, done: (s) => s.wave >= 11 },
 ];
