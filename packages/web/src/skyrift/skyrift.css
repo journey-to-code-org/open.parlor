@@ -1,0 +1,57 @@
+/* Skyrift fills the page. The 3-D picture and the display lie on top of each other; menus over both. */
+.sky { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: #05040c; color: #e8fbff; font-family: ui-monospace, Menlo, Consolas, monospace; touch-action: none; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+.sky__stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; cursor: crosshair; }
+.sky__view, .sky__hud { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sky__hud { pointer-events: none; }
+.sky__corner { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: 40px; height: 40px; border: 1px solid rgba(124, 242, 255, 0.4); border-radius: 8px; background: rgba(0, 12, 22, 0.5); color: #e8fbff; font: 700 13px ui-monospace, Menlo, Consolas, monospace; cursor: pointer; }
+.sky__corner--2 { right: calc(max(10px, env(safe-area-inset-right)) + 48px); font-size: 16px; }
+.sky__corner--3 { right: calc(max(10px, env(safe-area-inset-right)) + 96px); font-size: 16px; }
+
+.sky__title { position: absolute; inset: 0; background-size: cover; background-position: 30% center; display: flex; align-items: stretch; justify-content: flex-end; }
+.sky__title::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 4, 12, 0) 20%, rgba(5, 4, 12, 0.82) 62%); pointer-events: none; }
+.sky__sheet { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px max(20px, env(safe-area-inset-right)) 24px max(20px, env(safe-area-inset-left)); background: rgba(3, 6, 14, 0.72); text-align: center; overflow-y: auto; user-select: text; cursor: default; }
+.sky__sheet--title { position: relative; inset: auto; width: min(100%, 560px); background: none; }
+.sky__sheet--low { justify-content: flex-end; background: linear-gradient(180deg, rgba(3, 6, 14, 0) 30%, rgba(3, 6, 14, 0.85) 75%); padding-bottom: max(40px, env(safe-area-inset-bottom)); }
+.sky__sheet h1 { margin: 0; font-size: clamp(40px, 9vw, 82px); letter-spacing: 0.18em; font-weight: 900; color: #e8fbff; text-shadow: 0 0 28px rgba(90, 200, 255, 0.7), 0 0 4px #5ae8ff, 4px 4px 0 #3a1a10; }
+.sky__sheet h2 { margin: 0; font-size: clamp(24px, 5vw, 36px); letter-spacing: 0.1em; color: #ffd24a; text-shadow: 0 0 18px rgba(255, 160, 60, 0.5); }
+.sky__sheet small { color: #9fc4d4; font-size: 12px; letter-spacing: 0.08em; }
+.sky__step { text-transform: uppercase; }
+.sky__lede { margin: 0; max-width: 52ch; line-height: 1.55; font-size: 14px; color: #d4e8f2; }
+.sky__buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 540px; }
+.sky__missions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: min(100%, 480px); text-align: left; }
+.sky__missions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid rgba(124, 242, 255, 0.25); border-radius: 8px; background: rgba(0, 16, 28, 0.6); }
+.sky__missions span { display: flex; flex-direction: column; gap: 2px; }
+.sky__missions button { padding: 6px 16px; border: 1px solid #ffd24a; border-radius: 6px; background: none; color: #ffd24a; font: inherit; cursor: pointer; }
+.sky__missions button:disabled { opacity: 0.35; cursor: default; }
+.sky__keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: min(100%, 520px); text-align: left; font-size: 13px; }
+.sky__keys li { display: grid; grid-template-columns: minmax(180px, 40%) 1fr; gap: 12px; align-items: center; }
+.sky__keys li > span:first-child { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.sky__keys kbd { padding: 3px 8px; border: 1px solid rgba(124, 242, 255, 0.35); border-radius: 6px; background: rgba(0, 16, 28, 0.7); color: #e8fbff; font: inherit; white-space: nowrap; }
+.sky__keys span { color: #b8d4e0; }
+.sky__settings { display: flex; flex-wrap: wrap; gap: 10px 22px; justify-content: center; font-size: 13px; color: #d4e8f2; max-width: 540px; }
+.sky__settings label { display: flex; align-items: center; gap: 8px; }
+.sky__settings input[type="range"] { width: 130px; accent-color: #5ae8ff; }
+.sky__settings select { background: #0a1622; color: #e8fbff; border: 1px solid rgba(124, 242, 255, 0.35); border-radius: 6px; padding: 3px 6px; font: inherit; }
+.sky__tally { display: flex; flex-wrap: wrap; gap: 28px; margin: 4px 0; justify-content: center; }
+.sky__tally dt { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: #9fc4d4; }
+.sky__tally dd { margin: 2px 0 0; font-size: 26px; color: #fff3c4; }
+.sky__nogl { color: #ff8a7a; }
+
+.sky__pad { position: absolute; inset: auto 0 0 0; height: 58%; display: flex; justify-content: space-between; align-items: stretch; gap: 12px; padding: 10px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); pointer-events: none; z-index: 2; }
+.sky__stick { position: relative; flex: 0 0 46%; pointer-events: auto; }
+.sky__hint { position: absolute; inset: auto 0 18px 0; text-align: center; color: rgba(124, 242, 255, 0.35); font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; pointer-events: none; }
+.sky__ring { position: absolute; width: 110px; height: 110px; margin: -55px 0 0 -55px; border: 2px solid rgba(124, 242, 255, 0.45); border-radius: 50%; pointer-events: none; }
+.sky__ring i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(124, 242, 255, 0.6); }
+.sky__thumbs { display: grid; grid-template-columns: repeat(2, 72px); grid-template-rows: repeat(2, 72px); gap: 10px; align-self: end; pointer-events: auto; }
+.sky__b { border: 2px solid rgba(124, 242, 255, 0.5); border-radius: 50%; background: rgba(0, 16, 28, 0.45); color: #e8fbff; font: 700 11px ui-monospace, Menlo, Consolas, monospace; touch-action: none; }
+.sky__b:active { background: rgba(124, 242, 255, 0.35); }
+.sky__b--fire { border-color: #ff7a4a; }
+.sky__b--missile { border-color: #ffd24a; }
+.sky__b--boost { border-color: #5ae8ff; }
+.sky__b--brake { border-color: #8a97b8; }
+
+@media (max-width: 700px) {
+  .sky__title { background-position: 25% center; }
+  .sky__title::before { background: linear-gradient(180deg, rgba(5, 4, 12, 0.1) 10%, rgba(5, 4, 12, 0.88) 55%); }
+  .sky__title { align-items: flex-end; justify-content: center; }
+}
