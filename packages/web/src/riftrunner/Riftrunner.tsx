@@ -4,13 +4,20 @@
 // course.ts, the ground in floor.ts, the models of the course in parts.ts, the display in hud.ts.
 // The controls and the sound are Skyrift's (../skyrift/input.ts, ../skyrift/sound.ts), and so are
 // the pictures (public/skyrift/), apart from the title art in public/riftrunner/.
+// Flown together through the parlor's meets (rift-<code>, Skyrift's Flight in ../skyrift/net.ts); the
+// leaderboard is the server's riftrunner.ts, reached through board.ts.
 import ActionButton from "@open-parlor/ui/zubra-ui/action-button.zb";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TextureLoader, type Texture } from "three";
+import { ShareQr } from "../ShareQr";
+import { NO_INPUT } from "../skyrift/game";
 import { Controls, type Device } from "../skyrift/input";
+import { cleanCode, Flight, newCode } from "../skyrift/net";
+import { loadName, saveName } from "../storage";
+import { fetchBoard, sendRun, type Board, type Sent } from "./board";
 import { closeSound, getMix, pauseSound, play, setMix, startMusic, stopMusic, tickEngine, wakeSound, type Mix } from "../skyrift/sound";
 import { STAGES, type Stage } from "./course";
-import { DT, Game, QUALITY, type Art, type Quality, type Score, type View } from "./game";
+import { DT, Game, QUALITY, type Art, type Crew, type Quality, type Score, type View } from "./game";
 import { drawHud } from "./hud";
 import "../skyrift/skyrift.css";
 import "./riftrunner.css";
@@ -37,7 +44,12 @@ function keep(s: Save) {
   try { localStorage.setItem(SAVE_AT, JSON.stringify(s)); } catch { /* not kept */ }
 }
 
-type Mode = "title" | "stages" | "help" | "loading" | "brief" | "play" | "paused" | "won" | "dead";
+type Mode = "title" | "stages" | "help" | "together" | "leaders" | "loading" | "brief" | "play" | "paused" | "won" | "dead";
+
+/** The flight being got ready, as this device sees it. */
+interface Lobby { code: string; host: boolean; hostId: number; stage: string; flying: boolean; members: [number, string][]; error: string }
+/** The link that brings someone into a flight. */
+const joinLink = (code: string) => `${location.origin}${location.pathname}?riftrunner=join&code=${code}`;
 
 const sky = () => `${import.meta.env.BASE_URL}skyrift/`;
 const own = () => `${import.meta.env.BASE_URL}riftrunner/`;
@@ -66,7 +78,19 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
   const modeRef = useRef<Mode>(mode);
   modeRef.current = mode;
   const [stage, setStage] = useState<Stage>(STAGES[0]!);
-  const [result, setResult] = useState<Score | null>(null);
+  const [result, setResult] = useState<(Score & { crew: string[] | null; crewPoints: number }) | null>(null);
+  // The leaderboard: what was sent, and the board it went on (or the one being looked at).
+  const [sent, setSent] = useState<Sent | "sending" | "unsent">("unsent");
+  const [board, setBoard] = useState<Board | null | "loading">(null);
+  const [boardPick, setBoardPick] = useState<{ stage: string; crew: boolean }>({ stage: "all", crew: false });
+  const [name, setName] = useState(() => loadName() || "");
+  // Flying together.
+  const flightRef = useRef<Flight | null>(null);
+  const crewRef = useRef<Crew | null>(null);
+  const [lobby, setLobby] = useState<Lobby | null>(null);
+  const lobbyRef = useRef<Lobby | null>(null);
+  lobbyRef.current = lobby;
+  const pendingJump = useRef<number | null>(null);
   const [mix, setMixState] = useState<Mix>(getMix);
   const volume = (which: keyof Mix, value: number) => { const now = { ...getMix(), [which]: value }; setMix(now); setMixState(now); };
   const stageRef = useRef<HTMLDivElement>(null);
@@ -78,14 +102,17 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
   const [device, setDevice] = useState<Device>(() => (matchMedia("(pointer: coarse)").matches ? "touch" : "keys"));
   const [run, setRun] = useState(0);
   const query = useMemo(() => new URLSearchParams(location.search), []);
+  const [joining, setJoining] = useState(() => cleanCode(query.get("code") ?? ""));
 
   const index = STAGES.findIndex((s) => s.id === stage.id);
   const next = STAGES[index + 1];
 
-  const go = useCallback((s: Stage) => {
+  const go = useCallback((s: Stage, crew: Crew | null = null) => {
     wakeSound();
+    crewRef.current = crew;
     setStage(s);
     setResult(null);
+    setSent("unsent");
     setMode("loading");
     setRun((n) => n + 1);
   }, []);
@@ -94,6 +121,7 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
   useEffect(() => {
     const wanted = STAGES.find((s) => s.id === query.get("stage"));
     if (wanted) go(wanted);
+    else if (query.get("riftrunner") === "join") setMode("together");
   }, [query, go]);
 
   // The game: made when a stage is loaded, stepped sixty times a second, drawn every frame.
@@ -117,7 +145,8 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
     void artFor(stage).then((art) => {
       if (!live) return;
       try {
-        game = new Game(canvas, stage, art, saveRef.current.quality);
+        game = new Game(canvas, stage, art, saveRef.current.quality, crewRef.current);
+        if (pendingJump.current !== null) { game.jumpTo(pendingJump.current); pendingJump.current = null; }
       } catch {
         setMode("title");
         return;
@@ -127,37 +156,48 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
       if (query.get("debug")) (window as unknown as { riftrunner?: Game }).riftrunner = game;
       gameRef.current = game;
       fit();
-      setMode(query.get("stage") ? "play" : "brief");
+      // Together there's no briefing to sit on: the others are already going.
+      setMode(query.get("stage") || crewRef.current ? "play" : "brief");
       startMusic(stage.biome, () => {
         const g = gameRef.current;
         if (!g) return 0;
         return Math.min(1, g.targets().length / 4 + (g.boss ? 0.5 : 0.1));
       });
-      let last = performance.now(), owed = 0;
+      let last = performance.now(), owed = 0, steps = 0;
+      const crew = crewRef.current;
       const loop = (now: number) => {
         frame = requestAnimationFrame(loop);
         const dt = Math.min(0.1, (now - last) / 1000);
         last = now;
         const g = game!;
         const m = modeRef.current;
-        if (m === "play") {
+        // Flown with others, the game never stops: a menu leaves the ship flying straight on.
+        if (m === "play" || (crew && (m === "paused" || m === "help"))) {
           owed += dt;
           for (let n = 0; owed >= DT && n < 6; n++, owed -= DT) {
-            const input = controls.read();
-            if (touchRoll.current) input.roll = touchRoll.current;
+            const input = m === "play" ? controls.read() : { ...NO_INPUT };
+            if (touchRoll.current && m === "play") input.roll = touchRoll.current;
             g.step(input);
+            if (crew) {
+              const f = flightRef.current;
+              if (g.outbox.length) { f?.send({ t: "ev", e: g.outbox }); g.outbox = []; }
+              if (++steps % 4 === 0) f?.send(g.netState());
+            }
             play(g.sounds);
             for (const s of g.sounds) if (s.type === "hurt") controls.rumble(Math.min(1, s.much / 20), 140);
           }
           if (owed > DT * 6) owed = 0;
           tickEngine(g.speed, g.state === "flying", g.incoming < 2, g.hull < 30);
-          if (g.over && modeRef.current === "play") {
-            if (g.state === "won") {
+          if (g.over && modeRef.current !== "won" && modeRef.current !== "dead") {
+            if (g.state === "won" && !crew) {
               const s = saveRef.current, i = STAGES.findIndex((x) => x.id === stage.id);
               update({ ...s, reached: Math.max(s.reached, Math.min(STAGES.length - 1, i + 1)), best: { ...s.best, [stage.id]: Math.max(s.best[stage.id] ?? 0, g.score.points) } });
             }
-            setResult({ ...g.score, best: Math.max(saveRef.current.best[stage.id] ?? 0, g.score.points) });
+            const names = crew ? [crew.pilots.get(crew.me) ?? "Pilot", ...[...g.wings.values()].map((w) => w.name)] : null;
+            setResult({ ...g.score, best: Math.max(saveRef.current.best[stage.id] ?? 0, g.score.points), crew: names, crewPoints: g.crewPoints });
             setMode(g.state === "won" ? "won" : "dead");
+            // A stage flown to its end goes on the board: alone, or the crew's together (sent by the host).
+            if (g.state === "won" && (!crew || crew.host === crew.me)) post(stage.id, { ...g.score }, names, g.crewPoints);
           }
         } else controls.read();
         g.draw(m === "play" ? dt : m === "brief" ? dt * 0.25 : 0);
@@ -181,10 +221,116 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
     if (!box) return;
     controls.onDevice = setDevice;
     const detach = controls.attach(box);
-    const hidden = () => { if (document.hidden) setMode((m) => (m === "play" ? "paused" : m)); };
+    const hidden = () => { if (document.hidden && !crewRef.current) setMode((m) => (m === "play" ? "paused" : m)); };
     document.addEventListener("visibilitychange", hidden);
-    return () => { detach(); document.removeEventListener("visibilitychange", hidden); closeSound(); };
+    return () => { detach(); document.removeEventListener("visibilitychange", hidden); closeSound(); flightRef.current?.close(); };
   }, [controls]);
+
+  // ---------- The leaderboard ----------
+
+  const showBoard = useCallback((stageId: string, crew: boolean) => {
+    setBoardPick({ stage: stageId, crew });
+    setBoard("loading");
+    void fetchBoard(stageId, crew).then(setBoard);
+  }, []);
+  const post = (stageId: string, score: Score, crew: string[] | null, crewPoints: number, as = loadName()) => {
+    if (!as.trim()) { setSent("unsent"); showBoard(stageId, crew !== null); return; }
+    setSent("sending");
+    void sendRun({ stage: stageId, name: as.trim(), score: crew ? crewPoints : score.points, kills: score.kills, time: score.time, ...(crew ? { crew } : {}) }).then((r) => {
+      setSent(r);
+      showBoard(stageId, crew !== null);
+    });
+  };
+
+  // ---------- Flying together ----------
+
+  const members = (f: Flight): [number, string][] => [...f.members].sort((a, b) => a[0] - b[0]);
+  const crewFor = (f: Flight, l: Lobby): Crew => ({ me: f.me, host: l.host ? f.me : l.hostId, pilots: new Map(f.members) });
+  const backToLobby = () => {
+    setRun(0); gameRef.current = null; crewRef.current = null; stopMusic();
+    setLobby((x) => x && { ...x, flying: false });
+    setMode("together");
+  };
+  const connect = async (code: string, host: boolean) => {
+    flightRef.current?.close();
+    const who = name.trim() || "Pilot";
+    if (name.trim()) saveName(name.trim());
+    const f = new Flight(code, who, "rift");
+    flightRef.current = f;
+    setLobby({ code, host, hostId: host ? 0 : -1, stage: STAGES[Math.min(saveRef.current.reached, STAGES.length - 1)]!.id, flying: false, members: [], error: "" });
+    f.onMembers = () => setLobby((l) => l && { ...l, members: members(f) });
+    f.onClose = (why) => setLobby((l) => l && { ...l, error: why });
+    f.onJoin = (id) => {
+      const l = lobbyRef.current, g = gameRef.current;
+      g?.addWing(id, f.members.get(id) ?? "Pilot");
+      if (!l?.host) return;
+      f.send({ t: "lobby", stage: l.stage, flying: l.flying }, id);
+      // Someone joining a flight already going goes straight in, where the crew is.
+      if (l.flying && g) f.send({ t: "start", stage: l.stage, z: Math.round(g.pos.z) }, id);
+    };
+    f.onLeft = (id) => {
+      gameRef.current?.removeWing(id);
+      const l = lobbyRef.current;
+      if (l && !l.host && id === l.hostId) {
+        backToLobby();
+        setLobby((x) => x && { ...x, error: "The host left, so the flight is over." });
+      }
+    };
+    f.onMessage = (from, m) => {
+      const l = lobbyRef.current;
+      if (!l) return;
+      if (m.t === "p") { gameRef.current?.netReceive(from, m); return; }
+      if (m.t === "ev") { for (const e of (m.e as Record<string, unknown>[]) ?? []) gameRef.current?.netReceive(from, e); return; }
+      if (l.host) return;
+      if (m.t === "lobby") { setLobby((x) => x && { ...x, hostId: from, stage: String(m.stage), flying: m.flying === true }); return; }
+      if (m.t === "start") {
+        const place = STAGES.find((x) => x.id === m.stage) ?? STAGES[0]!;
+        const now: Lobby = { ...l, hostId: from, stage: place.id, flying: true };
+        setLobby(now);
+        lobbyRef.current = now;
+        pendingJump.current = typeof m.z === "number" ? m.z : null;
+        go(place, crewFor(f, now));
+        return;
+      }
+      if (m.t === "land") backToLobby();
+    };
+    try {
+      await f.open();
+      if (host) setLobby((l) => l && { ...l, hostId: f.me });
+    } catch (e) {
+      setLobby((l) => l && { ...l, error: e instanceof Error ? e.message : "Couldn't reach the parlor." });
+    }
+  };
+  const hostSays = (change: Partial<Lobby>) => {
+    const l = lobbyRef.current, f = flightRef.current;
+    if (!l || !f || !l.host) return;
+    const now = { ...l, ...change };
+    setLobby(now);
+    lobbyRef.current = now;
+    f.send({ t: "lobby", stage: now.stage, flying: now.flying });
+  };
+  const takeOff = (stageId = lobbyRef.current?.stage) => {
+    const l = lobbyRef.current, f = flightRef.current;
+    if (!l || !f || !l.host || !stageId) return;
+    const now = { ...l, stage: stageId, flying: true };
+    setLobby(now);
+    lobbyRef.current = now;
+    f.send({ t: "lobby", stage: now.stage, flying: true });
+    f.send({ t: "start", stage: now.stage });
+    go(STAGES.find((x) => x.id === now.stage) ?? STAGES[0]!, crewFor(f, now));
+  };
+  const land = () => {
+    if (lobbyRef.current?.host) { flightRef.current?.send({ t: "land" }); hostSays({ flying: false }); }
+    backToLobby();
+  };
+  const leaveFlight = () => {
+    flightRef.current?.close();
+    flightRef.current = null;
+    crewRef.current = null;
+    setLobby(null);
+    setRun(0); gameRef.current = null; stopMusic();
+    setMode("title");
+  };
 
   const toggleView = useCallback(() => {
     const s = saveRef.current, view: View = s.view === "iso" ? "chase" : "iso";
@@ -198,16 +344,20 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
     controls.onPause = () => setMode((m) => (m === "play" ? "paused" : m === "paused" ? "play" : m));
     controls.onCamera = toggleView;
     controls.onConfirm = () => {
+      if (crewRef.current && (mode === "won" || mode === "dead")) return;
       if (mode === "title") go(STAGES[save.reached]!);
       else if (mode === "brief" || mode === "paused") { wakeSound(); setMode("play"); }
       else if (mode === "won") go(next ?? STAGES[0]!);
       else if (mode === "dead") go(stage);
     };
-    pauseSound(mode === "paused" || mode === "help" || mode === "title" || mode === "stages");
+    pauseSound((mode === "paused" && !crewRef.current) || mode === "help" || mode === "title" || mode === "stages" || mode === "together" || mode === "leaders");
     if (gameRef.current) gameRef.current.invert = save.invert;
   }, [mode, save, controls, go, stage, next, toggleView]);
 
-  const toTitle = () => { setRun(0); gameRef.current = null; setMode("title"); stopMusic(); };
+  const toTitle = () => {
+    if (flightRef.current) { leaveFlight(); return; }
+    setRun(0); gameRef.current = null; setMode("title"); stopMusic();
+  };
 
   // Thumbs: a stick on the left wherever the thumb lands; fire, missile and roll on the right.
   const stick = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -271,7 +421,7 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
   );
 
   const touch = device === "touch" && mode === "play";
-  const flying = mode === "play" || mode === "paused" || mode === "brief" || mode === "won" || mode === "dead" || mode === "loading";
+  const flying = mode === "play" || mode === "paused" || mode === "brief" || mode === "won" || mode === "dead" || mode === "loading" || (mode === "help" && crewRef.current !== null);
   const time = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
   return (
@@ -296,7 +446,9 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
                   <p className="sky__lede">Skyrift on rails. Dive down trenches and through asteroid fields, thread the holes in blast doors, slip under beams, lock on to everything in front of you and let the missiles go. A boss waits at the end of every run.</p>
                   <div className="sky__buttons">
                     <ActionButton onClick={() => go(STAGES[save.reached]!)}>{save.reached ? `Carry on: ${STAGES[save.reached]!.name}` : "Launch"}</ActionButton>
+                    <ActionButton variant="outline" onClick={() => setMode("together")}>Fly together</ActionButton>
                     <ActionButton variant="outline" onClick={() => setMode("stages")}>Stages</ActionButton>
+                    <ActionButton variant="outline" onClick={() => { setMode("leaders"); showBoard(boardPick.stage, boardPick.crew); }}>Leaderboard</ActionButton>
                     <ActionButton variant="outline" onClick={() => setMode("help")}>Controls and settings</ActionButton>
                     <ActionButton variant="outline" onClick={onLeave}>Back to the parlor</ActionButton>
                   </div>
@@ -313,6 +465,71 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
                       </li>
                     ))}
                   </ol>
+                  <ActionButton variant="outline" onClick={() => setMode("title")}>Back</ActionButton>
+                </>
+              )}
+              {mode === "together" && !lobby && (
+                <>
+                  <h2>Fly together</h2>
+                  <p className="sky__lede">Up to four pilots, each on their own device, down the same course at the same pace. Kills, rocks and damage to the boss count for everyone. Run out of ships and you watch until the crew finishes.</p>
+                  <label className="sky__field">Your call sign <input value={name} maxLength={16} onChange={(e) => setName(e.target.value)} placeholder="Pilot" /></label>
+                  <div className="sky__buttons"><ActionButton onClick={() => void connect(newCode(), true)}>Start a flight</ActionButton></div>
+                  <div className="sky__join">
+                    <label className="sky__field">Or join one: code <input value={joining} maxLength={4} onChange={(e) => setJoining(cleanCode(e.target.value))} placeholder="abcd" autoCapitalize="none" /></label>
+                    <ActionButton variant="outline" disabled={joining.length !== 4} onClick={() => void connect(joining, false)}>Join</ActionButton>
+                  </div>
+                  <ActionButton variant="outline" onClick={() => setMode("title")}>Back</ActionButton>
+                </>
+              )}
+              {mode === "together" && lobby && (
+                <>
+                  <h2>{lobby.host ? "Your flight" : "Flight " + lobby.code.toUpperCase()}</h2>
+                  {lobby.error && <p className="sky__error">{lobby.error}</p>}
+                  {lobby.host && (
+                    <div className="sky__code">
+                      <span>Code</span><b>{lobby.code.toUpperCase()}</b>
+                      <button type="button" className="sky__copy" onClick={() => void navigator.clipboard?.writeText(joinLink(lobby.code)).catch(() => {})}>Copy the link</button>
+                      <ShareQr url={joinLink(lobby.code)} label={`A QR code for flight ${lobby.code}`} what="Point a phone's camera here to join" />
+                    </div>
+                  )}
+                  <ul className="sky__crew">
+                    {lobby.members.map(([id, who]) => <li key={id}>{who}{id === lobby.hostId ? " (host)" : ""}{flightRef.current?.me === id ? " · you" : ""}</li>)}
+                  </ul>
+                  {lobby.host ? (
+                    <>
+                      <label className="sky__field">Stage
+                        <select value={lobby.stage} onChange={(e) => hostSays({ stage: e.target.value })}>
+                          {STAGES.map((x, i) => <option key={x.id} value={x.id} disabled={i > save.reached}>{i + 1}. {x.name}{i > save.reached ? " (locked)" : ""}</option>)}
+                        </select>
+                      </label>
+                      <div className="sky__buttons">
+                        <ActionButton onClick={() => takeOff()}>Launch</ActionButton>
+                        <ActionButton variant="outline" onClick={leaveFlight}>Leave</ActionButton>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="sky__lede">{lobby.hostId > 0 ? `The host is choosing: ${STAGES.find((x) => x.id === lobby.stage)?.name}.` : "Joining…"} You'll launch when they do.</p>
+                      <div className="sky__buttons"><ActionButton variant="outline" onClick={leaveFlight}>Leave</ActionButton></div>
+                    </>
+                  )}
+                </>
+              )}
+              {mode === "leaders" && (
+                <>
+                  <h2>Leaderboard</h2>
+                  <div className="sky__choose rift__tabs">
+                    <button type="button" aria-pressed={boardPick.stage === "all"} onClick={() => showBoard("all", false)}>All stages</button>
+                    {STAGES.map((x, i) => <button key={x.id} type="button" aria-pressed={boardPick.stage === x.id} onClick={() => showBoard(x.id, boardPick.crew)}>{i + 1}</button>)}
+                  </div>
+                  {boardPick.stage !== "all" && (
+                    <div className="sky__choose">
+                      <button type="button" aria-pressed={!boardPick.crew} onClick={() => showBoard(boardPick.stage, false)}>Alone</button>
+                      <button type="button" aria-pressed={boardPick.crew} onClick={() => showBoard(boardPick.stage, true)}>Crews</button>
+                    </div>
+                  )}
+                  <small>{boardPick.stage === "all" ? "Each pilot's best solo runs on all five stages, added up" : STAGES.find((x) => x.id === boardPick.stage)?.name}</small>
+                  <BoardList board={board} />
                   <ActionButton variant="outline" onClick={() => setMode("title")}>Back</ActionButton>
                 </>
               )}
@@ -353,12 +570,14 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
         )}
         {mode === "paused" && (
           <div className="sky__sheet">
-            <h2>Paused</h2>
+            <h2>{crewRef.current ? "Menu" : "Paused"}</h2>
+            {crewRef.current && <p className="sky__small">The crew is still flying: your ship flies straight on while this is open.</p>}
             {settings}
             <div className="sky__buttons">
               <ActionButton onClick={() => setMode("play")}>Carry on</ActionButton>
-              <ActionButton variant="outline" onClick={() => go(stage)}>Start the stage again</ActionButton>
-              <ActionButton variant="outline" onClick={toTitle}>Quit to the title</ActionButton>
+              {!crewRef.current && <ActionButton variant="outline" onClick={() => go(stage)}>Start the stage again</ActionButton>}
+              {crewRef.current && lobby?.host && <ActionButton variant="outline" onClick={land}>Call everyone back to the lobby</ActionButton>}
+              <ActionButton variant="outline" onClick={toTitle}>{crewRef.current ? "Leave the flight" : "Quit to the title"}</ActionButton>
             </div>
           </div>
         )}
@@ -368,17 +587,35 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
             {mode === "won" && !next && <p className="sky__lede">The reactor is gone and the flagship with it. Halveth's skies are clear.</p>}
             <dl className="sky__tally">
               <div><dt>Score</dt><dd>{result.points}</dd></div>
-              <div><dt>Best</dt><dd>{result.best}</dd></div>
+              {result.crew ? <div><dt>Crew</dt><dd>{result.crewPoints}</dd></div> : <div><dt>Best</dt><dd>{result.best}</dd></div>}
               <div><dt>Kills</dt><dd>{result.kills}</dd></div>
               <div><dt>Rings</dt><dd>{result.rings}</dd></div>
               <div><dt>Time</dt><dd>{time(result.time)}</dd></div>
               <div><dt>Hits</dt><dd>{result.accuracy}%</dd></div>
             </dl>
+            {mode === "won" && (!result.crew || lobby?.host) && (
+              <div className="rift__sent">
+                {sent === "sending" && <small>Putting it on the leaderboard…</small>}
+                {sent === null && <small>Couldn't reach the parlor's leaderboard: the run is kept on this device only.</small>}
+                {sent && sent !== "sending" && sent !== "unsent" && "error" in sent && <small className="sky__error">{sent.error}</small>}
+                {sent && sent !== "sending" && sent !== "unsent" && "kept" in sent && <small>{sent.kept ? `On the leaderboard: ${place(sent.place)}` : `Your best here is still ${sent.best}`}</small>}
+                {sent === "unsent" && (
+                  <div className="sky__join">
+                    <label className="sky__field">Your name for the leaderboard <input value={name} maxLength={16} onChange={(e) => setName(e.target.value)} placeholder="Pilot" /></label>
+                    <ActionButton variant="outline" disabled={!name.trim()} onClick={() => { saveName(name.trim()); post(stage.id, result, result.crew, result.crewPoints, name.trim()); }}>Put it on</ActionButton>
+                  </div>
+                )}
+              </div>
+            )}
+            {mode === "won" && board !== null && <BoardList board={board} short />}
             <div className="sky__buttons">
-              {mode === "won" && next && <ActionButton onClick={() => go(next)}>Next: {next.name}</ActionButton>}
-              {mode === "won" && !next && <ActionButton onClick={() => go(STAGES[0]!)}>Fly it all again</ActionButton>}
-              {mode === "dead" && <ActionButton onClick={() => go(stage)}>Try again</ActionButton>}
-              <ActionButton variant="outline" onClick={toTitle}>Title</ActionButton>
+              {!result.crew && mode === "won" && next && <ActionButton onClick={() => go(next)}>Next: {next.name}</ActionButton>}
+              {!result.crew && mode === "won" && !next && <ActionButton onClick={() => go(STAGES[0]!)}>Fly it all again</ActionButton>}
+              {!result.crew && mode === "dead" && <ActionButton onClick={() => go(stage)}>Try again</ActionButton>}
+              {result.crew && lobby?.host && <ActionButton onClick={() => takeOff(mode === "won" && next ? next.id : stage.id)}>{mode === "won" && next ? `Next: ${next.name}` : "Fly it again"}</ActionButton>}
+              {result.crew && lobby?.host && <ActionButton variant="outline" onClick={land}>Back to the lobby</ActionButton>}
+              {result.crew && !lobby?.host && <small>Waiting for the host to pick the next stage…</small>}
+              <ActionButton variant="outline" onClick={toTitle}>{result.crew ? "Leave the flight" : "Title"}</ActionButton>
             </div>
           </div>
         )}
@@ -398,5 +635,27 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+const place = (n: number) => `${n + 1}${(n + 1) % 100 >= 11 && (n + 1) % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][(n + 1) % 10] ?? "th")}`;
+
+/** One board's top runs, mine marked. */
+function BoardList({ board, short = false }: { board: Board | null | "loading"; short?: boolean }) {
+  if (board === "loading") return <p className="sky__small">Loading the board…</p>;
+  if (board === null) return <p className="sky__small">The leaderboard is kept by the parlor, and it can't be reached from here right now.</p>;
+  if (!board.runs.length) return <p className="sky__small">Nobody's on this board yet.</p>;
+  const runs = short ? board.runs.slice(0, 5) : board.runs;
+  const t = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  return (
+    <ol className="sky__standings rift__board">
+      {runs.map((r, i) => (
+        <li key={i} className={r.me ? "me" : ""}>
+          <b>{i + 1}. {r.crew ? r.crew.join(", ") : r.name}</b>
+          <span>{r.score.toLocaleString()} · {r.kills} kills · {t(r.time)}</span>
+        </li>
+      ))}
+      {short && board.place >= runs.length && <li className="me"><b>{place(board.place)}: you</b><span>of {board.people}</span></li>}
+    </ol>
   );
 }

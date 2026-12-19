@@ -36,7 +36,7 @@ import {
 } from "three";
 import { finish3d, type Finish3d, type Wave3d } from "../arcade/finish3d";
 import type { Input, Sound } from "../skyrift/game";
-import { asteroidShapes, makeKit, playerShip, type Kit, type ShipModel } from "../skyrift/models";
+import { asteroidShapes, LIVERIES, makeKit, playerShip, type Kit, type ShipModel } from "../skyrift/models";
 import { Bolts, Debris, Fx, Ribbon } from "../skyrift/fx";
 import { rng } from "../skyrift/noise";
 import { arenaOf, buildCourse, halfWidth, LANE_X, MAX_Y, MIN_Y, type Course, type FoeKind, type Piece, type PickKind, type Stage } from "./course";
@@ -67,6 +67,8 @@ export type State = "flying" | "won" | "dead";
 export interface Score { points: number; kills: number; rings: number; time: number; accuracy: number; best: number }
 
 interface Foe {
+  /** The same on every device in a crew: `g<piece>` on the ground, `w<piece>.<n>` in a wave. */
+  id: string;
   kind: FoeKind;
   pos: Vector3;
   vel: Vector3;
@@ -88,7 +90,7 @@ interface Foe {
 }
 interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number }
 interface Rocket { pos: Vector3; vel: Vector3; life: number; mesh: Mesh; mine: boolean; foe: Foe | null; part: BossPart | null; smoke: number }
-interface Thing { piece: Piece; mesh: Object3D; alive: boolean; hit: number; hp: number; spin?: Vector3; drift?: Vector3 }
+interface Thing { id: number; piece: Piece; mesh: Object3D; alive: boolean; hit: number; hp: number; spin?: Vector3; drift?: Vector3 }
 
 interface Boss {
   model: BossModel;
@@ -111,6 +113,33 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 const WORTH: Record<FoeKind, number> = { fighter: 150, turret: 200, tank: 250, sam: 300, mine: 80 };
 const HP: Record<FoeKind, number> = { fighter: 3, turret: 6, tank: 7, sam: 7, mine: 2 };
 export const MAX_MISSILES = 6;
+
+/** Flying as a crew: who I am, who's host, and everyone at the flight. */
+export interface Crew {
+  me: number;
+  host: number;
+  pilots: Map<number, string>;
+}
+/** Another pilot, as their device last said. */
+interface Wing {
+  id: number;
+  name: string;
+  slot: number;
+  model: ShipModel;
+  pos: Vector3;
+  heard: Vector3;
+  heardAt: number;
+  speed: number;
+  firing: boolean;
+  rolling: boolean;
+  /** Down for now (coming back), or out of ships for the stage. */
+  down: boolean;
+  out: boolean;
+  hull: number;
+  points: number;
+  gunCool: number;
+  known: boolean;
+}
 export const LIVES = 3;
 
 export class Game {
@@ -177,7 +206,7 @@ export class Game {
   // The world.
   private next = 0;
   /** Waves of fighters within sight, waiting for the ship to reach them. */
-  private waiting: Extract<Piece, { kind: "foe" }>[] = [];
+  private waiting: { piece: Extract<Piece, { kind: "foe" }>; index: number }[] = [];
   private things: Thing[] = [];
   private foes: Foe[] = [];
   private shots: Shot[] = [];
@@ -191,6 +220,15 @@ export class Game {
   sounds: Sound[] = [];
   messages: { text: string; until: number }[] = [];
   readonly score: Score = { points: 0, kills: 0, rings: 0, time: 0, accuracy: 0, best: 0 };
+  /** Flying as a crew, or null alone. */
+  readonly crew: Crew | null;
+  readonly wings = new Map<number, Wing>();
+  /** What happened here that the rest of the crew needs to hear: kills, rocks broken, damage to the boss. */
+  outbox: Record<string, unknown>[] = [];
+  /** Out of ships, in a crew: watching the others finish the stage. */
+  out = false;
+  private allyShots: Shot[] = [];
+  private bossWaves = 0;
   combo = 1;
   private comboFor = 0;
   private shotsFired = 0;
@@ -198,8 +236,9 @@ export class Game {
   /** What is coming next, for the height gauge: the hole in the next wall, the next beam. */
   ahead: { kind: "gate"; low: number; high: number; dist: number } | { kind: "laser"; y: number; dist: number } | null = null;
 
-  constructor(canvas: HTMLCanvasElement, stage: Stage, art: Art, quality: Quality) {
+  constructor(canvas: HTMLCanvasElement, stage: Stage, art: Art, quality: Quality, crew: Crew | null = null) {
     this.stage = stage;
+    this.crew = crew;
     this.course = buildCourse(stage);
     this.random = rng(stage.seed * 7 + 3);
     this.speed = stage.speed;
@@ -260,6 +299,8 @@ export class Game {
     this.drop = new Mesh(new CylinderGeometry(0.25, 0.25, 1, 4), new MeshBasicMaterial({ color: new Color(0x7cf2ff).multiplyScalar(1.6), transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false }));
     this.scene.add(this.shadow, this.drop);
 
+    if (crew) for (const [id, name] of crew.pilots) if (id !== crew.me) this.addWing(id, name);
+    if (crew) this.pos.x = (this.slotOf(crew.me) - 1.5) * 30;
     this.place(0);
     this.say(stage.name, 3);
   }
@@ -282,11 +323,13 @@ export class Game {
       if (l) { l.position.copy(at); l.intensity = Math.min(40, size * 3); }
     }
   }
-  private kill(f: Foe, by: "gun" | "missile" | "ram") {
+  private kill(f: Foe, by: "gun" | "missile" | "ram" | "crew") {
     if (!f.alive) return;
     f.alive = false;
     f.mesh.visible = false;
     this.boom(f.pos, f.kind === "mine" ? 5 : f.ground ? 9 : 7);
+    if (by === "crew") return;
+    if (this.crew) this.outbox.push({ t: "k", id: f.id });
     this.score.kills++;
     this.addPoints(WORTH[f.kind] * (by === "missile" ? 1.5 : 1));
   }
@@ -305,11 +348,11 @@ export class Game {
     while (this.next < pieces.length && pieces[this.next]!.z >= sight) {
       const p = pieces[this.next]!;
       // Fighters come when the ship gets there; everything else is put out now, to be seen coming.
-      if (p.kind === "foe" && p.foe === "fighter") this.waiting.push(p);
-      else this.build(p);
+      if (p.kind === "foe" && p.foe === "fighter") this.waiting.push({ piece: p, index: this.next });
+      else this.build(p, this.next);
       this.next++;
     }
-    while (this.waiting.length && this.waiting[0]!.z >= shipZ) this.wave(this.waiting.shift()!);
+    while (this.waiting.length && this.waiting[0]!.piece.z >= shipZ) { const w = this.waiting.shift()!; this.wave(w.piece, `w${w.index}`, this.stage.seed * 977 + w.index); }
     const behind = shipZ + 420;
     for (const t of this.things) if (t.piece.z > behind && t.mesh.parent) { this.scene.remove(t.mesh); t.alive = false; }
     this.things = this.things.filter((t) => t.mesh.parent);
@@ -318,8 +361,10 @@ export class Game {
     this.foes = this.foes.filter((f) => f.alive || f.mesh.parent);
   }
 
-  private build(p: Piece) {
+  private build(p: Piece, index: number) {
     const l = this.looks, st = this.stage.style;
+    // Its own luck, so a rock drifts the same way on every device in a crew.
+    const luck = rng(this.stage.seed * 1009 + index), L = () => luck() * 2 - 1;
     let mesh: Object3D;
     let hp = 1;
     let spin: Vector3 | undefined, drift: Vector3 | undefined;
@@ -348,8 +393,8 @@ export class Game {
         m.rotation.set(p.x, p.y, p.z);
         mesh = m;
         hp = Math.ceil(p.r / 4);
-        spin = new Vector3(R(), R(), R()).normalize().multiplyScalar(0.3 + Math.random() * 0.8);
-        drift = new Vector3(R() * 6, R() * 3, R() * 4);
+        spin = new Vector3(L(), L(), L()).normalize().multiplyScalar(0.3 + luck() * 0.8);
+        drift = new Vector3(L() * 6, L() * 3, L() * 4);
         break;
       }
       case "vent": {
@@ -368,15 +413,15 @@ export class Game {
         break;
       }
       case "foe": {
-        this.ground(p);
+        this.ground(p, index);
         return;
       }
     }
     this.scene.add(mesh);
-    this.things.push({ piece: p, mesh, alive: true, hit: 0, hp, spin, drift });
+    this.things.push({ id: index, piece: p, mesh, alive: true, hit: 0, hp, spin, drift });
   }
 
-  private ground(p: Extract<Piece, { kind: "foe" }>) {
+  private ground(p: Extract<Piece, { kind: "foe" }>, index: number) {
     const k = this.kit;
     const onFloor = this.stage.floor !== "none";
     let mesh: Group, aim: Object3D | null = null, r = 8, y = p.y;
@@ -396,11 +441,12 @@ export class Game {
     mesh.position.set(p.x, y, p.z);
     mesh.rotation.y = Math.PI;
     this.scene.add(mesh);
-    this.foes.push({ kind: p.foe, pos: mesh.position, vel: new Vector3(), hp: HP[p.foe], max: HP[p.foe], r, mesh, aim, cool: 1 + Math.random() * 1.5, phase: "hold", t: 0, hold: 0, home: p.x, alive: true, flash: 0, ground: p.foe !== "mine" });
+    this.foes.push({ id: `g${index}`, kind: p.foe, pos: mesh.position, vel: new Vector3(), hp: HP[p.foe], max: HP[p.foe], r, mesh, aim, cool: 1 + Math.random() * 1.5, phase: "hold", t: 0, hold: 0, home: p.x, alive: true, flash: 0, ground: p.foe !== "mine" });
   }
 
   /** A wave of fighters: from far ahead coming in, or from behind overtaking the ship. */
-  private wave(p: Extract<Piece, { kind: "foe" }>) {
+  private wave(p: Extract<Piece, { kind: "foe" }>, tag: string, seed: number) {
+    const luck = rng(seed);
     for (let i = 0; i < p.count; i++) {
       const mesh = fighterModel(this.kit);
       const side = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 22;
@@ -409,8 +455,8 @@ export class Game {
       mesh.position.copy(at);
       this.scene.add(mesh);
       this.foes.push({
-        kind: "fighter", pos: mesh.position, vel: new Vector3(), hp: HP.fighter, max: HP.fighter, r: 7, mesh, aim: null,
-        cool: 1.2 + i * 0.3, phase: "in", t: 0, hold: 300 + this.random() * 160, home: at.x, alive: true, flash: 0, ground: false,
+        id: `${tag}.${i}`, kind: "fighter", pos: mesh.position, vel: new Vector3(), hp: HP.fighter, max: HP.fighter, r: 7, mesh, aim: null,
+        cool: 1.2 + i * 0.3, phase: "in", t: 0, hold: 300 + luck() * 160, home: at.x, alive: true, flash: 0, ground: false,
       });
       mesh.userData.behind = behind;
     }
@@ -428,7 +474,7 @@ export class Game {
     this.comboFor -= dt;
     if (this.comboFor <= 0) this.combo = 1;
 
-    const alive = this.state === "flying" && this.respawnIn <= 0;
+    const alive = this.state === "flying" && this.respawnIn <= 0 && !this.out;
     if (this.respawnIn > 0) {
       this.respawnIn -= dt;
       if (this.respawnIn <= 0) {
@@ -438,11 +484,14 @@ export class Game {
     }
 
     // How fast: boost and brake change it a little; a boss sets the pace in its arena.
-    const want = this.stage.speed * (alive && input.boost ? 1.35 : alive && input.brake ? 0.7 : 1);
-    this.boosting = alive && input.boost;
+    // A crew flies at one pace, so nobody leaves the others behind: no boost or brake.
+    const free = alive && !this.crew;
+    const want = this.stage.speed * (free && input.boost ? 1.35 : free && input.brake ? 0.7 : 1);
+    this.boosting = free && input.boost;
     this.speed += (want - this.speed) * Math.min(1, dt * 2.5);
     const prevZ = this.pos.z;
     this.pos.z -= this.speed * dt;
+    if (this.crew) this.keepUp(dt);
 
     if (alive) this.fly(input, dt);
     this.place(this.pos.z);
@@ -467,6 +516,7 @@ export class Game {
     }
     this.messages = this.messages.filter((m) => m.until > this.time);
     this.lookAhead();
+    if (this.crew) this.moveWings(dt);
   }
 
   private fly(input: Input, dt: number) {
@@ -602,7 +652,7 @@ export class Game {
 
   private hurt(much: number, how: "hit" | "crash" | "scrape") {
     if (this.hurtFor > 0 && how !== "crash") return;
-    if (this.safe > 0 || this.respawnIn > 0 || this.state !== "flying") return;
+    if (this.safe > 0 || this.respawnIn > 0 || this.state !== "flying" || this.out) return;
     this.shieldWait = 3;
     const fromShield = Math.min(this.shield, much * 0.8);
     this.shield -= fromShield;
@@ -620,7 +670,12 @@ export class Game {
     this.lives--;
     this.locks.length = 0;
     this.combo = 1;
-    if (this.lives <= 0) {
+    if (this.lives <= 0 && this.crew) {
+      this.out = true;
+      this.sounds.push({ type: "dead" });
+      this.say("Out of ships: your crew flies on", 4);
+      this.crewCheck();
+    } else if (this.lives <= 0) {
       this.state = "dead";
       this.endIn = 2.8;
       this.sounds.push({ type: "dead" });
@@ -726,7 +781,9 @@ export class Game {
     this.score.points += 250;
   }
 
-  private breakRock(t: Thing) {
+  private breakRock(t: Thing, fromCrew = false) {
+    if (!t.alive) return;
+    if (this.crew && !fromCrew) this.outbox.push({ t: "rk", id: t.id });
     t.alive = false;
     t.mesh.visible = false;
     const r = (t.piece as { r: number }).r;
@@ -978,7 +1035,8 @@ export class Game {
     b.waveIn -= dt;
     if (b.waveIn <= 0) {
       b.waveIn = 13;
-      this.wave({ kind: "foe", z: this.pos.z, foe: "fighter", x: R() * 40, y: 40 + R() * 30, count: 3, from: "behind" });
+      const n = this.bossWaves++, luck = rng(this.stage.seed * 7919 + n);
+      this.wave({ kind: "foe", z: this.pos.z, foe: "fighter", x: (luck() * 2 - 1) * 40, y: 40 + (luck() * 2 - 1) * 30, count: 3, from: "behind" }, `b${n}`, this.stage.seed * 7919 + n + 1);
     }
   }
   /** Where a boss's part is in the world now. */
@@ -1008,15 +1066,16 @@ export class Game {
     if (Math.abs(z - g.z) < 70 && Math.abs(x - g.x) < 55 && y > g.y - 10 && y < g.y + 40) { this.fx.spark(x, y, z, "rock"); return true; }
     return false;
   }
-  private damagePart(p: BossPart, dmg: number) {
+  private damagePart(p: BossPart, dmg: number, fromCrew = false) {
     const b = this.boss!;
     if (p.hp <= 0 || !this.partOpen(p)) return;
+    if (this.crew && !fromCrew) this.outbox.push({ t: "bd", i: b.model.parts.indexOf(p), d: dmg });
     p.hp -= dmg;
     b.hp = Math.max(0, b.hp - dmg);
     if (p.hp > 0) { this.sounds.push({ type: "hit" }); return; }
     p.mesh.visible = false;
     this.boom(this.partAt(p), p.kind === "core" ? 18 : 9);
-    this.addPoints(p.kind === "core" ? 5000 : 600);
+    if (!fromCrew) this.addPoints(p.kind === "core" ? 5000 : 600);
     if (p.kind === "core") { b.phase = "dying"; b.t = 0; this.say(`${this.stage.bossName} destroyed`, 4); this.flashRGBA = [1, 0.9, 0.7, 0.6]; return; }
     if (b.model.parts.every((q) => q.kind === "core" || q.hp <= 0)) {
       b.phase = "open";
@@ -1028,7 +1087,7 @@ export class Game {
   private win() {
     this.state = "won";
     this.endIn = 3;
-    this.score.points += Math.round(this.hull * 20 + this.lives * 1000);
+    if (!this.out) this.score.points += Math.round(this.hull * 20 + this.lives * 1000);
     this.sounds.push({ type: "win" });
     this.say("Stage clear", 4);
   }
@@ -1050,6 +1109,121 @@ export class Game {
     return clamp(-this.pos.z / -arenaOf(this.course), 0, 1);
   }
 
+  // ---------- Flying as a crew ----------
+
+  private slotOf(id: number) {
+    const ids = [...(this.crew?.pilots.keys() ?? [])].sort((a, b) => a - b);
+    return Math.max(0, ids.indexOf(id)) % LIVERIES.length;
+  }
+  addWing(id: number, name: string) {
+    if (!this.crew || id === this.crew.me || this.wings.has(id)) return;
+    this.crew.pilots.set(id, name);
+    const slot = this.slotOf(id);
+    const model = playerShip(this.kit, LIVERIES[slot]);
+    model.group.scale.setScalar(1.45);
+    model.group.visible = false;
+    this.scene.add(model.group);
+    this.wings.set(id, { id, name, slot, model, pos: this.pos.clone(), heard: this.pos.clone(), heardAt: this.time, speed: this.stage.speed, firing: false, rolling: false, down: false, out: false, hull: 100, points: 0, gunCool: 0, known: false });
+  }
+  removeWing(id: number) {
+    const w = this.wings.get(id);
+    if (!w) return;
+    this.scene.remove(w.model.group);
+    this.wings.delete(id);
+    this.crew?.pilots.delete(id);
+    this.crewCheck();
+  }
+  /** Fifteen times a second: where I am and how I'm doing. */
+  netState(): Record<string, unknown> {
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    return { t: "p", x: r1(this.pos.x), y: r1(this.pos.y), z: r1(this.pos.z), s: r1(this.speed), f: this.gunCool > 0.02 ? 1 : 0, r: this.rolling > 0 ? 1 : 0, h: Math.round(this.hull), dn: this.respawnIn > 0 ? 1 : 0, o: this.out ? 1 : 0, pts: this.score.points };
+  }
+  netReceive(from: number, m: Record<string, unknown>) {
+    const n = (k: string) => Number(m[k]) || 0;
+    if (m.t === "p") {
+      const w = this.wings.get(from);
+      if (!w) return;
+      w.heard.set(n("x"), n("y"), n("z"));
+      w.heardAt = this.time;
+      w.speed = n("s") || this.stage.speed;
+      w.firing = m.f === 1;
+      w.rolling = m.r === 1;
+      w.down = m.dn === 1;
+      w.out = m.o === 1;
+      w.hull = n("h");
+      w.points = n("pts");
+      if (!w.known) { w.pos.copy(w.heard); w.known = true; }
+      if (w.out) this.crewCheck();
+    } else if (m.t === "k") {
+      const f = this.foes.find((x) => x.id === m.id && x.alive);
+      if (f) this.kill(f, "crew");
+    } else if (m.t === "rk") {
+      const t = this.things.find((x) => x.id === m.id && x.alive);
+      if (t) this.breakRock(t, true);
+    } else if (m.t === "bd" && this.boss) {
+      const part = this.boss.model.parts[n("i")];
+      if (part) this.damagePart(part, n("d"), true);
+    }
+  }
+  /** Where a crew-mate is now: where they said, carried on at their pace since. */
+  private guess(w: Wing) {
+    return tmp2.copy(w.heard).setZ(w.heard.z - w.speed * (this.time - w.heardAt));
+  }
+  /** Everyone keeps to the host's place on the rails, so the course is the same for all of us. */
+  private keepUp(dt: number) {
+    const c = this.crew!;
+    if (c.host === c.me) return;
+    const host = this.wings.get(c.host);
+    if (!host?.known) return;
+    const want = this.guess(host).z;
+    const gap = want - this.pos.z;
+    if (Math.abs(gap) > 250) this.jumpTo(want);
+    else this.pos.z += gap * Math.min(1, dt * 2);
+  }
+  private moveWings(dt: number) {
+    for (const w of this.wings.values()) {
+      if (!w.known) continue;
+      const at = this.guess(w);
+      w.pos.lerp(at, Math.min(1, dt * 10));
+      if (Math.abs(w.pos.z - at.z) > 200) w.pos.copy(at);
+      // Their guns, to be seen: their own device says what the bolts hit.
+      w.gunCool -= dt;
+      if (w.firing && !w.down && !w.out && w.gunCool <= 0) {
+        w.gunCool = 0.09;
+        const v = 1100 + w.speed;
+        for (const sx of [-8.8, 8.8]) this.allyShots.push({ x: w.pos.x + sx, y: w.pos.y, z: w.pos.z - 4, vx: 0, vy: 0, vz: -v, life: 0.7, dmg: 0 });
+      }
+    }
+    for (const s of this.allyShots) { s.life -= dt; s.z += s.vz * dt; }
+    this.allyShots = this.allyShots.filter((s) => s.life > 0);
+  }
+  /** Out of ships myself: the stage is lost only once nobody in the crew has any left. */
+  private crewCheck() {
+    if (!this.crew || !this.out || this.state !== "flying") return;
+    if ([...this.wings.values()].every((w) => w.out)) {
+      this.state = "dead";
+      this.endIn = 2.8;
+      this.say("The whole crew is down", 4);
+    }
+  }
+  /** The crew's score: mine and everyone else's together. */
+  get crewPoints() {
+    let sum = this.score.points;
+    for (const w of this.wings.values()) sum += w.points;
+    return sum;
+  }
+  /** For the display: each crew-mate's name and where. */
+  wingTags() {
+    return [...this.wings.values()].filter((w) => w.known && !w.down && !w.out).map((w) => ({ name: w.name, at: w.pos, colour: LIVERIES[w.slot]!, hull: w.hull / 100 }));
+  }
+  /** Someone joining a flight already going: straight to where the crew is. */
+  jumpTo(z: number) {
+    this.pos.z = z;
+    const pieces = this.course.pieces;
+    while (this.next < pieces.length && pieces[this.next]!.z > z - 100) this.next++;
+    this.waiting.length = 0;
+  }
+
   // ---------- The picture ----------
 
   resize(w: number, h: number, dpr: number) {
@@ -1062,7 +1236,7 @@ export class Game {
 
   draw(dt: number) {
     const p = this.pos;
-    const shown = this.state !== "dead" && this.respawnIn <= 0;
+    const shown = this.state !== "dead" && this.respawnIn <= 0 && !this.out;
     const g = this.ship.group;
     g.visible = shown && (this.safe <= 0 || Math.floor(this.time * 16) % 2 === 0);
     g.position.copy(p);
@@ -1131,7 +1305,15 @@ export class Game {
     this.fx.tick(dt, this.camera.position);
     const space = this.stage.floor === "none";
     this.debris.tick(dt, space ? 0 : 60, (x, z) => (space ? -1e9 : groundAt(this.course, x, z)), this.fx);
-    this.myBolts.draw(this.shots);
+    this.myBolts.draw(this.allyShots.length ? [...this.shots, ...this.allyShots] : this.shots);
+    for (const w of this.wings.values()) {
+      const m = w.model.group;
+      m.visible = w.known && !w.down && !w.out;
+      m.position.copy(w.pos);
+      m.rotation.set(0, 0, w.rolling ? -this.time * 10 : 0);
+      w.model.flame.uniforms.uTime!.value = this.time;
+      for (const f of w.model.flames) f.scale.set(1, 1, 3.4 + Math.random() * 0.5);
+    }
     this.theirBolts.draw(this.theirs);
     for (const w of this.waves) w.age += dt;
     this.waves = this.waves.filter((w) => w.age < w.life);
