@@ -1,5 +1,7 @@
 // Bryce's Lunch Break: the levels hold together, the bullet behaves, and a bot that aims properly
 // (allowing for drop, wind and where a target will be) gets through every level.
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { actorBox, DT, Game, groundAt, KINDS, W, type Actor, type Input } from "../src/bryce/game";
 import { LEVELS } from "../src/bryce/levels";
@@ -62,6 +64,16 @@ describe("the levels", () => {
       const end = lane.pts[lane.pts.length - 1]!;
       expect(Math.hypot((end[0] - level.food[0]) * 2.33, end[1] - level.food[1]), `${level.id} ${lane.id}`).toBeLessThan(0.08);
     }
+  });
+
+  it("has its own painting and music for every place, each a file that's there", () => {
+    const pub = fileURLToPath(new URL("../public/bryce/", import.meta.url));
+    expect(new Set(LEVELS.map((l) => l.music)).size).toBe(LEVELS.length);
+    for (const level of LEVELS) {
+      expect(existsSync(`${pub}art/${level.art}.webp`), level.art).toBe(true);
+      expect(existsSync(`${pub}music/${level.music}.mp3`), level.music).toBe(true);
+    }
+    expect(existsSync(`${pub}music/title.mp3`)).toBe(true);
   });
 
   it("has the ground get further away up the painting", () => {
