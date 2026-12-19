@@ -1,5 +1,5 @@
 // Riftrunner: Skyrift's ship and raiders, flown on rails in the manner of the 80s arcade shooters,
-// seen from high behind and to one side. Five stages, each a run down a corridor of rock, ice,
+// seen from right behind the ship (or, if chosen, from high to one side). Five stages, each a run down a corridor of rock, ice,
 // lava or steel, with a boss at the end. The rules and the scene are in game.ts, the courses in
 // course.ts, the ground in floor.ts, the models of the course in parts.ts, the display in hud.ts.
 // The controls and the sound are Skyrift's (../skyrift/input.ts, ../skyrift/sound.ts), and so are
@@ -17,15 +17,15 @@ import { loadName, saveName } from "../storage";
 import { fetchBoard, sendRun, type Board, type Sent } from "./board";
 import { closeSound, getMix, pauseSound, play, setMix, startMusic, stopMusic, tickEngine, wakeSound, type Mix } from "../skyrift/sound";
 import { STAGES, type Stage } from "./course";
-import { DT, Game, QUALITY, type Art, type Crew, type Quality, type Score, type View } from "./game";
+import { DT, Game, QUALITY, type Art, type Crew, type Input, type Quality, type Score, type View } from "./game";
 import { drawHud } from "./hud";
 import "../skyrift/skyrift.css";
 import "./riftrunner.css";
 
 const SAVE_AT = "riftrunner:save";
-interface Save { reached: number; best: Record<string, number>; quality: Quality; invert: boolean; view: View }
+interface Save { reached: number; best: Record<string, number>; quality: Quality; invert: boolean; view: View; mouse: boolean }
 function loadSave(): Save {
-  const fresh: Save = { reached: 0, best: {}, quality: matchMedia("(pointer: coarse)").matches ? "low" : "medium", invert: false, view: "iso" };
+  const fresh: Save = { reached: 0, best: {}, quality: matchMedia("(pointer: coarse)").matches ? "low" : "medium", invert: false, view: "chase", mouse: true };
   try {
     const kept = JSON.parse(localStorage.getItem(SAVE_AT) ?? "null") as Partial<Save> | null;
     if (!kept) return fresh;
@@ -34,14 +34,16 @@ function loadSave(): Save {
       best: kept.best && typeof kept.best === "object" ? kept.best : {},
       quality: kept.quality && kept.quality in QUALITY ? kept.quality : fresh.quality,
       invert: kept.invert === true,
-      view: kept.view === "chase" ? "chase" : "iso",
+      // The camera behind the ship is the default now; the high one is kept only by someone who chose it since.
+      view: (kept as { camera?: View }).camera === "iso" ? "iso" : "chase",
+      mouse: kept.mouse !== false,
     };
   } catch {
     return fresh;
   }
 }
 function keep(s: Save) {
-  try { localStorage.setItem(SAVE_AT, JSON.stringify(s)); } catch { /* not kept */ }
+  try { localStorage.setItem(SAVE_AT, JSON.stringify({ ...s, camera: s.view })); } catch { /* not kept */ }
 }
 
 type Mode = "title" | "stages" | "help" | "together" | "leaders" | "loading" | "brief" | "play" | "paused" | "won" | "dead";
@@ -175,7 +177,9 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
         if (m === "play" || (crew && (m === "paused" || m === "help"))) {
           owed += dt;
           for (let n = 0; owed >= DT && n < 6; n++, owed -= DT) {
-            const input = m === "play" ? controls.read() : { ...NO_INPUT };
+            const input: Input = m === "play" ? controls.read() : { ...NO_INPUT };
+            // With a mouse, the ship goes where it points.
+            if (m === "play" && controls.device === "mouse") { const at = controls.mouseAt(); if (at) input.aim = { x: at.x, y: -at.y }; }
             if (touchRoll.current && m === "play") input.roll = touchRoll.current;
             g.step(input);
             if (crew) {
@@ -340,7 +344,7 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
 
   useEffect(() => {
     controls.menu = mode !== "play";
-    controls.mouseSteer = false;
+    controls.mouseSteer = save.mouse;
     controls.onPause = () => setMode((m) => (m === "play" ? "paused" : m === "paused" ? "play" : m));
     controls.onCamera = toggleView;
     controls.onConfirm = () => {
@@ -411,10 +415,11 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
       </label>
       <label>View
         <select value={save.view} onChange={(e) => { const view = e.target.value as View; update({ ...save, view }); if (gameRef.current) gameRef.current.view = view; }}>
-          <option value="iso">High, from the side</option><option value="chase">Behind the ship</option>
+          <option value="chase">Behind the ship</option><option value="iso">High, from the side</option>
         </select>
       </label>
       <label><input type="checkbox" checked={save.invert} onChange={(e) => update({ ...save, invert: e.target.checked })} /> Invert up and down</label>
+      <label><input type="checkbox" checked={save.mouse} onChange={(e) => update({ ...save, mouse: e.target.checked })} /> Steer with the mouse</label>
       <label>Music <input type="range" min="0" max="1" step="0.05" value={mix.music} onChange={(e) => volume("music", Number(e.target.value))} /></label>
       <label>Effects <input type="range" min="0" max="1" step="0.05" value={mix.sfx} onChange={(e) => volume("sfx", Number(e.target.value))} /></label>
     </div>
@@ -538,6 +543,7 @@ export function Riftrunner({ onLeave }: { onLeave: () => void }) {
                   <h2>Controls</h2>
                   <ul className="sky__keys">
                     <li><span><kbd>W A S D</kbd> <small>or arrows</small></span><span>Up, down, left and right</span></li>
+                    <li><span><kbd>Mouse</kbd></span><span>The ship goes where you point; left click guns, right click missiles</span></li>
                     <li><span><kbd>Space</kbd></span><span>Guns</span></li>
                     <li><span><kbd>F</kbd></span><span>Missiles: whatever is in front of you locks on by itself; press to fire at every lock</span></li>
                     <li><span><kbd>Q E</kbd></span><span>Barrel roll: a dash aside that shrugs off bolts and breaks missile locks</span></li>

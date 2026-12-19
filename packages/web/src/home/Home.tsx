@@ -300,7 +300,7 @@ const ELSEWHERE: { id: string; name: string; emoji: string; blurb: string; categ
     id: "riftrunner",
     name: "Riftrunner",
     emoji: "🛸",
-    blurb: "Skyrift on rails, seen from high to one side: dive down trenches and asteroid fields, thread the holes in blast doors, slip under beams, lock on and let the missiles go. Five runs, a boss at the end of each, alone or as a crew of four, with a leaderboard for every stage.",
+    blurb: "Skyrift on rails, After Burner style: dive down trenches and asteroid fields, thread the holes in blast doors, slip under beams, lock on and let the missiles go. Five runs, a boss at the end of each, alone or as a crew of four, with a leaderboard for every stage.",
     category: "arcade",
     group: undefined,
     seats: [1, 4],

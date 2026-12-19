@@ -1,5 +1,5 @@
-// Riftrunner's rules and its picture together. The ship flies on rails down -Z, seen from high
-// behind and to the side (or, in the chase view, from right behind). It moves only across and up
+// Riftrunner's rules and its picture together. The ship flies on rails down -Z, seen from right
+// behind it as in After Burner (or, if chosen, from high behind and to one side). It moves only across and up
 // and down; the course (course.ts) comes at it: holes in walls, beams, pillars, rocks, vents, rings,
 // and raiders in the air and on the ground. At the end of each stage a boss keeps pace ahead of the
 // ship until every part of it is shot off.
@@ -35,7 +35,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { finish3d, type Finish3d, type Wave3d } from "../arcade/finish3d";
-import type { Input, Sound } from "../skyrift/game";
+import type { Input as SkyInput, Sound } from "../skyrift/game";
 import { asteroidShapes, LIVERIES, makeKit, playerShip, type Kit, type ShipModel } from "../skyrift/models";
 import { Bolts, Debris, Fx, Ribbon } from "../skyrift/fx";
 import { rng } from "../skyrift/noise";
@@ -44,7 +44,9 @@ import { Floor, groundAt } from "./floor";
 import { bossModel, fade, fighterModel, gateModel, laserModel, looksFor, mineModel, pickupModel, pillarModel, ringModel, sam, tank, turret, ventModel, type BossModel, type BossPart, type Looks } from "./parts";
 
 export const DT = 1 / 60;
-export type { Input, Sound };
+export type { Sound };
+/** What the pilot asks for: Skyrift's sticks and buttons, and (with a mouse) where to put the ship, -1 to 1 across and up. */
+export type Input = SkyInput & { aim?: { x: number; y: number } | null };
 
 export const QUALITY = {
   low: { floor: 0.55, scale: 0.65, glow: false, shadows: 0 },
@@ -162,6 +164,7 @@ export class Game {
   private shadow: Mesh;
   private drop: Mesh;
   private sun: DirectionalLight;
+  private fill: DirectionalLight;
   private flashes: PointLight[] = [];
   private waves: Wave3d[] = [];
   private flashRGBA: [number, number, number, number] = [1, 1, 1, 0];
@@ -198,7 +201,7 @@ export class Game {
   private scrapeCool = 0;
   boosting = false;
   invert = false;
-  view: View = "iso";
+  view: View = "chase";
   /** Leave the camera where it has been put (for stills and tests). */
   holdCamera = false;
   shake = 0;
@@ -277,6 +280,9 @@ export class Game {
       this.sun.shadow.bias = -0.0005;
       this.sun.shadow.normalBias = 1.2;
     }
+    // A soft light from where the camera is, so the ship seen from behind isn't a dark shape against the sky.
+    this.fill = new DirectionalLight(0xdfe8ff, stage.floor === "none" ? 1.6 : 0.9);
+    this.scene.add(this.fill, this.fill.target);
     this.scene.add(this.sun, this.sun.target, new HemisphereLight(stage.ambient.sky, stage.ambient.ground, stage.ambient.power), new AmbientLight(0xffffff, 0.1));
     if (q.glow) for (let i = 0; i < 2; i++) { const l = new PointLight(0xff9a4a, 0, 500, 1.6); this.flashes.push(l); this.scene.add(l); }
 
@@ -504,7 +510,7 @@ export class Game {
 
     if (alive) {
       this.shieldWait -= dt;
-      if (this.shieldWait <= 0) this.shield = Math.min(100, this.shield + dt * 9);
+      if (this.shieldWait <= 0) this.shield = Math.min(100, this.shield + dt * 14);
     }
     this.hurtFor -= dt;
     this.safe -= dt;
@@ -530,10 +536,20 @@ export class Game {
       this.sounds.push({ type: "scrape" });
     }
     this.rollCool -= dt;
-    const tx = input.turn * 100 + (this.rolling > 0 ? this.rollDir * 150 : 0);
-    const ty = up * 75;
-    this.vx += (tx - this.vx) * Math.min(1, dt * 7);
-    this.vy += (ty - this.vy) * Math.min(1, dt * 7);
+    // A stick or keys set how fast the ship slides; a mouse sets where it goes, and it gets there quick.
+    let tx: number, ty: number;
+    if (input.aim) {
+      const mid = (MIN_Y + MAX_Y) / 2, half = (MAX_Y - MIN_Y) / 2;
+      const gx = clamp(input.aim.x * 1.15, -1, 1) * LANE_X, gy = mid + clamp(input.aim.y * 1.15, -1, 1) * half;
+      tx = clamp((gx - this.pos.x) * 6, -130, 130);
+      ty = clamp((gy - this.pos.y) * 6, -100, 100);
+    } else {
+      tx = input.turn * 115;
+      ty = up * 90;
+    }
+    if (this.rolling > 0) tx += this.rollDir * 150;
+    this.vx += (tx - this.vx) * Math.min(1, dt * 11);
+    this.vy += (ty - this.vy) * Math.min(1, dt * 11);
     this.pos.x += this.vx * dt;
     this.pos.y += this.vy * dt;
     // The walls and the box: the lane, or the narrows if they are closer.
@@ -608,7 +624,7 @@ export class Game {
     const consider = (at: Vector3, r: number) => {
       const dz = this.pos.z - at.z;
       if (dz < 30 || dz > 1000) return;
-      const room = 8 + r + dz * 0.045;
+      const room = 14 + r + dz * 0.08;
       const dx = at.x - this.pos.x, dy = at.y - this.pos.y;
       if (Math.abs(dx) > room || Math.abs(dy) > room) return;
       const d = Math.hypot(dx, dy) + dz * 0.02;
@@ -628,7 +644,7 @@ export class Game {
       if (this.locks.includes(t)) return;
       const dz = this.pos.z - at.z;
       if (dz < 100 || dz > 1200) return;
-      const room = 30 + dz * 0.1;
+      const room = 40 + dz * 0.14;
       const dx = at.x - this.pos.x, dy = at.y - this.pos.y;
       if (Math.abs(dx) > room || Math.abs(dy) > room * 0.9) return;
       const d = Math.hypot(dx, dy);
@@ -653,7 +669,7 @@ export class Game {
   private hurt(much: number, how: "hit" | "crash" | "scrape") {
     if (this.hurtFor > 0 && how !== "crash") return;
     if (this.safe > 0 || this.respawnIn > 0 || this.state !== "flying" || this.out) return;
-    this.shieldWait = 3;
+    this.shieldWait = 2;
     const fromShield = Math.min(this.shield, much * 0.8);
     this.shield -= fromShield;
     this.hull -= much - fromShield;
@@ -729,12 +745,12 @@ export class Game {
         const inside = Math.abs(p.x - k.x) < k.w / 2 - 4 && Math.abs(p.y - k.y) < k.h / 2 - 3;
         if (inside) { this.addPoints(60); this.sounds.push({ type: "objective" }); }
         else {
-          this.hurt(34, "crash");
+          this.hurt(22, "crash");
           this.fx.spark(p.x, p.y, k.z, "orange");
           this.boom(tmp.set(p.x, p.y, k.z + 2), 5);
         }
       } else if (k.kind === "laser" && crossed) {
-        if (Math.abs(p.y - this.beamY(k)) < 4.5) { this.hurt(22, "crash"); this.fx.spark(p.x, p.y, k.z, "orange"); }
+        if (Math.abs(p.y - this.beamY(k)) < 3.5) { this.hurt(15, "crash"); this.fx.spark(p.x, p.y, k.z, "orange"); }
       } else if (k.kind === "ring" && crossed) {
         if (Math.hypot(p.x - k.x, p.y - k.y) < 11) {
           t.alive = false; t.mesh.visible = false;
@@ -747,14 +763,14 @@ export class Game {
         const groundY = this.stage.floor === "none" ? -40 : 0;
         if (Math.hypot(p.x - k.x, p.z - k.z) < k.r + 5 && p.y < groundY + k.top + 40 * (this.stage.floor === "none" ? 1 : 0)) {
           t.hit = 0.6;
-          this.hurt(28, "crash");
+          this.hurt(18, "crash");
           this.vx = Math.sign(p.x - k.x || 1) * 120;
           this.fx.spark(p.x, p.y, p.z - 4, "rock");
         }
       } else if (k.kind === "rock" && Math.abs(t.mesh.position.z - z) < 40) {
         const r = (k as { r: number }).r;
-        if (t.mesh.position.distanceTo(p) < r * 0.9 + 4.5) {
-          this.hurt(Math.min(36, 8 + r * 1.2), "crash");
+        if (t.mesh.position.distanceTo(p) < r * 0.75 + 3.5) {
+          this.hurt(Math.min(24, 6 + r * 0.8), "crash");
           this.breakRock(t);
         }
       } else if (k.kind === "vent" && Math.abs(k.z - z) < k.r + 5 && this.ventOn(k) && t.hit <= 0) {
@@ -828,7 +844,7 @@ export class Game {
         const faceZ = Math.abs(relZ) > 40 ? relZ : behind && f.phase !== "hold" ? -60 : 60;
         f.mesh.lookAt(tmp.set(f.pos.x - f.vel.x * 0.4, f.pos.y - f.vel.y * 0.4, f.pos.z - faceZ));
         f.mesh.rotateZ(-f.vel.x * 0.006 * Math.sign(faceZ));
-        if (f.phase === "hold" && f.cool <= 0 && alive) { f.cool = 1.1 + Math.random() * 0.9; this.fireAt(f.pos, 280, 8); }
+        if (f.phase === "hold" && f.cool <= 0 && alive) { f.cool = 1.8 + Math.random() * 1.2; this.fireAt(f.pos, 240, 5); }
         if (f.phase === "out" && dz > 1900) { f.alive = false; f.mesh.visible = false; }
       } else if (f.kind === "mine") {
         if (dz > 0 && dz < 260) f.pos.addScaledVector(tmp.copy(p).sub(f.pos).normalize(), dt * 26);
@@ -846,7 +862,7 @@ export class Game {
             this.launch(tmp.copy(f.pos).setY(f.pos.y + 6));
           } else {
             f.cool = f.kind === "tank" ? 2.2 : 1.5;
-            this.fireAt(tmp.copy(f.pos).setY(f.pos.y + 7), 300, 7);
+            this.fireAt(tmp.copy(f.pos).setY(f.pos.y + 7), 250, 5);
           }
         }
       }
@@ -912,7 +928,7 @@ export class Game {
     for (const s of this.theirs) {
       s.life -= dt;
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
-      if (this.state === "flying" && this.respawnIn <= 0 && Math.abs(s.z - p.z) < 8 && Math.hypot(s.x - p.x, s.y - p.y) < 5.5) {
+      if (this.state === "flying" && this.respawnIn <= 0 && Math.abs(s.z - p.z) < 8 && Math.hypot(s.x - p.x, s.y - p.y) < 4.5) {
         s.life = 0;
         if (this.rolling > 0) { this.fx.spark(s.x, s.y, s.z, "cyan"); this.addPoints(10); }
         else this.hurt(s.dmg, "hit");
@@ -1254,12 +1270,14 @@ export class Game {
       this.camera.lookAt(look);
       this.setFov(36);
     } else {
-      const want = tmp2.set(p.x * 0.75, p.y * 0.8 + 16, p.z + 62 * wide);
-      this.camera.position.lerp(want, Math.min(1, dt * 6));
+      // After Burner's: low behind the ship, following it only part of the way, so the ship moves
+      // about the screen and the world tilts as it banks.
+      const want = tmp2.set(p.x * 0.6, p.y * 0.7 + 24, p.z + 58 * wide);
+      this.camera.position.lerp(want, Math.min(1, dt * 8));
       if (dt === 0 || this.camera.position.distanceTo(want) > 300) this.camera.position.copy(want);
-      this.camera.lookAt(tmp.set(p.x * 0.85, p.y * 0.85 + 6, p.z - 80));
-      this.camera.rotateZ(this.bank * 0.35);
-      this.setFov(58 + (this.speed - this.stage.speed) * 0.08);
+      this.camera.lookAt(tmp.set(p.x * 0.65, p.y * 0.72 + 6, p.z - 170));
+      this.camera.rotateZ(this.bank * 0.25);
+      this.setFov(60 + (this.speed - this.stage.speed) * 0.08);
     }
     if (this.shake > 0 && !this.still) {
       this.camera.position.x += R() * this.shake;
@@ -1282,6 +1300,9 @@ export class Game {
     this.sun.position.copy(p).add(tmp.set(...this.stage.sun.at).normalize().multiplyScalar(1200));
     this.sun.target.position.copy(p);
     this.sun.target.updateMatrixWorld();
+    this.fill.position.copy(this.camera.position).add(tmp.set(0, 30, 0));
+    this.fill.target.position.copy(p);
+    this.fill.target.updateMatrixWorld();
     for (const l of this.flashes) l.intensity *= Math.max(0, 1 - dt * 5);
 
     const hot = this.speed / this.stage.speed + (this.boosting ? 0.5 : 0);
@@ -1289,7 +1310,8 @@ export class Game {
     this.ship.flame.uniforms.uPower!.value = hot;
     for (const f of this.ship.flames) f.scale.set(1, 1, 1 + hot * 2.6 + Math.random() * 0.5);
     for (const l of this.ship.lights) l.visible = l.userData.strobe ? this.time % 1.2 < 0.08 : this.time % 1 < 0.6;
-    const vapour = shown ? (this.boosting ? 0.6 : 0.15) + Math.min(0.5, Math.abs(this.vx) / 200) + (this.rolling > 0 ? 0.6 : 0) : 0;
+    // Vapour off the tips only when boosting or rolling: behind the ship, anything more streaks across the view.
+    const vapour = shown ? (this.boosting ? 0.5 : 0) + (this.rolling > 0 ? 0.7 : 0) : 0;
     this.ship.tips.forEach((tip, i) => {
       const at = g.localToWorld(tmp.set(...tip));
       this.trails[i]!.push(at.clone(), new Vector3(0, 0.2, 0), vapour * 0.4);

@@ -73,7 +73,7 @@ type Screen =
   | { kind: "cinder" }
   /** Skyrift, the 3-D flying shooter: a game of its own, kept on this device. */
   | { kind: "skyrift" }
-  /** Riftrunner, Skyrift on rails seen from high to one side: a game of its own, kept on this device. */
+  /** Riftrunner, Skyrift on rails in the manner of After Burner: a game of its own, kept on this device. */
   | { kind: "riftrunner" }
   /** Forehead, the video-call guessing game: a call started here, or joined from its link (`?forehead=join#code`). */
   | { kind: "forehead" }

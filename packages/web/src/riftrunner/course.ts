@@ -241,7 +241,7 @@ export function buildCourse(stage: Stage): Course {
         break;
       }
       case "rocks": {
-        const many = Math.round(34 + t * 34);
+        const many = Math.round(22 + t * 22);
         for (let k = 0; k < many; k++) {
           const rr = r() < 0.18 ? between(16, 26) : between(5, 12);
           pieces.push({ kind: "rock", z: z0 - 40 - r() * (len - 80), x: between(-LANE_X - 30, LANE_X + 30), y: between(MIN_Y - 4, MAX_Y + 10), r: rr });
@@ -253,7 +253,7 @@ export function buildCourse(stage: Stage): Course {
         const n = 5;
         let x = between(-30, 30), y = between(40, 80);
         for (let k = 0; k < n; k++) {
-          const w = Math.round(68 - t * 18), h = Math.round(50 - t * 12);
+          const w = Math.round(80 - t * 16), h = Math.round(62 - t * 14);
           if (k > 0) {
             // Each hole is somewhere else, but no further than the ship can get to in time.
             x = clamp(x + between(-55, 55), -LANE_X + w / 2, LANE_X - w / 2);
