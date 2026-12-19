@@ -52,7 +52,7 @@ export const labelOf = (thing: ArcadeView["things"][number]): string | undefined
 
 /**
  * Where on the road the thing being placed may go: "never" (a tower that shoots: only where the
- * game opens the road, Siege and Wild), "also" (a wall: on the road whatever the mode) or "only"
+ * game opens the road, Siege and Wild), "also" (a wall, Siege and Wild only: off the road or on it) or "only"
  * (spikes: on the road and nowhere else).
  */
 export type RoadPlacing = "never" | "also" | "only";
