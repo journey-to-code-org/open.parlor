@@ -1239,7 +1239,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
   return (
     <main className="arcade" data-game={game.id}>
       {/* The cabinet's marquee (its name, lit up) is drawn from data-marquee on a wide screen. */}
-      <div className="arcade-cabinet" data-marquee={game.name}>
+      <div className={build ? "arcade-cabinet builds" : "arcade-cabinet"} data-marquee={game.name}>
         <div className="arcade-rail">
           <div className="arcade-cell">
             <small>Score</small>
@@ -1255,6 +1255,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
             <b>{hud.stage}</b>
           </div>
         </div>
+        {/* A game that builds keeps its field one size whatever is shown round it: on a wide screen the shop is to the
+            field's left and the notes to its right; on a narrow one both are in a dock of fixed height under it. */}
+        <div className={build ? "arcade-play" : "arcade-play plain"}>
         <div className={`arcade-stage ${market ? "short" : ""}`}>
           <canvas ref={glCanvas} className="arcade-gl" aria-hidden />
           <canvas ref={canvas} tabIndex={0} aria-label={`${game.name}: the field`} />
@@ -1311,18 +1314,7 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
             </div>
           </div>
         )}
-        {build?.offer && !ending && (
-          // Tower of Ryan's Wild: a mutator to draft, one of three, for the rest of the game.
-          <div className="arcade-offer" role="group" aria-label="Pick a mutator">
-            <small>Pick one, for the rest of the game</small>
-            {build.offer.map((o, i) => (
-              <button key={o.key} type="button" className="arcade-btn item" data-tone={o.tone} title={o.hint} onClick={() => (controls.order?.("pick", i), uiSound?.play("ui"))}>
-                <b>{o.label}</b>
-                <small>{o.hint}</small>
-              </button>
-            ))}
-          </div>
-        )}
+        <div className={build ? "arcade-dock" : "arcade-dock plain"}>
         {build && !ending && (
           <div className="arcade-shop">
             {standing ? (
@@ -1423,6 +1415,19 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
                 <small>Keys</small>
               </button>
             )}
+          </div>
+        )}
+        <div className={build ? "arcade-notes" : "arcade-notes plain"}>
+        {build?.offer && !ending && (
+          // Tower of Ryan's Wild: a mutator to draft, one of three, for the rest of the game.
+          <div className="arcade-offer" role="group" aria-label="Pick a mutator">
+            <small>Pick one, for the rest of the game</small>
+            {build.offer.map((o, i) => (
+              <button key={o.key} type="button" className="arcade-btn item" data-tone={o.tone} title={o.hint} onClick={() => (controls.order?.("pick", i), uiSound?.play("ui"))}>
+                <b>{o.label}</b>
+                <small>{o.hint}</small>
+              </button>
+            ))}
           </div>
         )}
         {/* On a touchscreen: a tower shown where it would go, waiting for a second tap. */}
@@ -1529,6 +1534,9 @@ export function ArcadeTable({ game: id, rules, seats, seed, autofire, rival, wat
             {pickedItem.hint}
           </p>
         )}
+        </div>
+        </div>
+        </div>
         <div className="arcade-rail low">
           {build ? (
             <>
