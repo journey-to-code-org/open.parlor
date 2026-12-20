@@ -109,7 +109,10 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: Game, v: View, opts: {
   // Wind: its speed, and an arrow the way it blows.
   const wind = g.wind();
   ctx.save();
-  ctx.translate(w - u * 3, u * 13);
+  // Below the pause button (52 page pixels down) however short the screen.
+  const css = ctx.canvas.width / Math.max(1, ctx.canvas.clientWidth || ctx.canvas.width);
+  const windY = Math.max(u * 13, 60 * css + u * 2.6);
+  ctx.translate(w - u * 3, windY);
   ctx.font = font(u * 2.4, 700); ctx.textAlign = "right";
   const label = `wind ${Math.abs(wind).toFixed(1)} m/s`;
   const tw = ctx.measureText(label).width;
@@ -124,11 +127,12 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: Game, v: View, opts: {
 
   // Rounds, bottom right.
   for (let i = 0; i < g.diff.magazine; i++) {
-    const x = w - u * 4 - i * u * (g.diff.magazine > 6 ? 2 : 2.6), y = h - u * (opts.touch ? 30 : 9);
+    // On a phone the thumb buttons are down there, so the rounds go up under the wind.
+    const x = w - u * 4 - i * u * (g.diff.magazine > 6 ? 2 : 2.6), y = opts.touch ? windY + u * 8 : h - u * 9;
     ctx.fillStyle = i < g.rounds && !g.reloading ? "#e9c46a" : "rgba(255,255,255,0.2)";
     ctx.beginPath(); ctx.roundRect(x - u * 0.8, y - u * 3, u * 1.6, u * 5, [u * 0.8, u * 0.8, u * 0.2, u * 0.2]); ctx.fill();
   }
-  if (g.reloading) { ctx.fillStyle = "#fff"; ctx.font = font(u * 2.4, 700); ctx.textAlign = "right"; ctx.fillText("Reloading…", w - u * 3, h - u * (opts.touch ? 34 : 13)); }
+  if (g.reloading) { ctx.fillStyle = "#fff"; ctx.font = font(u * 2.4, 700); ctx.textAlign = "right"; ctx.fillText("Reloading…", w - u * 3, opts.touch ? windY + u * 14.5 : h - u * 13); }
 
   // Bryce, bottom left.
   if (opts.bryce) {
